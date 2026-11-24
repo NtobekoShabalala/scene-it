@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sceneit"
+version = "0.1.0"
+description = "Find the source film of a short distorted clip with audio and video fingerprints built from first principles."
+readme = "README.md"
+requires-python = ">=3.15"
+
+# Runtime dependencies stay in requirements.txt, pinned, per AGENTS.md.
+# Install them first (`pip install -r requirements.txt`), then this package
+# with `pip install -e .`; an editable install adds no dependencies of its own.
+dependencies = []
+
+[tool.setuptools]
+packages = ["sceneit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
