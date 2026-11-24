@@ -8,3 +8,6 @@ __pycache__/
 *.mkv
 *.wav
 .env
+
+# macOS folder metadata
+.DS_Store

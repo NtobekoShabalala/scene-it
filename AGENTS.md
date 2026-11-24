@@ -83,6 +83,8 @@ principles. No external AI identification services or cloud matching APIs.
 ## Safety
 - Ask first: before installing a package, deleting a file, running anything
   outside this folder, or downloading anything.
+- Commit only after the user has approved the change. Writing code and proving
+  it works is the deliverable; a commit is a decision the user signs off on.
 - Use only films and clips that are legally allowed on this machine.
 - Never commit video/audio, `data/`, `reports/` or secrets.
 - Do not copy code from reference repositories. Reimplement from the papers and
