@@ -89,7 +89,11 @@ principles. No external AI identification services or cloud matching APIs.
   fixed frames per second of content and scaled to the descriptor's fixed grid
   inside the ffmpeg pipe. Index and query both call it. A test asserts the
   parameters are identical.
-- Never upscale. Never create derived video copies of the originals.
+- Never upscale. Never write code that generates or synthesises films:
+  every film comes from the user's downloads in `data/raw/`. Short
+  distorted query clips cut from those films may be saved to
+  `data/distorted/` and listed in the manifest. The originals in
+  `data/raw/` are read-only.
 - A file with no audio track (the_immigrant) is valid. The audio path returns
   "no audio"; it is not a failure. Audio-only recall for such films is
   reported as n = 0, not 0%.
