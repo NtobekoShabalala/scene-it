@@ -6,6 +6,7 @@
   validation only, not used for evaluation).
 - Raw films downloaded and renamed to film_id slugs in data/raw/.
 - ffprobe reads every file, including the .mpg (see docs/catalogue.md).
+- Shared front-end function (`sceneit/media.py`): canonical audio (16 kHz mono, `a:0`) and video (5 fps, 64×36 RGB, `v:0`) decoding used by both index and query paths.
 
 ## Catalogue decision (fixed; do not change after seeing results)
 - Indexed (7): big_buck_bunny, cosmos_laundromat, tears_of_steel,
@@ -18,10 +19,14 @@
 - Milestone 1: the pipeline on the real films.
 
 ## Next
-- Fill in docs/sources.md (source URL and licence per film).
-- Shared front-end function (canonical audio and video form) used by both
-  indexing and querying.
 - Real-film ingest with known-start segment cutting.
 - Distortion generator (single and stacked; pitch-preserving and
   pitch-and-tempo speed-ups).
 - Manifest, then audio slice, video baseline, `sceneit evaluate`.
+- Index/query parameter-identity test (assert both paths share the same
+  `media.*` constants): due once both the index and query paths exist.
+- Open question: how 4:3 films (one_week, felix_busts_a_bubble, the_immigrant)
+  and potential 9:16 crops map to the 64×36 descriptor grid — `scale=64:36`
+  stretches them. Decide in the video-fingerprint step whether to letterbox/pad
+  or treat stretch as acceptable distortion.
+- Fill in docs/sources.md (source URL and licence per film).

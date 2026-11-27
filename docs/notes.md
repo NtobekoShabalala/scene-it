@@ -9,6 +9,7 @@ reimplemented from the paper or text, never copied from a reference repository.
 | Method | Where it is used | Source | Reimplemented by |
 |---|---|---|---|
 | — | — | — | — |
+| Front-end decoder (`audio_chunks`, `video_frames`, `has_audio`) | `sceneit/media.py` | Original; ffmpeg pipe pattern adapted from `sceneit/synthetic.py` | Claude / Ntobeko |
 
 Fill a row before or with the code that implements the idea. An empty row means
 the method has no recorded source yet.
