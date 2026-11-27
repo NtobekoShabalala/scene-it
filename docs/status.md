@@ -7,6 +7,7 @@
 - Raw films downloaded and renamed to film_id slugs in data/raw/.
 - ffprobe reads every file, including the .mpg (see docs/catalogue.md).
 - Shared front-end function (`sceneit/media.py`): canonical audio (16 kHz mono, `a:0`) and video (5 fps, 64×36 RGB, `v:0`) decoding used by both index and query paths.
+- Real-film ingest (`sceneit/ingest.py`, `scripts/build_clips.py`): evenly-spaced segment selection (30 s margins, 10 s clips, 4 per indexed film / 2 per negative), split assignment, and clean clip cutting via ffmpeg. Run `scripts/build_clips.py` to populate `data/distorted/` and `data/manifest.csv`.
 
 ## Catalogue decision (fixed; do not change after seeing results)
 - Indexed (7): big_buck_bunny, cosmos_laundromat, tears_of_steel,
@@ -19,7 +20,6 @@
 - Milestone 1: the pipeline on the real films.
 
 ## Next
-- Real-film ingest with known-start segment cutting.
 - Distortion generator (single and stacked; pitch-preserving and
   pitch-and-tempo speed-ups).
 - Manifest, then audio slice, video baseline, `sceneit evaluate`.
