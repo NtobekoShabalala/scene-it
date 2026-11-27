@@ -38,6 +38,20 @@ _CATALOGUE = [
     ("le_squelette_joyeux",  False, "test", "unverified"),
 ]
 
+# Where the story ends and end credits begin, in seconds of the raw file.
+# Why: credits are text on a plain background and look alike across films, so
+# clips cut from them test nothing about the fingerprint and can cause false
+# wrong-film results. Read off frames sampled every 4 s on 2026-11-27, before
+# any matching results existed. Films not listed have no end credits worth
+# excluding; their segments run to the end of the file.
+CREDITS_START_SECONDS = {
+    "big_buck_bunny": 494.0,
+    "cosmos_laundromat": 600.0,
+    "tears_of_steel": 588.0,
+    "elephants_dream": 568.0,
+    "caminandes_llamigos": 136.0,
+}
+
 RAW_DIR = Path("data/raw")
 OUT_DIR = Path("data/distorted")
 MANIFEST_PATH = Path("data/manifest.csv")
@@ -82,12 +96,13 @@ def main() -> None:
     for film_id, in_catalogue, forced_split, licence in _CATALOGUE:
         raw_path = _raw_path(film_id)
         duration = film_duration(raw_path)
-        specs = clip_specs_for_film(film_id, duration, in_catalogue, forced_split)
+        story_end = min(duration, CREDITS_START_SECONDS.get(film_id, duration))
+        specs = clip_specs_for_film(film_id, story_end, in_catalogue, forced_split)
 
         if specs:
             last = specs[-1].start_s
             print(
-                f"{film_id}: {duration:.1f}s  "
+                f"{film_id}: {duration:.1f}s  story_end={story_end:.1f}s  "
                 f"last_clip={last:.1f}s  ends={last + CLIP_DURATION_SECONDS:.1f}s",
                 file=sys.stderr,
             )
