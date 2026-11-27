@@ -12,9 +12,11 @@ principles. No external AI identification services or cloud matching APIs.
 ## Layout
 - `sceneit/` — flat package at the project root (no `src/`).
 - `tests/` — pytest, one test per unit of behaviour.
+- `scripts/` — one-off helper scripts, not imported by the package.
 - `data/` — clips, films, `manifest.csv`. Git-ignored.
 - `docs/experiments.md` — one entry per experiment.
 - `docs/notes.md` — algorithm notes and the source of every idea implemented.
+- `docs/status.md` — what is done, in progress and next.
 - `reports/` — generated metrics. Git-ignored.
 - `requirements.txt` — every dependency, pinned.
 
@@ -49,8 +51,9 @@ principles. No external AI identification services or cloud matching APIs.
   clips defeat audio; heavy crop defeats video). One row per distortion type, one
   column per path.
 - Initial catalogue target: about 10 films. Record index size and query latency
-  from the very first run, even while the catalogue is one synthetic file, so the
-  trend is visible from the start.
+  from the very first run so the trend is visible from the start. Synthetic data
+  is for unit-test fixtures only (a 10 s clip). Evaluation uses real, licensed
+  films.
 - Two failure rates, kept apart: wrong-film (source in catalogue, wrong film back)
   and false-accept (source not in catalogue, any film back).
 - The matcher must be able to return "no match" with a confidence score. Set the
@@ -79,6 +82,47 @@ principles. No external AI identification services or cloud matching APIs.
   silently duplicate or skip frames and corrupt the index.
 - `sqlite3` for the hash table beats a dict once films are long.
 - If a step needs more RAM than the machine has, change the step.
+
+## Command-line output (agent-friendly)
+Applies to each `sceneit` command when that command is written. Build commands
+only as tasks need them; no CLI framework ahead of need. Based on the AXI
+principles (https://axi.md). Not adopted yet: session hooks and ambient-context
+installs.
+- stdout is data, stderr is progress. No colour, no spinners, no prompts. Output
+  is sorted and deterministic so tests can compare it.
+- One compact house format: `key: value` lines, and tables as
+  `name[count]{col1,col2}:` followed by one indented row per record.
+- Few default fields: 3-4 columns per row, more via `--fields`. Long text is
+  truncated with a size hint and a `--full` flag.
+- Always show totals: counts, queries, films indexed, index MB, so nobody counts.
+- Empty is explicit: `matches: 0 (best confidence <x>, threshold <y>)`, never
+  blank output.
+- Errors go to stdout as `error: <what>` plus a `help[]` fix. Exit 0 ok, 1 error,
+  2 unknown flag or command. Never silently ignore an unknown flag.
+- Idempotent: re-running `build-index` skips indexed films and says so;
+  `--rebuild` is explicit.
+- No arguments shows live status: films indexed, index size, manifest rows per
+  split, last experiment, executable path.
+- End each output with `help[n]:` lines of command templates, with
+  `<placeholders>` for runtime values.
+- `--help` is short and available on every subcommand.
+- Every command's output shape is tested, including the empty and error cases.
+
+Shapes (values are placeholders, not results):
+```
+query: <clip> (<seconds> s)
+matches: 1
+film_id: <film_id>
+start_s: <seconds>
+confidence: <0-1> (threshold <0-1>)
+paths: audio=<hit|miss> video=<hit|miss>
+help[1]:
+  Run `sceneit evaluate --split dev`
+
+evaluate: split=dev seed=<seed> queries=<n>
+results[<k>]{distortion,n,audio,video,fused}:
+  <distortion>,<n>,<recall>[<lo>-<hi>],<recall>[<lo>-<hi>],<recall>[<lo>-<hi>]
+```
 
 ## Safety
 - Ask first: before installing a package, deleting a file, running anything

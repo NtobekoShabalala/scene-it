@@ -9,15 +9,17 @@ No external AI identification services or cloud matching APIs.
 ```
 sceneit/            the package
 tests/              pytest, one test per unit of behaviour
+scripts/            one-off helper scripts, not imported by the package
 data/               films, clips, manifest.csv   (git-ignored)
 docs/notes.md       algorithm notes and the source of every idea
 docs/experiments.md one entry per experiment
+docs/status.md      what is done, in progress and next
 reports/            generated metrics            (git-ignored)
 requirements.txt    every dependency, pinned
 ```
 
 `AGENTS.md` holds the rules this project follows: style, evaluation, memory
-limits and safety. Read it before changing anything.
+limits, command-line output and safety. Read it before changing anything.
 
 ## Setup
 
@@ -40,5 +42,5 @@ folder.
 
 ## Status
 
-Milestone 1 — synthetic data end-to-end. Nothing runs against real films yet;
-all numbers so far are **plumbing validation on synthetic data**.
+Milestone 1 in progress: the pipeline is being built. No real films are indexed
+yet; earlier synthetic runs were plumbing validation only.
