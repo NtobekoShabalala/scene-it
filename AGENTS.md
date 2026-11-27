@@ -83,6 +83,18 @@ principles. No external AI identification services or cloud matching APIs.
 - `sqlite3` for the hash table beats a dict once films are long.
 - If a step needs more RAM than the machine has, change the step.
 
+## Media handling
+- One front-end function puts every input into a canonical form: fixed audio
+  rate, mono, first audio stream (`a:0`) chosen explicitly; video sampled at
+  fixed frames per second of content and scaled to the descriptor's fixed grid
+  inside the ffmpeg pipe. Index and query both call it. A test asserts the
+  parameters are identical.
+- Never upscale. Never create derived video copies of the originals.
+- A file with no audio track (the_immigrant) is valid. The audio path returns
+  "no audio"; it is not a failure. Audio-only recall for such films is
+  reported as n = 0, not 0%.
+- Distortion crop windows are defined reproducibly, including off-centre.
+
 ## Command-line output (agent-friendly)
 Applies to each `sceneit` command when that command is written. Build commands
 only as tasks need them; no CLI framework ahead of need. Based on the AXI
