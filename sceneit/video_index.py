@@ -32,7 +32,9 @@ from sceneit.video_fingerprint import (
     is_portrait,
 )
 
-VIDEO_DB_PATH = Path("data/video_index.db")
+# Default video index: built with WINDOW_STRIDE_PX = 4 (experiment 3).
+# data/video_index.db is experiment 2's 5-window index, in the old schema.
+VIDEO_DB_PATH = Path("data/video_index_stride4.db")
 
 # Multi-index hashing: 4 bands × 16 bits = the 64-bit hash.
 BAND_COUNT = 4
@@ -68,12 +70,19 @@ CREATE TABLE IF NOT EXISTS hashes (
     hash      INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS bands (
+    is_window  INTEGER NOT NULL,
     band_no    INTEGER NOT NULL,
     band_value INTEGER NOT NULL,
     hash_id    INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_band ON bands (band_no, band_value);
+CREATE INDEX IF NOT EXISTS idx_band ON bands (is_window, band_no, band_value);
 """
+
+# is_window in the bands table: 0 for a full-frame hash, 1 for a window hash.
+# It leads the band index, so a landscape lookup never fetches window rows and
+# a portrait lookup never fetches full-frame rows.
+_FULL_FRAME_FLAG = 0
+_WINDOW_FLAG = 1
 
 
 @dataclass(frozen=True)
@@ -141,7 +150,19 @@ def open_video_db(
     conn.execute("PRAGMA journal_mode=WAL")
     if create:
         conn.executescript(_SCHEMA)
+    _assert_current_schema(conn, db_path)
     return conn
+
+
+def _assert_current_schema(conn: sqlite3.Connection, db_path: Path) -> None:
+    """Fail loudly on an index built before bands had the is_window flag."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(bands)")}
+    if "is_window" not in columns:
+        conn.close()
+        raise RuntimeError(
+            f"{db_path} uses the old video index schema (no is_window flag). "
+            "Rebuild it with scripts/build_video_index.py."
+        )
 
 
 def _insert_rows(
@@ -154,13 +175,14 @@ def _insert_rows(
     hash_rows, band_rows = [], []
     for row_id, (film_id, frame_no, window_no, value) in enumerate(rows, max_id + 1):
         hash_rows.append((row_id, film_id, frame_no, window_no, to_signed(value)))
+        is_window = _FULL_FRAME_FLAG if window_no == FULL_FRAME_WINDOW else _WINDOW_FLAG
         band_rows.extend(
-            (band_no, band_value, row_id)
+            (is_window, band_no, band_value, row_id)
             for band_no, band_value in enumerate(bands_of(value))
         )
     conn.execute("BEGIN")
     conn.executemany("INSERT INTO hashes VALUES (?,?,?,?,?)", hash_rows)
-    conn.executemany("INSERT INTO bands VALUES (?,?,?)", band_rows)
+    conn.executemany("INSERT INTO bands VALUES (?,?,?,?)", band_rows)
     conn.execute("COMMIT")
 
 
@@ -190,6 +212,16 @@ def build_film_video_index(
 # ---------------------------------------------------------------------------
 
 
+def _lookup_sql(probe_count: int) -> str:
+    """Band lookup for one band; the window flag is filtered inside idx_band."""
+    placeholders = ",".join("?" * probe_count)
+    return (
+        "SELECT h.id, h.film_id, h.frame_no, h.hash FROM bands b "
+        "JOIN hashes h ON h.id = b.hash_id "
+        f"WHERE b.is_window = ? AND b.band_no = ? AND b.band_value IN ({placeholders})"
+    )
+
+
 def find_neighbours(
     conn: sqlite3.Connection, query_hash: int, portrait: bool
 ) -> set[tuple[str, int]]:
@@ -198,18 +230,13 @@ def find_neighbours(
     A portrait query is compared with window hashes only, a landscape query
     with full-frame hashes only.
     """
-    window_clause = "h.window_no > ?" if portrait else "h.window_no = ?"
+    is_window = _WINDOW_FLAG if portrait else _FULL_FRAME_FLAG
     matches: set[tuple[str, int]] = set()
     seen_ids: set[int] = set()
     for band_no, band_value in enumerate(bands_of(query_hash)):
         probes = band_neighbours(band_value)
-        placeholders = ",".join("?" * len(probes))
         rows = conn.execute(
-            "SELECT h.id, h.film_id, h.frame_no, h.hash FROM bands b "
-            "JOIN hashes h ON h.id = b.hash_id "
-            f"WHERE b.band_no = ? AND b.band_value IN ({placeholders}) "
-            f"AND {window_clause}",
-            (band_no, *probes, FULL_FRAME_WINDOW),
+            _lookup_sql(len(probes)), (is_window, band_no, *probes)
         ).fetchall()
         for row_id, film_id, frame_no, stored in rows:
             if row_id in seen_ids:

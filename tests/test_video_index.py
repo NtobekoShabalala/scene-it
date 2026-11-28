@@ -170,3 +170,42 @@ def test_round_trip_portrait_crop_matches_through_windows(indexed_film):
     result = vi.query_video_index(conn, portrait)
     assert result.film_id == "synthetic_0"
     assert abs(result.start_s - CLIP_START_S) <= ONE_FRAME_S
+
+
+# --- window flag in the band index ------------------------------------------------
+
+
+def test_band_rows_carry_window_flag(db):
+    vi._insert_rows(db, [
+        ("film", 1, FULL_FRAME_WINDOW, STORED_HASH),
+        ("film", 1, 2, STORED_HASH),
+    ])
+    flags = db.execute(
+        "SELECT h.window_no, b.is_window FROM bands b JOIN hashes h ON h.id = b.hash_id"
+    ).fetchall()
+    assert set(flags) == {(FULL_FRAME_WINDOW, 0), (2, 1)}
+    assert len(flags) == 2 * vi.BAND_COUNT
+
+
+def test_lookup_filters_window_flag_inside_the_band_index(db):
+    plan = db.execute(
+        "EXPLAIN QUERY PLAN " + vi._lookup_sql(3), (0, 0, 1, 2, 3)
+    ).fetchall()
+    band_step = next(row[-1] for row in plan if "idx_band" in row[-1])
+    assert "is_window=?" in band_step
+    assert "band_no=?" in band_step
+
+
+def test_old_schema_index_is_refused(tmp_path):
+    old = tmp_path / "old.db"
+    conn = vi.sqlite3.connect(old)
+    conn.executescript(
+        "CREATE TABLE bands (band_no INTEGER, band_value INTEGER, hash_id INTEGER);"
+    )
+    conn.close()
+    with pytest.raises(RuntimeError, match="old video index schema.*Rebuild"):
+        vi.open_video_db(old)
+
+
+def test_default_video_index_is_the_stride_4_file():
+    assert vi.VIDEO_DB_PATH.name == "video_index_stride4.db"

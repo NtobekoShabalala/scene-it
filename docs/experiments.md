@@ -366,3 +366,48 @@ Does not show: whether a stride of 8 px keeps the recall at lower cost (stride n
 Failures:
 - **Two stacked crop916c+speed125p clips regressed from located to film-only.** felix_busts_a_bubble_402.7s now comes back 84.9 s off at confidence 0.275 (exp 2: 0.46 s at 0.700). the_skeleton_dance_30.0s now comes back 9.0 s off at 0.625 (exp 2: 1.0 s at 0.775). Sped-up clips spread their votes over many offsets, and the extra windows add near-duplicate matches at wrong offsets.
 - **The portrait threshold still can't separate.** One negative reaches 0.16, while correct portrait matches start at 0.100.
+
+---
+
+### 2026-11-28 — Performance change: window flag in the band index
+
+**Performance change, not an experiment result. Results are unchanged by construction and checked per clip.**
+
+Change: `bands` gains `is_window` (0 = full frame, 1 = portrait window), and the band index becomes `(is_window, band_no, band_value)`. Before, it was `(band_no, band_value)` with `window_no` filtered after the join. A landscape lookup now never fetches window rows, and a portrait lookup never fetches full-frame rows.
+
+`VIDEO_DB_PATH` is now `data/video_index_stride4.db`.
+
+Index files:
+- **Before the rebuild:** experiment 3's index `data/video_index_stride4.db` (with its `-wal`/`-shm` files) was **moved** to `data/video_index_stride4_exp3.db`. It was not deleted.
+- **The new index** was built at `data/video_index_stride4.db`. It has the same hashes (571 210) in the new schema.
+- **Old indexes are refused:** the current code refuses indexes without `is_window`. That covers experiment 2's `data/video_index.db` and the moved `_exp3` file. Re-running experiments 2–3 against them needs the code of those runs.
+
+Commands:
+- `.venv/bin/python scripts/build_video_index.py`
+- `.venv/bin/sceneit evaluate --split dev --seed 1234`
+
+Seed: 1234
+
+Data: split == dev, 387 queries. Per-query rows: `reports/2026-11-28_2147_dev_queries.csv`. Compared against experiment 3's `reports/2026-11-28_1911_dev_queries.csv`.
+
+Identity check:
+- **Video:** per clip, film, start and confidence are identical for **387/387**.
+- **Audio:** per clip, identical for 387/387.
+- **Report tables:** every table (results, located, both failure tables, orientation) is identical to experiment 3's, line for line.
+
+Before / after (M1 8 GB):
+
+| | before (exp 3 index) | after (flagged index) |
+|---|---|---|
+| video query latency, median, all (n = 387) | 727.7 ms | 527.7 ms |
+| — landscape queries (n = 215) | 643.6 ms | **177.8 ms** |
+| — portrait queries (n = 172) | 800.2 ms | 806.0 ms |
+| audio query latency, median | 366.6 ms | 363.5 ms |
+| video hashes stored | 571 210 | 571 210 |
+| video index size | 87.0 MB | 91.7 MB |
+| video index build (wall) | 95.0 s | 110.3 s |
+| build peak RSS | 126 MB | 137 MB |
+
+Verdict: landscape queries are 3.6× faster. They are now faster than experiment 2 (294.5 ms), because they no longer see experiment 2's 5 window rows either. Portrait queries are unchanged: they still fetch all window rows, which is the intended set. The extra column costs 4.7 MB.
+
+Single runs only: the build-time and portrait-latency differences are within run-to-run noise and are not claimed as changes.

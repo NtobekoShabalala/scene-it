@@ -24,8 +24,13 @@
 - Index/query parameter-identity test (`tests/test_pipeline_identity.py`): records the ffmpeg decode command lines on both sides and asserts they are identical.
 - Catalogue lives once in `sceneit/ingest.py` (`CATALOGUE`, `INDEXED_FILMS`); `build_clips.py`, `build_index.py` and `build_video_index.py` import it.
 - Located recall (definition change, 2026-11-28): a hit within `START_TOLERANCE_S = 2.0` s, reported next to film recall. `scripts/rescore_queries.py` re-scores a saved CSV without re-querying; experiment 2 was re-scored with it. Reports also split false accepts by landscape/portrait.
-- Experiment 3 (2026-11-28): portrait windows every `WINDOW_STRIDE_PX = 4` px, index `data/video_index_stride4.db` (87.0 MB, 95 s build). Experiment 2's `data/video_index.db` is kept, but `video_index.VIDEO_DB_PATH` still points at it, so pass `--video-db data/video_index_stride4.db` to reproduce experiment 3. Video located recall 0.987 on dev (off-centre crops 35/35); median video query 728 ms (was 285).
+- Experiment 3 (2026-11-28): portrait windows every `WINDOW_STRIDE_PX = 4` px, index `data/video_index_stride4.db` (87.0 MB, 95 s build). Experiment 2's `data/video_index.db` is kept (old schema). Video located recall 0.987 on dev (off-centre crops 35/35); median video query 728 ms (was 285).
 - `QueryResult.audio_hit` removed (unused).
+- Band index carries an `is_window` flag (performance change, 2026-11-28):
+  - **Results:** per clip identical to experiment 3 (387/387).
+  - **Latency:** landscape video queries 644 → 178 ms.
+  - **Default index:** `VIDEO_DB_PATH` is now `data/video_index_stride4.db`.
+  - **Old-schema files kept but refused by current code:** `data/video_index.db` (exp 2) and `data/video_index_stride4_exp3.db` (exp 3, moved aside).
 - `sceneit evaluate` CSVs are named `reports/<date>_<HHMM>_<split>_queries.csv` and never overwrite.
 
 ## Catalogue decision (fixed; do not change after seeing results)
@@ -45,8 +50,9 @@
   - video portrait: negatives reach 0.14, which overlaps correct off-centre matches.
 
   See experiments 1–2.
-- Decide which video index is the default: `VIDEO_DB_PATH` still names the 5-window file. Propose: make `data/video_index_stride4.db` the default after review.
-- Video query latency: the band index has no window flag, so landscape queries fetch window rows and discard them (295 → 644 ms). Proposed fix: add `window_no = 0` vs `> 0` to the band index (or two band tables). Measure before/after on dev.
+- Proposed (not built): an explicit deterministic tie-break in both voting paths (highest count, then lowest film_id, then lowest offset). Audio's `max()` currently depends on SQLite row order.
+- Portrait video queries are still ~800 ms (they fetch all window rows); profile before changing anything.
+- Decide whether to delete `data/video_index_stride4_exp3.db` (exp 3's index, old schema, 87 MB) now that the identity check has passed.
 - Two crop916c+speed125p clips lost their start (84.9 s and 9.0 s off) with dense windows; speed handling should address it.
 - Speed-up offset voting: the current query uses exact offset matching. For 1.25× speed-ups, t_query offsets are scaled by 1.25; the offset histogram must be computed over scaled offsets. Now measured: speed125 0/30, speed125p 9/30 on dev. Tape-speed (speed125) also shifts pitch, so hash frequencies need scaling too, not only offsets.
 - Open question: replacement audio in data/audio/ is Artlist preview

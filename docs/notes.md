@@ -150,6 +150,16 @@ derived from `HAMMING_MAX`, never tuned on its own.
 
 Hashes are stored as signed 64-bit integers (SQLite has no unsigned type).
 
+Each band row also carries `is_window` (0 = full frame, 1 = portrait window),
+and the band index is `(is_window, band_no, band_value)`. A landscape query
+looks up `is_window = 0` and a portrait query `is_window = 1`, so neither ever
+fetches the other kind of row. Before this (experiments 2–3) the index was
+`(band_no, band_value)` and `window_no` was filtered after the join, so with
+stride-4 windows every landscape lookup also fetched about 20× as many window
+rows and discarded them. This is a performance change only: the set of
+neighbours returned is the same. Indexes built before it (no `is_window`
+column) are refused with a "rebuild" error.
+
 ### Matching — paired-bin offset voting
 
 As in audio, each match votes for (film_id, t_index − t_query) in frame units.
