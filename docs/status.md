@@ -29,4 +29,7 @@
   and potential 9:16 crops map to the 64×36 descriptor grid — `scale=64:36`
   stretches them. Decide in the video-fingerprint step whether to letterbox/pad
   or treat stretch as acceptable distortion.
+- Open question: replacement audio in data/audio/ is Artlist preview
+  downloads, unlicensed. Local testing only; replace before publishing or
+  sharing any re-soundtracked clip or result that includes them.
 - Fill in docs/sources.md (source URL and licence per film).
