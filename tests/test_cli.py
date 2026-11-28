@@ -65,6 +65,7 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(evaluate, "query_video_index", lambda conn, path: VIDEO_HIT)
     monkeypatch.setattr(evaluate, "source_has_audio", lambda ids: {i: True for i in ids})
     monkeypatch.setattr(media, "has_video", lambda path: True)
+    monkeypatch.setattr(evaluate, "clip_is_portrait", lambda path: False)
     return tmp_path
 
 
@@ -88,14 +89,25 @@ def test_evaluate_dev_output_shape(workspace, monkeypatch, capsys):
         "  crop916c+speed125p,0,n/a,0,n/a,n/a",
         "  all,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
     ]
-    assert lines[5:7] == [
+    assert lines[5:9] == [
+        "located[3]{distortion,audio_n,audio,video_n,video,fused}:",
+        "  clean,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
+        "  crop916c+speed125p,0,n/a,0,n/a,n/a",
+        "  all,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
+    ]
+    assert lines[9:11] == [
         "audio_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
         "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.250",
     ]
-    assert lines[7] == "  crop916c+speed125p,n/a n=0,1.000[0.207-1.000] n=1,n/a"
-    assert lines[9:11] == [
+    assert lines[11] == "  crop916c+speed125p,n/a n=0,1.000[0.207-1.000] n=1,n/a"
+    assert lines[13:15] == [
         "video_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
         "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.200",
+    ]
+    assert lines[17:20] == [
+        "false_accept_by_orientation[2]{orientation,audio,video}:",
+        "  landscape,1.000[0.207-1.000] n=1,1.000[0.207-1.000] n=1",
+        "  portrait,n/a n=0,n/a n=0",
     ]
     assert "  positives: 1 (no-audio 0, no-video 0)" in lines
     assert "  negatives: 1" in lines

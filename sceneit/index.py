@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from sceneit.fingerprint import (
@@ -53,7 +53,6 @@ class QueryResult:
     film_id: str | None   # None → no DB hits; still returned so CLI can report confidence
     start_s: float        # 0.0 when film_id is None
     confidence: float     # coherent_hits / total_query_hashes; 0.0 when no DB hits
-    audio_hit: bool = field(default=True)
 
 
 # ---------------------------------------------------------------------------

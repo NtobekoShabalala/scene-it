@@ -106,25 +106,45 @@ def test_flat_frames_are_skipped(level):
 
 def test_textured_frame_gives_full_frame_and_every_window(rng):
     hashes = vf.frame_hashes(_random_scene(rng), with_windows=True)
-    assert [w for w, _ in hashes] == list(range(vf.WINDOW_COUNT + 1))
+    window_count = len(vf.window_boxes(IMAGE_WIDTH, media.VIDEO_HEIGHT))
+    assert [w for w, _ in hashes] == list(range(window_count + 1))
 
 
 # --- window geometry -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("width", [128, 96, 108, 172])
+@pytest.mark.parametrize("width", [128, 96, 98, 108, 172])
 def test_windows_are_portrait_9x16_inside_frame_edge_to_edge(width):
     height = media.VIDEO_HEIGHT
     boxes = vf.window_boxes(width, height)
     expected_width = crop_width_for_height(height)
-    assert len(boxes) == vf.WINDOW_COUNT
     for x0, w in boxes:
         assert w == expected_width
         assert w / height == pytest.approx(9 / 16, abs=1 / height)
         assert 0 <= x0 and x0 + w <= width
     assert boxes[0][0] == 0
     assert boxes[-1][0] + boxes[-1][1] == width
-    assert [x0 for x0, _ in boxes] == sorted({x0 for x0, _ in boxes})
+
+
+@pytest.mark.parametrize("width", [128, 96, 98, 108, 172])
+def test_windows_step_by_stride_except_the_flush_right_one(width):
+    starts = [x0 for x0, _ in vf.window_boxes(width, media.VIDEO_HEIGHT)]
+    steps = [b - a for a, b in zip(starts, starts[1:])]
+    assert all(step == vf.WINDOW_STRIDE_PX for step in steps[:-1])
+    assert 0 < steps[-1] <= vf.WINDOW_STRIDE_PX
+
+
+@pytest.mark.parametrize(
+    "width, expected_count",
+    [(128, 23), (172, 34), (108, 18), (96, 15), (98, 16)],
+)
+def test_window_count_per_catalogue_width(width, expected_count):
+    assert len(vf.window_boxes(width, media.VIDEO_HEIGHT)) == expected_count
+
+
+def test_frame_exactly_one_window_wide_has_one_window():
+    width = crop_width_for_height(media.VIDEO_HEIGHT)
+    assert vf.window_boxes(width, media.VIDEO_HEIGHT) == [(0, width)]
 
 
 def test_windows_refuse_frame_narrower_than_portrait():

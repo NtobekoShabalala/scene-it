@@ -8,7 +8,7 @@ Near-flat images (black, fades, plain cards) are skipped: every flat image
 hashes to roughly the same bits, so they would match everything.
 
 For crop handling, an index frame also gets one hash per portrait 9:16 window,
-WINDOW_COUNT windows evenly spaced from the left edge to the right edge.
+one window every WINDOW_STRIDE_PX from the left edge, the last flush right.
 
 See docs/notes.md (Video fingerprint) for the source and the deviations.
 """
@@ -38,12 +38,13 @@ HASH_BITS = DCT_KEEP * DCT_KEEP
 # Placeholder: to be checked against real fades and title cards on dev.
 FLAT_VARIANCE_MAX = 25.0
 
-# Portrait 9:16 windows per index frame, evenly spaced left edge → right edge.
-# Five puts one window at each edge, one centred and two in between, so a
-# 9:16 crop from anywhere is at most a quarter-step from some window.
-WINDOW_COUNT = 5
+# Step between portrait 9:16 windows on the VIDEO_HEIGHT-px frame. With 40 px
+# wide windows, a 9:16 crop from anywhere is at most 2 px (5%) from a window.
+# Experiment 2 used 5 evenly spaced windows; off-centre crops fell between them.
+# Placeholder: to be measured against index size and latency on dev.
+WINDOW_STRIDE_PX = 4
 
-# window_no of the hash of the whole frame; windows are numbered 1..WINDOW_COUNT.
+# window_no of the hash of the whole frame; windows are numbered 1, 2, ... left to right.
 FULL_FRAME_WINDOW = 0
 
 
@@ -94,17 +95,19 @@ def hamming(a: int, b: int) -> int:
 
 
 def window_boxes(width: int, height: int) -> list[tuple[int, int]]:
-    """(x0, window_width) of WINDOW_COUNT portrait 9:16 windows, left to right.
+    """(x0, window_width) of portrait 9:16 windows, left to right.
 
-    The first window touches the left edge and the last the right edge.
+    Windows start at x0 = 0, WINDOW_STRIDE_PX, 2·WINDOW_STRIDE_PX, ...; if the
+    last step does not end flush with the right edge, one more window is added
+    that does.
     """
     window_width = crop_width_for_height(height)
     assert window_width <= width, f"frame {width}×{height} narrower than 9:16"
-    span = width - window_width
-    return [
-        (round(i * span / (WINDOW_COUNT - 1)), window_width)
-        for i in range(WINDOW_COUNT)
-    ]
+    last_x0 = width - window_width
+    starts = list(range(0, last_x0 + 1, WINDOW_STRIDE_PX))
+    if starts[-1] != last_x0:
+        starts.append(last_x0)
+    return [(x0, window_width) for x0 in starts]
 
 
 def _hash_unless_flat(gray: np.ndarray) -> int | None:
@@ -116,7 +119,7 @@ def frame_hashes(frame_rgb: np.ndarray, with_windows: bool) -> list[tuple[int, i
     """[(window_no, hash)] for one frame; flat images are left out.
 
     window_no FULL_FRAME_WINDOW is the whole frame. With with_windows, each
-    portrait window (1..WINDOW_COUNT) is cut from this frame and hashed too.
+    portrait window (1, 2, ... from window_boxes) is cut and hashed too.
     """
     gray = luma(frame_rgb)
     images = [(FULL_FRAME_WINDOW, gray)]

@@ -32,11 +32,11 @@ def _result(returned="film_a", start=10.0, confidence=0.5, eligible=True, ms=100
     )
 
 
-def _record(row, video=None, **audio):
+def _record(row, video=None, portrait=False, **audio):
     """A record whose audio result is built from **audio; video defaults to a miss."""
     if video is None:
         video = _result(returned=None, confidence=0.0)
-    return QueryRecord(row=row, audio=_result(**audio), video=video)
+    return QueryRecord(row=row, audio=_result(**audio), video=video, portrait=portrait)
 
 
 def _classify(record):
@@ -79,8 +79,19 @@ def test_format_proportion_shows_value_and_interval():
 # --- classify ---------------------------------------------------------------
 
 
-def test_classify_correct():
-    assert _classify(_record(_row())) == evaluate.CORRECT
+def test_classify_located_when_start_within_tolerance():
+    record = _record(_row(start=10.0), start=10.0 + 1.9)
+    assert _classify(record) == evaluate.LOCATED
+
+
+def test_classify_film_correct_but_not_located_beyond_tolerance():
+    record = _record(_row(start=10.0), start=10.0 + 2.1)
+    assert _classify(record) == evaluate.CORRECT
+
+
+def test_classify_located_at_exact_tolerance():
+    record = _record(_row(start=10.0), start=10.0 + evaluate.START_TOLERANCE_S)
+    assert _classify(record) == evaluate.LOCATED
 
 
 def test_classify_wrong_film():
@@ -123,6 +134,18 @@ def test_summarise_excludes_no_audio_clips_from_n():
     ]
     clean = evaluate.summarise(records, AUDIO, THRESHOLD)[0]
     assert clean.recall == Proportion(1, 1)
+
+
+def test_summarise_film_and_located_recall_share_n():
+    records = [
+        _record(_row(start=10.0), start=10.5),   # located
+        _record(_row(start=20.0), start=25.0),   # right film, 5 s off
+        _record(_row(start=30.0), confidence=0.0),  # miss
+        _record(_row(film="silent"), returned=None, confidence=None, eligible=False),
+    ]
+    clean = evaluate.summarise(records, AUDIO, THRESHOLD)[0]
+    assert clean.recall == Proportion(2, 3)
+    assert clean.located == Proportion(1, 3)
 
 
 def test_summarise_start_error_uses_correct_matches_only():
@@ -214,12 +237,13 @@ def test_write_queries_csv_header_and_blank_no_audio_fields(tmp_path):
     with out.open(newline="") as fh:
         lines = list(csv.reader(fh))
     assert tuple(lines[0]) == evaluate.QUERY_CSV_COLUMNS
-    audio_fields = slice(5, 8)
+    audio_fields = slice(6, 9)  # after the 5 clip columns and portrait
     assert lines[1][audio_fields] == ["", "", ""]
 
 
 def test_csv_columns_have_one_block_per_path():
-    assert evaluate.QUERY_CSV_COLUMNS[5:] == (
+    assert evaluate.QUERY_CSV_COLUMNS[5] == "portrait"
+    assert evaluate.QUERY_CSV_COLUMNS[6:] == (
         "audio_film", "audio_start_s", "audio_confidence", "audio_latency_ms",
         "video_film", "video_start_s", "video_confidence", "video_latency_ms",
     )
@@ -242,3 +266,74 @@ def test_index_size_includes_wal_file(tmp_path):
     db.write_bytes(b"x" * evaluate.BYTES_PER_MB)
     (tmp_path / "index.db-wal").write_bytes(b"x" * evaluate.BYTES_PER_MB)
     assert evaluate.index_size_mb(db) == pytest.approx(2.0)
+
+
+# --- orientation -------------------------------------------------------------
+
+
+def test_report_splits_false_accepts_by_orientation(tmp_path):
+    negative = _row(film="negative", in_catalogue=False)
+    accepted = _result(returned="film_a")
+    rejected = _result(returned="film_a", confidence=0.0)
+    records = [
+        _record(negative, portrait=True, video=accepted),
+        _record(negative, portrait=False, video=rejected),
+    ]
+    report = evaluate.format_report(
+        "dev", 1234, {AUDIO: THRESHOLD, VIDEO: THRESHOLD}, records,
+        {AUDIO: None, VIDEO: None}, tmp_path / "q.csv",
+    )
+    lines = report.splitlines()
+    start = lines.index("false_accept_by_orientation[2]{orientation,audio,video}:")
+    assert lines[start + 1].startswith("  landscape,")
+    assert lines[start + 1].endswith(",0.000[0.000-0.793] n=1")
+    assert lines[start + 2].endswith(",1.000[0.207-1.000] n=1")
+    assert "  audio_index_mb: n/a" in lines
+
+
+# --- read_queries_csv ----------------------------------------------------------
+
+
+@pytest.fixture
+def probes(monkeypatch):
+    """Fake ffprobe: every clip has video; portrait when its name says crop."""
+    monkeypatch.setattr(evaluate.media, "has_video", lambda path: True)
+    monkeypatch.setattr(
+        evaluate, "clip_is_portrait", lambda path: "crop" in Path(path).name
+    )
+
+
+def test_read_queries_csv_round_trip(tmp_path, probes):
+    rows = [_row(start=10.0), _row(film="film_b", distortion="crop916c", start=20.0)]
+    records = [
+        _record(rows[0], start=10.25, confidence=0.5, ms=12.5,
+                video=_result(start=10.2, confidence=0.75, ms=30.5)),
+        _record(rows[1], portrait=True, returned=None, confidence=0.0, ms=7.5,
+                video=_result(returned="film_b", start=20.0, confidence=0.25, ms=8.5)),
+    ]
+    out = tmp_path / "q.csv"
+    evaluate.write_queries_csv(records, out)
+    film_audio = {"film_a": True, "film_b": True}
+    assert evaluate.read_queries_csv(out, rows, film_audio) == records
+
+
+def test_read_queries_csv_accepts_experiment_2_columns(tmp_path, probes):
+    row = _row()
+    out = tmp_path / "exp2.csv"
+    with out.open("w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(evaluate.LEGACY_QUERY_CSV_COLUMNS)
+        writer.writerow([row.path.as_posix(), "film_a", "10.000", "clean", "true",
+                         "film_a", "10.000", "0.500000", "1.0",
+                         "", "", "0.000000", "2.0"])
+    (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
+    assert record.audio.film == "film_a"
+    assert record.video.film is None and record.video.confidence == 0.0
+    assert record.portrait is False
+
+
+def test_read_queries_csv_row_missing_from_manifest_fails(tmp_path, probes):
+    out = tmp_path / "q.csv"
+    evaluate.write_queries_csv([_record(_row(film="film_a"))], out)
+    with pytest.raises(AssertionError, match="not in the manifest"):
+        evaluate.read_queries_csv(out, [_row(film="other")], {"other": True})

@@ -48,14 +48,19 @@ PATHS = (AUDIO, VIDEO)
 # Per-path fields of each query, in CSV order (prefixed with the path name).
 PATH_CSV_FIELDS = ("film", "start_s", "confidence", "latency_ms")
 
+_CLIP_CSV_COLUMNS = ("path", "film_id", "true_start", "distortion_type", "in_catalogue")
+_PATH_CSV_COLUMNS = tuple(f"{path}_{field}" for path in PATHS for field in PATH_CSV_FIELDS)
+
 # One row per query in reports/<date>_<HHMM>_<split>_queries.csv.
-QUERY_CSV_COLUMNS = (
-    "path",
-    "film_id",
-    "true_start",
-    "distortion_type",
-    "in_catalogue",
-) + tuple(f"{path}_{field}" for path in PATHS for field in PATH_CSV_FIELDS)
+QUERY_CSV_COLUMNS = _CLIP_CSV_COLUMNS + ("portrait",) + _PATH_CSV_COLUMNS
+
+# Experiment 2's CSVs had no "portrait" column; read_queries_csv accepts both.
+LEGACY_QUERY_CSV_COLUMNS = _CLIP_CSV_COLUMNS + _PATH_CSV_COLUMNS
+
+# A film-correct match is also "located" when its start is within this many
+# seconds of the truth. Why 2.0 s: close enough to find the scene; chosen
+# before looking at per-clip start errors (docs/notes.md, Counting rules).
+START_TOLERANCE_S = 2.0
 
 # Report timestamps go to the minute: unique per run, readable in a listing.
 REPORT_STAMP_FORMAT = "%Y-%m-%d_%H%M"
@@ -75,13 +80,19 @@ NOT_AVAILABLE = "n/a"
 
 BYTES_PER_MB = 1_048_576
 
-# Outcomes of one query (see classify).
-CORRECT = "correct"
+# Outcomes of one query (see classify). Film recall counts CORRECT and
+# LOCATED; located recall counts LOCATED only.
+LOCATED = "located"  # right film, start within START_TOLERANCE_S
+CORRECT = "correct"  # right film, start further off than START_TOLERANCE_S
 WRONG_FILM = "wrong_film"
 MISS = "miss"
 FALSE_ACCEPT = "false_accept"
 TRUE_REJECT = "true_reject"
 INELIGIBLE = "ineligible"  # e.g. audio for the_immigrant: left out of n
+
+# Query orientation groups (clip width < height is portrait).
+LANDSCAPE = "landscape"
+PORTRAIT = "portrait"
 
 
 # ---------------------------------------------------------------------------
@@ -121,11 +132,15 @@ class PathResult:
 
 @dataclass(frozen=True)
 class QueryRecord:
-    """One manifest row and what each path returned for it."""
+    """One manifest row and what each path returned for it.
+
+    portrait is True for a clip taller than wide, None when it has no video.
+    """
 
     row: ManifestRow
     audio: PathResult
     video: PathResult
+    portrait: bool | None
 
     def path(self, name: str) -> PathResult:
         assert name in PATHS, name
@@ -156,7 +171,8 @@ class DistortionSummary:
     """Metrics for one path on one distortion type (or the pooled 'all' row)."""
 
     distortion: str
-    recall: Proportion
+    recall: Proportion       # film recall: right film, any start
+    located: Proportion      # right film and |start error| <= START_TOLERANCE_S
     wrong_film: Proportion
     false_accept: Proportion
     start_errors_s: tuple[float, ...]
@@ -212,6 +228,12 @@ def source_has_audio(film_ids: Iterable[str]) -> dict[str, bool]:
 # ---------------------------------------------------------------------------
 
 
+def clip_is_portrait(clip: Path | str) -> bool:
+    """True when the clip's video is taller than wide (stored pixels)."""
+    width, height = media.video_size(clip)
+    return width < height
+
+
 def _timed_query(query_fn, conn, clip: Path, eligible: bool) -> PathResult:
     """Run one path's query on a clip and time it (decode + hash + lookup), in ms.
 
@@ -241,6 +263,7 @@ def run_query(
     video_eligible = media.has_video(row.path)
     return QueryRecord(
         row=row,
+        portrait=clip_is_portrait(row.path) if video_eligible else None,
         audio=_timed_query(query_index, audio_conn, row.path, audio_eligible),
         video=_timed_query(
             query_video_index,
@@ -301,7 +324,10 @@ def classify(row: ManifestRow, result: PathResult, threshold: float) -> str:
         return FALSE_ACCEPT if accepted else TRUE_REJECT
     if not accepted:
         return MISS
-    return CORRECT if result.film == row.film_id else WRONG_FILM
+    if result.film != row.film_id:
+        return WRONG_FILM
+    start_error = abs(result.start_s - row.true_start_s)
+    return LOCATED if start_error <= START_TOLERANCE_S else CORRECT
 
 
 def summarise_group(
@@ -309,16 +335,18 @@ def summarise_group(
 ) -> DistortionSummary:
     """Recall, wrong-film, false-accept and start error for one group, one path."""
     outcomes = [classify(r.row, r.path(path), threshold) for r in records]
-    positives = outcomes.count(CORRECT) + outcomes.count(WRONG_FILM) + outcomes.count(MISS)
+    film_correct = outcomes.count(CORRECT) + outcomes.count(LOCATED)
+    positives = film_correct + outcomes.count(WRONG_FILM) + outcomes.count(MISS)
     negatives = outcomes.count(FALSE_ACCEPT) + outcomes.count(TRUE_REJECT)
     start_errors = tuple(
         abs(r.path(path).start_s - r.row.true_start_s)
         for r, outcome in zip(records, outcomes)
-        if outcome == CORRECT
+        if outcome in (CORRECT, LOCATED)
     )
     return DistortionSummary(
         distortion=name,
-        recall=Proportion(outcomes.count(CORRECT), positives),
+        recall=Proportion(film_correct, positives),
+        located=Proportion(outcomes.count(LOCATED), positives),
         wrong_film=Proportion(outcomes.count(WRONG_FILM), positives),
         false_accept=Proportion(outcomes.count(FALSE_ACCEPT), negatives),
         start_errors_s=start_errors,
@@ -383,6 +411,10 @@ def _blank_if_none(value: float | str | None, fmt: str = "") -> str:
     return format(value, fmt)
 
 
+def _format_bool(value: bool) -> str:
+    return "true" if value else "false"
+
+
 def _path_csv_fields(result: PathResult) -> list[str]:
     return [
         _blank_if_none(result.film),
@@ -407,10 +439,56 @@ def write_queries_csv(records: list[QueryRecord], path: Path) -> None:
                 r.row.film_id,
                 f"{r.row.true_start_s:.3f}",
                 r.row.distortion_type,
-                "true" if r.row.in_catalogue else "false",
+                _format_bool(r.row.in_catalogue),
+                "" if r.portrait is None else _format_bool(r.portrait),
                 *_path_csv_fields(r.audio),
                 *_path_csv_fields(r.video),
             ])
+
+
+def _optional(text: str, parse=float):
+    return None if text == "" else parse(text)
+
+
+def _path_result_from_csv(record: dict[str, str], path: str, eligible: bool) -> PathResult:
+    return PathResult(
+        eligible=eligible,
+        film=_optional(record[f"{path}_film"], str),
+        start_s=_optional(record[f"{path}_start_s"]),
+        confidence=_optional(record[f"{path}_confidence"]),
+        latency_ms=_optional(record[f"{path}_latency_ms"]),
+    )
+
+
+def read_queries_csv(
+    path: Path | str, rows: list[ManifestRow], film_audio: dict[str, bool]
+) -> list[QueryRecord]:
+    """Rebuild QueryRecords from a saved queries CSV, without re-querying.
+
+    Each CSV row is joined to its manifest row by clip path. Eligibility and
+    orientation are re-derived exactly as run_query derives them (source-film
+    audio, ffprobe of the clip), so a saved run can be re-scored under a new
+    counting rule. Accepts the current columns and experiment 2's
+    (LEGACY_QUERY_CSV_COLUMNS, no portrait column).
+    """
+    by_path = {row.path.as_posix(): row for row in rows}
+    records = []
+    with Path(path).open(newline="") as fh:
+        reader = csv.DictReader(fh)
+        columns = tuple(reader.fieldnames or ())
+        assert columns in (QUERY_CSV_COLUMNS, LEGACY_QUERY_CSV_COLUMNS), columns
+        for record in reader:
+            row = by_path.get(record["path"])
+            assert row is not None, f"{record['path']} is not in the manifest split"
+            video_eligible = media.has_video(row.path)
+            records.append(QueryRecord(
+                row=row,
+                audio=_path_result_from_csv(record, AUDIO, film_audio[row.film_id]),
+                video=_path_result_from_csv(record, VIDEO, video_eligible),
+                portrait=clip_is_portrait(row.path) if video_eligible else None,
+            ))
+    assert len(records) == len(rows), f"{len(records)} CSV rows for {len(rows)} manifest rows"
+    return records
 
 
 def format_proportion(proportion: Proportion) -> str:
@@ -429,15 +507,33 @@ def _format_seconds(value: float | None) -> str:
     return NOT_AVAILABLE if value is None else f"{value:.3f}"
 
 
-def _results_table(by_path: dict[str, list[DistortionSummary]]) -> list[str]:
+def _recall_table(
+    name: str, by_path: dict[str, list[DistortionSummary]], measure: str
+) -> list[str]:
+    """One recall table; measure is the DistortionSummary field to show."""
     audio, video = by_path[AUDIO], by_path[VIDEO]
-    lines = [f"results[{len(audio)}]{{distortion,audio_n,audio,video_n,video,fused}}:"]
+    lines = [f"{name}[{len(audio)}]{{distortion,audio_n,audio,video_n,video,fused}}:"]
     for a, v in zip(audio, video):
         assert a.distortion == v.distortion
+        a_value, v_value = getattr(a, measure), getattr(v, measure)
         lines.append(
-            f"  {a.distortion},{a.recall.n},{format_proportion(a.recall)},"
-            f"{v.recall.n},{format_proportion(v.recall)},{NOT_AVAILABLE}"
+            f"  {a.distortion},{a_value.n},{format_proportion(a_value)},"
+            f"{v_value.n},{format_proportion(v_value)},{NOT_AVAILABLE}"
         )
+    return lines
+
+
+def _orientation_table(records: list[QueryRecord], thresholds: dict[str, float]) -> list[str]:
+    """False-accept rate per path, split by landscape and portrait queries."""
+    groups = {LANDSCAPE: False, PORTRAIT: True}
+    lines = [f"false_accept_by_orientation[{len(groups)}]{{orientation,audio,video}}:"]
+    for name, portrait in groups.items():
+        group = [r for r in records if r.portrait is portrait]
+        cells = [
+            _format_with_n(summarise_group(name, group, path, thresholds[path]).false_accept)
+            for path in PATHS
+        ]
+        lines.append(f"  {name},{','.join(cells)}")
     return lines
 
 
@@ -458,8 +554,12 @@ def _format_ms(value: float | None) -> str:
     return NOT_AVAILABLE if value is None else f"{value:.1f}"
 
 
+def _format_mb(value: float | None) -> str:
+    return NOT_AVAILABLE if value is None else f"{value:.1f}"
+
+
 def _totals(
-    records: list[QueryRecord], index_mb: dict[str, float], csv_path: Path
+    records: list[QueryRecord], index_mb: dict[str, float | None], csv_path: Path
 ) -> list[str]:
     positives = [r for r in records if r.row.in_catalogue]
     no_audio = sum(1 for r in positives if not r.audio.eligible)
@@ -470,7 +570,7 @@ def _totals(
         f"  negatives: {len(records) - len(positives)}",
     ]
     for path in PATHS:
-        lines.append(f"  {path}_index_mb: {index_mb[path]:.1f}")
+        lines.append(f"  {path}_index_mb: {_format_mb(index_mb[path])}")
         lines.append(
             f"  {path}_latency_ms_median: {_format_ms(median_latency_ms(records, path))}"
         )
@@ -483,18 +583,23 @@ def format_report(
     seed: int,
     thresholds: dict[str, float],
     records: list[QueryRecord],
-    index_mb: dict[str, float],
+    index_mb: dict[str, float | None],
     csv_path: Path,
 ) -> str:
-    """The full AXI report for one evaluation run, ending in a newline."""
+    """The full AXI report for one evaluation run, ending in a newline.
+
+    index_mb values may be None (a re-scored CSV does not record index size).
+    """
     by_path = {path: summarise(records, path, thresholds[path]) for path in PATHS}
     lines = [
         f"evaluate: split={split} seed={seed} queries={len(records)} "
         f"audio_threshold={thresholds[AUDIO]} video_threshold={thresholds[VIDEO]}"
     ]
-    lines += _results_table(by_path)
+    lines += _recall_table("results", by_path, "recall")
+    lines += _recall_table("located", by_path, "located")
     for path in PATHS:
         lines += _failures_table(path, by_path[path])
+    lines += _orientation_table(records, thresholds)
     lines += _totals(records, index_mb, csv_path)
     lines += [
         "help[2]:",

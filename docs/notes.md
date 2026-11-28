@@ -124,13 +124,18 @@ frame is not.
 
 ### Crop handling: portrait windows
 
-Each index frame stores its full-frame hash plus `WINDOW_COUNT = 5` hashes of
-9:16 windows (width `distort.crop_width_for_height(72)` = 40 px), with left
-edges at round(i·(W − 40)/4) for i = 0..4: the first touches the left edge, the
-last the right. A query clip whose frames are portrait (width < height) is
-compared with window hashes only; a landscape clip with full-frame hashes only.
-An off-centre crop lies between two windows, so it is matched less well than a
-centred one. Experiment 2 measures by how much.
+Each index frame stores its full-frame hash plus hashes of 9:16 windows
+(width `distort.crop_width_for_height(72)` = 40 px). A query clip whose frames
+are portrait (width < height) is compared with window hashes only; a landscape
+clip with full-frame hashes only.
+
+- Experiment 2: 5 windows, left edges at round(i·(W − 40)/4), i = 0..4.
+  Off-centre crops mostly fell between two windows: video recall 9/35.
+- Experiment 3: one window every `WINDOW_STRIDE_PX = 4` px from x = 0, plus a
+  final window flush with the right edge if the last step misses it. Any 9:16
+  crop is then at most 2 px (5% of the window) from a stored window. On the
+  catalogue widths this is 15–34 windows per frame (96 → 15, 98 → 16,
+  108 → 18, 128 → 23, 172 → 34), about 3.4× the hashes of experiment 2.
 
 ### Index — multi-index hashing (Norouzi, Punjani & Fleet 2012)
 
@@ -192,7 +197,13 @@ n = 0 gives no interval and is printed `n/a`.
   n = 0 for audio, not a miss.
 - Wrong-film: positive clip, accepted, wrong film. Same n as recall.
 - False-accept: negative clip (`in_catalogue=false`), accepted. n = negatives.
-- Start error: mean |returned − true start| on correct matches only.
+- Start error: mean |returned − true start| on correct matches only
+  (film-correct, whether or not located).
+- Located recall (from 2026-11-28, after experiment 2): film recall plus
+  |start error| ≤ `START_TOLERANCE_S = 2.0` s. Reason: close enough to find the
+  scene; chosen before looking at per-clip start errors. Film recall is still
+  reported unchanged next to it, and experiment 2 was re-scored under this rule
+  from its saved CSV (`scripts/rescore_queries.py`), with no re-querying.
 - Latency: wall time of `query_index` per clip (decode + fingerprint + SQL).
 
 ## Open questions
