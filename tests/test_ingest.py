@@ -214,3 +214,19 @@ def test_cut_clip_first_frame_matches_source(tiny_film, tmp_path):
         f"clip first frame differs from source at {start_s}s: MAE={mae:.1f} "
         "(cut may have landed on the wrong keyframe)"
     )
+
+
+def test_raw_film_path_finds_mp4_before_mpg(tmp_path):
+    (tmp_path / "film.mp4").write_bytes(b"")
+    (tmp_path / "film.mpg").write_bytes(b"")
+    assert ingest.raw_film_path("film", tmp_path) == tmp_path / "film.mp4"
+
+
+def test_raw_film_path_falls_back_to_mpg(tmp_path):
+    (tmp_path / "film.mpg").write_bytes(b"")
+    assert ingest.raw_film_path("film", tmp_path) == tmp_path / "film.mpg"
+
+
+def test_raw_film_path_missing_film_raises(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        ingest.raw_film_path("film", tmp_path)

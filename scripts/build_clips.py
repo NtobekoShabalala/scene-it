@@ -20,6 +20,7 @@ from sceneit.ingest import (
     clip_specs_for_film,
     cut_clip,
     film_duration,
+    raw_film_path,
 )
 
 # Catalogue as fixed in docs/status.md. Never alter after seeing results.
@@ -52,7 +53,6 @@ CREDITS_START_SECONDS = {
     "caminandes_llamigos": 136.0,
 }
 
-RAW_DIR = Path("data/raw")
 OUT_DIR = Path("data/distorted")
 MANIFEST_PATH = Path("data/manifest.csv")
 MANIFEST_COLUMNS = [
@@ -64,17 +64,6 @@ MANIFEST_COLUMNS = [
     "split",
     "licence",
 ]
-
-
-def _raw_path(film_id: str) -> Path:
-    """Resolve the raw film path, checking .mp4 then .mpg."""
-    for ext in (".mp4", ".mpg"):
-        p = RAW_DIR / f"{film_id}{ext}"
-        if p.exists():
-            return p
-    raise FileNotFoundError(
-        f"No raw film found for {film_id!r} in {RAW_DIR}"
-    )
 
 
 def _clip_path(film_id: str, start_s: float) -> Path:
@@ -94,7 +83,7 @@ def main() -> None:
     rows: list[dict] = []
 
     for film_id, in_catalogue, forced_split, licence in _CATALOGUE:
-        raw_path = _raw_path(film_id)
+        raw_path = raw_film_path(film_id)
         duration = film_duration(raw_path)
         story_end = min(duration, CREDITS_START_SECONDS.get(film_id, duration))
         specs = clip_specs_for_film(film_id, story_end, in_catalogue, forced_split)

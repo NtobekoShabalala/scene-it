@@ -12,6 +12,9 @@
 - Audio fingerprint — thin end-to-end slice (`sceneit/fingerprint.py`, `sceneit/index.py`, `sceneit/cli.py`, `scripts/build_index.py`): Wang (2003) constellation-map algorithm. STFT → peaks → hashed pairs → SQLite → offset-vote query. Run `scripts/build_index.py` to index the 7 films into `data/audio_index.db`. Query with `sceneit query <clip>`. Verified on clean dev clips only; constants are placeholders.
 - Chunk-boundary fix (`sceneit/fingerprint.py`): sample carry (896 samples between chunks) makes STFT continuous; peak carry defers anchors near chunk edges until their full target zone is covered. `hashes_for_audio` → `_hashes_from_chunks`. Start-time error on `one_week_311.5s_clean.mp4`: was −0.558 s, now 0.002 s.
 
+- `sceneit evaluate --split dev` (`sceneit/evaluate.py`, `sceneit/cli.py`): runs every manifest row of a split, writes `reports/<date>_<split>_queries.csv`, prints per-distortion audio/video/fused recall, wrong-film, false-accept (all with n and Wilson 95% CI), start error, index MB, median latency. `--split test` refused without `--milestone`. First dev run logged in docs/experiments.md (2026-11-28): audio recall 1.0 on clean/crop/grade, 0 on resound and speed125, 0.3 on speed125p; no wrong-film or false accept; 236 MB, 293 ms median.
+- `raw_film_path` moved into `sceneit/ingest.py`; both scripts use it.
+
 ## Catalogue decision (fixed; do not change after seeing results)
 - Indexed (7): big_buck_bunny, cosmos_laundromat, tears_of_steel,
   felix_busts_a_bubble, one_week, the_immigrant, the_skeleton_dance.
@@ -23,8 +26,8 @@
 - Milestone 1: the pipeline on the real films.
 
 ## Next
-- Distorted-clip evaluation: run `apply_distortions.py`, then `sceneit evaluate --split dev`. Set `CONFIDENCE_THRESHOLD` from dev recall results at that point — do not change it before seeing data.
-- Speed-up offset voting: the current query uses exact offset matching. For 1.25× speed-ups, t_query offsets are scaled by 1.25; the offset histogram must be computed over scaled offsets. Deferred until distorted-clip evaluation.
+- Set `CONFIDENCE_THRESHOLD` from the 2026-11-28 dev run (negatives max 0.00124, weakest correct 0.00578; see docs/experiments.md). Log it as its own experiment.
+- Speed-up offset voting: the current query uses exact offset matching. For 1.25× speed-ups, t_query offsets are scaled by 1.25; the offset histogram must be computed over scaled offsets. Now measured: speed125 0/30, speed125p 9/30 on dev. Tape-speed (speed125) also shifts pitch, so hash frequencies need scaling too, not only offsets.
 - Video baseline, then fused `sceneit evaluate`.
 - Index/query parameter-identity test (assert both paths share the same `media.*` constants): both paths now exist; write this test next session.
 - Open question: how 4:3 films (one_week, felix_busts_a_bubble, the_immigrant)

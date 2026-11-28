@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from sceneit.index import DB_PATH, build_film_index, open_db
+from sceneit.ingest import raw_film_path
 
 # Same 7 indexed films as build_clips.py.
 _INDEXED_FILMS = [
@@ -28,19 +29,6 @@ _INDEXED_FILMS = [
     "the_immigrant",
     "the_skeleton_dance",
 ]
-
-RAW_DIR = Path("data/raw")
-
-
-def _raw_path(film_id: str) -> Path:
-    for ext in (".mp4", ".mpg"):
-        p = RAW_DIR / f"{film_id}{ext}"
-        if p.exists():
-            return p
-    raise FileNotFoundError(
-        f"No raw film found for {film_id!r} in {RAW_DIR}"
-    )
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -73,7 +61,7 @@ def main() -> None:
     wall_start = time.monotonic()
 
     for film_id in _INDEXED_FILMS:
-        raw = _raw_path(film_id)
+        raw = raw_film_path(film_id)
         t0 = time.monotonic()
         n = build_film_index(conn, film_id, raw)
         elapsed = time.monotonic() - t0

@@ -37,6 +37,26 @@ N_SEGMENTS_POSITIVE = 10
 N_SEGMENTS_NEGATIVE = 4
 
 
+# Where the user's downloaded films live. Read-only: nothing here is modified.
+RAW_DIR = Path("data/raw")
+
+# Container extensions found among the downloads, checked in this order.
+RAW_EXTENSIONS = (".mp4", ".mpg")
+
+
+def raw_film_path(film_id: str, raw_dir: Path | str = RAW_DIR) -> Path:
+    """Return the raw film file for film_id, checking each RAW_EXTENSIONS entry.
+
+    Raises FileNotFoundError if no file with a known extension exists.
+    """
+    raw_dir = Path(raw_dir)
+    for ext in RAW_EXTENSIONS:
+        candidate = raw_dir / f"{film_id}{ext}"
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"No raw film found for {film_id!r} in {raw_dir}")
+
+
 @dataclass(frozen=True)
 class ClipSpec:
     """Everything needed to identify and cut one clean clip."""

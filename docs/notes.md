@@ -87,6 +87,38 @@ Not built yet.
 
 Not built yet.
 
+## Evaluation
+
+### Wilson score interval
+
+Source: E. B. Wilson (1927), "Probable inference, the law of succession, and
+statistical inference", *Journal of the American Statistical Association*
+22(158):209–212.
+
+For k successes in n trials, p̂ = k/n and z = 1.96 (95%):
+
+    centre     = (p̂ + z²/2n) / (1 + z²/n)
+    half_width = z · sqrt(p̂(1−p̂)/n + z²/4n²) / (1 + z²/n)
+    interval   = [centre − half_width, centre + half_width]
+
+Why Wilson rather than p̂ ± z·sqrt(p̂(1−p̂)/n): the plain normal interval
+collapses to width 0 at k = 0 or k = n and can leave [0, 1]. With 30–40 queries
+per cell both happen often. Wilson stays inside [0, 1] and is still wide when
+k = 0 (0/10 → [0, 0.278]). Implemented in `sceneit/evaluate.py:wilson_interval`.
+n = 0 gives no interval and is printed `n/a`.
+
+### Counting rules (`sceneit evaluate`)
+
+- Accepted: a film came back with confidence ≥ `CONFIDENCE_THRESHOLD`.
+- Audio recall: positive clips, accepted with the right film. n counts only
+  clips whose source film has an audio track, so every the_immigrant clip
+  (including its `resound` variants, whose dubbed track is not the film's) is
+  n = 0 for audio, not a miss.
+- Wrong-film: positive clip, accepted, wrong film. Same n as recall.
+- False-accept: negative clip (`in_catalogue=false`), accepted. n = negatives.
+- Start error: mean |returned − true start| on correct matches only.
+- Latency: wall time of `query_index` per clip (decode + fingerprint + SQL).
+
 ## Open questions
 
 - Real footage is not yet available; everything to date is synthetic.
