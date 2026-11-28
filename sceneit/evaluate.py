@@ -21,9 +21,11 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from sceneit import media
+from sceneit.distort import SPEED_FACTOR
 from sceneit.index import query_index
 from sceneit.ingest import raw_film_path
 from sceneit.video_index import query_video_index
+from sceneit.voting import FIT_REJECTED, MAX_REFITS
 
 MANIFEST_PATH = Path("data/manifest.csv")
 
@@ -46,16 +48,41 @@ VIDEO = "video"
 PATHS = (AUDIO, VIDEO)
 
 # Per-path fields of each query, in CSV order (prefixed with the path name).
-PATH_CSV_FIELDS = ("film", "start_s", "confidence", "latency_ms")
+PATH_CSV_FIELDS = ("film", "start_s", "speed", "fit", "refits", "confidence", "latency_ms")
+
+# Audio-only fields, after the per-path ones: raw counts for threshold work.
+AUDIO_EXTRA_CSV_COLUMNS = ("audio_tight_inliers", "audio_query_hashes", "audio_pair_votes")
 
 _CLIP_CSV_COLUMNS = ("path", "film_id", "true_start", "distortion_type", "in_catalogue")
-_PATH_CSV_COLUMNS = tuple(f"{path}_{field}" for path in PATHS for field in PATH_CSV_FIELDS)
+
+
+def _path_columns(fields: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(f"{path}_{field}" for path in PATHS for field in fields)
+
 
 # One row per query in reports/<date>_<HHMM>_<split>_queries.csv.
-QUERY_CSV_COLUMNS = _CLIP_CSV_COLUMNS + ("portrait",) + _PATH_CSV_COLUMNS
+QUERY_CSV_COLUMNS = (
+    _CLIP_CSV_COLUMNS + ("portrait",) + _path_columns(PATH_CSV_FIELDS) + AUDIO_EXTRA_CSV_COLUMNS
+)
 
-# Experiment 2's CSVs had no "portrait" column; read_queries_csv accepts both.
-LEGACY_QUERY_CSV_COLUMNS = _CLIP_CSV_COLUMNS + _PATH_CSV_COLUMNS
+# Older layouts read_queries_csv still accepts: experiment 4b (no pair
+# votes; audio confidence was pair votes / hashes), experiment 4 (no refits),
+# experiment 3 and the performance run (no speed, fit or audio counts), and
+# experiment 2 (also no portrait column). Missing fields are read as None,
+# never as a default.
+_EXP4_AUDIO_EXTRA = ("audio_tight_inliers", "audio_query_hashes")
+EXP4B_QUERY_CSV_COLUMNS = (
+    _CLIP_CSV_COLUMNS + ("portrait",) + _path_columns(PATH_CSV_FIELDS) + _EXP4_AUDIO_EXTRA
+)
+_EXP4_PATH_FIELDS = ("film", "start_s", "speed", "fit", "confidence", "latency_ms")
+EXP4_QUERY_CSV_COLUMNS = (
+    _CLIP_CSV_COLUMNS + ("portrait",) + _path_columns(_EXP4_PATH_FIELDS) + _EXP4_AUDIO_EXTRA
+)
+_PRE_SPEED_PATH_FIELDS = ("film", "start_s", "confidence", "latency_ms")
+PRE_SPEED_QUERY_CSV_COLUMNS = (
+    _CLIP_CSV_COLUMNS + ("portrait",) + _path_columns(_PRE_SPEED_PATH_FIELDS)
+)
+LEGACY_QUERY_CSV_COLUMNS = _CLIP_CSV_COLUMNS + _path_columns(_PRE_SPEED_PATH_FIELDS)
 
 # A film-correct match is also "located" when its start is within this many
 # seconds of the truth. Why 2.0 s: close enough to find the scene; chosen
@@ -89,6 +116,11 @@ MISS = "miss"
 FALSE_ACCEPT = "false_accept"
 TRUE_REJECT = "true_reject"
 INELIGIBLE = "ineligible"  # e.g. audio for the_immigrant: left out of n
+
+# The speed distortions distort.py makes; each plays at distort.SPEED_FACTOR.
+# Any other "speed…" part is unknown and fails loudly in true_speed.
+SPEED_DISTORTIONS = ("speed125", "speed125p")
+SPEED_PREFIX = "speed"
 
 # Query orientation groups (clip width < height is portrait).
 LANDSCAPE = "landscape"
@@ -128,6 +160,12 @@ class PathResult:
     start_s: float | None
     confidence: float | None
     latency_ms: float | None
+    speed: float | None = None          # None in CSVs from before line fitting
+    fit: str | None = None              # sceneit.voting.FIT_*
+    refits: int | None = None           # None in CSVs from before the refit
+    tight_inliers: int | None = None    # audio only
+    query_hashes: int | None = None     # audio only
+    pair_votes: int | None = None       # audio only, from experiment 4c
 
 
 @dataclass(frozen=True)
@@ -176,12 +214,19 @@ class DistortionSummary:
     wrong_film: Proportion
     false_accept: Proportion
     start_errors_s: tuple[float, ...]
+    speed_errors: tuple[float, ...] = ()
 
     @property
     def mean_start_error_s(self) -> float | None:
         if not self.start_errors_s:
             return None
         return statistics.fmean(self.start_errors_s)
+
+    @property
+    def mean_speed_error(self) -> float | None:
+        if not self.speed_errors:
+            return None
+        return statistics.fmean(self.speed_errors)
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +298,12 @@ def _timed_query(query_fn, conn, clip: Path, eligible: bool) -> PathResult:
         start_s=result.start_s if has_result else None,
         confidence=result.confidence if result is not None else None,
         latency_ms=latency_ms,
+        speed=result.speed if has_result else None,
+        fit=result.fit if has_result else None,
+        refits=result.refits if has_result else None,
+        tight_inliers=result.tight_inliers if result is not None else None,
+        query_hashes=result.query_hashes if result is not None else None,
+        pair_votes=result.pair_votes if result is not None else None,
     )
 
 
@@ -306,6 +357,15 @@ def wilson_interval(k: int, n: int, z: float = Z_95) -> tuple[float, float] | No
     return max(0.0, centre - half_width), min(1.0, centre + half_width)
 
 
+def true_speed(distortion_type: str) -> float:
+    """Playback speed of a clip relative to its source film."""
+    parts = distortion_type.split(STACK_SEPARATOR)
+    speed_parts = [part for part in parts if part.startswith(SPEED_PREFIX)]
+    assert all(part in SPEED_DISTORTIONS for part in speed_parts), distortion_type
+    assert len(speed_parts) <= 1, distortion_type
+    return SPEED_FACTOR if speed_parts else 1.0
+
+
 def is_accepted(result: PathResult, threshold: float) -> bool:
     """A film came back with confidence at or above the threshold."""
     return (
@@ -338,10 +398,16 @@ def summarise_group(
     film_correct = outcomes.count(CORRECT) + outcomes.count(LOCATED)
     positives = film_correct + outcomes.count(WRONG_FILM) + outcomes.count(MISS)
     negatives = outcomes.count(FALSE_ACCEPT) + outcomes.count(TRUE_REJECT)
+    film_correct_records = [
+        r for r, outcome in zip(records, outcomes) if outcome in (CORRECT, LOCATED)
+    ]
     start_errors = tuple(
-        abs(r.path(path).start_s - r.row.true_start_s)
-        for r, outcome in zip(records, outcomes)
-        if outcome in (CORRECT, LOCATED)
+        abs(r.path(path).start_s - r.row.true_start_s) for r in film_correct_records
+    )
+    speed_errors = tuple(
+        abs(r.path(path).speed - true_speed(r.row.distortion_type))
+        for r in film_correct_records
+        if r.path(path).speed is not None
     )
     return DistortionSummary(
         distortion=name,
@@ -350,6 +416,7 @@ def summarise_group(
         wrong_film=Proportion(outcomes.count(WRONG_FILM), positives),
         false_accept=Proportion(outcomes.count(FALSE_ACCEPT), negatives),
         start_errors_s=start_errors,
+        speed_errors=speed_errors,
     )
 
 
@@ -419,6 +486,9 @@ def _path_csv_fields(result: PathResult) -> list[str]:
     return [
         _blank_if_none(result.film),
         _blank_if_none(result.start_s, ".3f"),
+        _blank_if_none(result.speed, ".5f"),
+        _blank_if_none(result.fit),
+        _blank_if_none(result.refits),
         _blank_if_none(result.confidence, ".6f"),
         _blank_if_none(result.latency_ms, ".1f"),
     ]
@@ -443,11 +513,19 @@ def write_queries_csv(records: list[QueryRecord], path: Path) -> None:
                 "" if r.portrait is None else _format_bool(r.portrait),
                 *_path_csv_fields(r.audio),
                 *_path_csv_fields(r.video),
+                _blank_if_none(r.audio.tight_inliers),
+                _blank_if_none(r.audio.query_hashes),
+                _blank_if_none(r.audio.pair_votes),
             ])
 
 
 def _optional(text: str, parse=float):
     return None if text == "" else parse(text)
+
+
+def _optional_field(record: dict[str, str], column: str, parse=float):
+    """A CSV cell, or None when it is blank or the column is absent (older layouts)."""
+    return _optional(record.get(column, ""), parse)
 
 
 def _path_result_from_csv(record: dict[str, str], path: str, eligible: bool) -> PathResult:
@@ -457,6 +535,12 @@ def _path_result_from_csv(record: dict[str, str], path: str, eligible: bool) -> 
         start_s=_optional(record[f"{path}_start_s"]),
         confidence=_optional(record[f"{path}_confidence"]),
         latency_ms=_optional(record[f"{path}_latency_ms"]),
+        speed=_optional_field(record, f"{path}_speed"),
+        fit=_optional_field(record, f"{path}_fit", str),
+        refits=_optional_field(record, f"{path}_refits", int),
+        tight_inliers=_optional_field(record, f"{path}_tight_inliers", int),
+        query_hashes=_optional_field(record, f"{path}_query_hashes", int),
+        pair_votes=_optional_field(record, f"{path}_pair_votes", int),
     )
 
 
@@ -468,15 +552,21 @@ def read_queries_csv(
     Each CSV row is joined to its manifest row by clip path. Eligibility and
     orientation are re-derived exactly as run_query derives them (source-film
     audio, ffprobe of the clip), so a saved run can be re-scored under a new
-    counting rule. Accepts the current columns and experiment 2's
-    (LEGACY_QUERY_CSV_COLUMNS, no portrait column).
+    counting rule. Accepts the current columns and the older layouts
+    (EXP4B_, EXP4_, PRE_SPEED_ and LEGACY_QUERY_CSV_COLUMNS).
     """
     by_path = {row.path.as_posix(): row for row in rows}
     records = []
     with Path(path).open(newline="") as fh:
         reader = csv.DictReader(fh)
         columns = tuple(reader.fieldnames or ())
-        assert columns in (QUERY_CSV_COLUMNS, LEGACY_QUERY_CSV_COLUMNS), columns
+        assert columns in (
+            QUERY_CSV_COLUMNS,
+            EXP4B_QUERY_CSV_COLUMNS,
+            EXP4_QUERY_CSV_COLUMNS,
+            PRE_SPEED_QUERY_CSV_COLUMNS,
+            LEGACY_QUERY_CSV_COLUMNS,
+        ), columns
         for record in reader:
             row = by_path.get(record["path"])
             assert row is not None, f"{record['path']} is not in the manifest split"
@@ -550,6 +640,24 @@ def _failures_table(path: str, summaries: list[DistortionSummary]) -> list[str]:
     return lines
 
 
+def _speed_table(by_path: dict[str, list[DistortionSummary]]) -> list[str]:
+    """Mean |estimated − true speed| per distortion, per path, over film-correct
+    accepted queries (the same queries as start error)."""
+    audio, video = by_path[AUDIO], by_path[VIDEO]
+    lines = [f"speed[{len(audio)}]{{distortion,audio,video}}:"]
+    for a, v in zip(audio, video):
+        assert a.distortion == v.distortion
+        cells = [
+            f"{_format_speed(s.mean_speed_error)} n={len(s.speed_errors)}" for s in (a, v)
+        ]
+        lines.append(f"  {a.distortion},{','.join(cells)}")
+    return lines
+
+
+def _format_speed(value: float | None) -> str:
+    return NOT_AVAILABLE if value is None else f"{value:.4f}"
+
+
 def _format_ms(value: float | None) -> str:
     return NOT_AVAILABLE if value is None else f"{value:.1f}"
 
@@ -574,6 +682,14 @@ def _totals(
         lines.append(
             f"  {path}_latency_ms_median: {_format_ms(median_latency_ms(records, path))}"
         )
+    rejected = {
+        path: sum(1 for r in records if r.path(path).fit == FIT_REJECTED) for path in PATHS
+    }
+    capped = {
+        path: sum(1 for r in records if r.path(path).refits == MAX_REFITS) for path in PATHS
+    }
+    lines.append(f"  fit_rejected: audio={rejected[AUDIO]} video={rejected[VIDEO]}")
+    lines.append(f"  refit_capped: audio={capped[AUDIO]} video={capped[VIDEO]}")
     lines.append(f"  queries_csv: {csv_path.as_posix()}")
     return lines
 
@@ -599,6 +715,7 @@ def format_report(
     lines += _recall_table("located", by_path, "located")
     for path in PATHS:
         lines += _failures_table(path, by_path[path])
+    lines += _speed_table(by_path)
     lines += _orientation_table(records, thresholds)
     lines += _totals(records, index_mb, csv_path)
     lines += [

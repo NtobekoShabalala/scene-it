@@ -411,3 +411,304 @@ Before / after (M1 8 GB):
 Verdict: landscape queries are 3.6× faster. They are now faster than experiment 2 (294.5 ms), because they no longer see experiment 2's 5 window rows either. Portrait queries are unchanged: they still fetch all window rows, which is the intended set. The extra column costs 4.7 MB.
 
 Single runs only: the build-time and portrait-latency differences are within run-to-run noise and are not claimed as changes.
+
+---
+
+### 2026-11-28 — Line-fit voting with a speed search, both paths (experiment 4)
+
+Change (algorithm, query side only, no index rebuild): both paths now vote with `sceneit/voting.py`. This replaces audio's single-offset histogram `max()` and video's `paired_winner`.
+- **Speed search:** for each of 71 log-spaced speeds s (0.8015–1.4892, step ratio 1.008889, 1.0 exactly on the grid), each match votes for the bin of film_time − s × query_time.
+- **Bins:** `OFFSET_BIN_S = 0.2`, rounded, and scored in adjacent pairs (distinct voters).
+- **Tie-break:** most votes, then lowest film_id, then speed nearest 1.0, then lowest bin.
+- **Refinement:** a least-squares line fit through the winning pair. It is kept only when its slope is inside the tied span of grid steps widened by one step each side. Otherwise the result falls back to the grid speed and the bin offset.
+- **Not changed:** `START_TOLERANCE_S`, `HAMMING_MAX`, both confidence thresholds and every fingerprint constant. The confidence definitions are unchanged too, but audio's winning bin is now 0.4 s wide instead of 8 ms.
+
+Grid around 1.25: 1.2476 (k = 25) and 1.2587 (k = 26). No constant was moved to hit 1.25.
+
+Design change during the step (agreed with the user before the run):
+- **Problem:** the guard "fit within the winning grid speed's neighbours" rejected a correct fit on a short synthetic clip. A 3.5 s clip at 1.15× ties on votes from 1.045 to 1.226, the tie-break picks 1.045, and the fit gave 1.142.
+- **Fix:** the guard became the tied span.
+
+Command: `.venv/bin/sceneit evaluate --split dev --seed 1234`
+Seed: 1234
+Index files:
+- **Video:** `data/video_index_stride4.db`, the default (performance-change build).
+- **Audio:** `data/audio_index.db`.
+
+Both are unchanged.
+
+Data: real, split == dev, 387 queries (315 positive, 72 negative; 215 landscape, 172 portrait).
+
+Per-query rows:
+- **Before** is `reports/2026-11-28_2147_dev_queries.csv`, the performance-change run with identical tables to experiment 3.
+- **After** is `reports/2026-11-28_2226_dev_queries.csv`. It adds the `<path>_speed`, `<path>_fit`, `audio_tight_inliers` and `audio_query_hashes` columns.
+
+Recall, before → after. n is per cell: audio n = 30 per row (270 for all; the_immigrant has no audio), video n = 35 (315 for all).
+
+| distortion | audio film recall | audio located [95% CI] | video film recall | video located [95% CI] |
+|---|---|---|---|---|
+| clean | 1.000 → 1.000 | 1.000 → 1.000 [0.886–1.000] | 1.000 → 1.000 | 1.000 → 1.000 [0.901–1.000] |
+| crop916c | 1.000 → 1.000 | 1.000 → 1.000 [0.886–1.000] | 1.000 → 1.000 | 1.000 → 1.000 [0.901–1.000] |
+| crop916o | 1.000 → 1.000 | 1.000 → 1.000 [0.886–1.000] | 1.000 → 1.000 | 1.000 → 1.000 [0.901–1.000] |
+| grade | 1.000 → 1.000 | 1.000 → 1.000 [0.886–1.000] | 1.000 → 1.000 | 1.000 → 1.000 [0.901–1.000] |
+| resound | 0.000 → 0.000 | 0.000 → 0.000 [0.000–0.114] | 1.000 → 1.000 | 1.000 → 1.000 [0.901–1.000] |
+| speed125 | 0.000 → 0.000 | 0.000 → 0.000 [0.000–0.114] | 1.000 → 1.000 | 1.000 → 1.000 [0.901–1.000] |
+| speed125p | 0.300 → **1.000** | 0.300 → **1.000** [0.886–1.000] | 1.000 → 1.000 | 1.000 → 1.000 [0.901–1.000] |
+| crop916c+speed125p | 0.300 → **1.000** | 0.300 → **1.000** [0.886–1.000] | 0.943 → **1.000** | 0.886 → **0.971** [0.855–0.995] |
+| crop916o+grade+resound | 0.000 → 0.000 | 0.000 → 0.000 [0.000–0.114] | 1.000 → 1.000 | 1.000 → 1.000 [0.901–1.000] |
+| all | 0.511 → **0.667** | 0.511 → **0.667** [0.608–0.720] | 0.994 → **1.000** | 0.987 → **0.997** [0.982–0.999] |
+
+Mean |start error| (s) over film-correct queries, before → after, and mean |speed error| after. Speed is new, so there is no before. n for speed error = film-correct queries.
+
+| distortion | audio start | video start | audio speed err (n) | video speed err (n) |
+|---|---|---|---|---|
+| clean | 0.008 → 0.041 | 0.076 → 0.112 | 0.0072 (30) | 0.0044 (35) |
+| crop916c | 0.008 → 0.041 | 0.092 → 0.160 | 0.0072 (30) | 0.0142 (35) |
+| crop916o | 0.008 → 0.041 | 0.074 → 0.124 | 0.0072 (30) | 0.0187 (35) |
+| grade | 0.008 → 0.041 | 0.076 → 0.112 | 0.0072 (30) | 0.0046 (35) |
+| resound | n/a | 0.076 → 0.112 | n/a (0) | 0.0044 (35) |
+| speed125 | n/a | 0.732 → 0.216 | n/a (0) | 0.0713 (35) |
+| speed125p | 1.104 → 0.034 | 0.732 → 0.216 | 0.0082 (30) | 0.0713 (35) |
+| crop916c+speed125p | 1.104 → 0.034 | 3.663 → 2.585 | 0.0082 (30) | 0.0564 (35) |
+| crop916o+grade+resound | n/a | 0.053 → 0.125 | n/a (0) | 0.0165 (35) |
+| all | 0.151 → 0.039 | 0.600 → 0.418 | 0.0075 (180) | 0.0291 (315) |
+
+Failure rates, before → after [95% CI after]:
+
+| | audio | video |
+|---|---|---|
+| wrong-film, all (n = 270 / 315) | 0.000 → **0.015** [0.006–0.037] | 0.000 → 0.000 [0.000–0.012] |
+| — resound (n = 30 / 35) | 0.000 → **0.100** [0.035–0.256] | 0.000 → 0.000 |
+| — crop916o+grade+resound (n = 30 / 35) | 0.000 → **0.033** [0.006–0.167] | 0.000 → 0.000 |
+| false-accept, all (n = 72) | 0.000 → **0.014** [0.002–0.075] | 0.014 → 0.014 [0.002–0.075] |
+| — landscape (n = 40) | 0.000 → 0.025 [0.004–0.129] | 0.000 → 0.000 [0.000–0.088] |
+| — portrait (n = 32) | 0.000 → 0.000 [0.000–0.107] | 0.031 → 0.031 [0.006–0.157] |
+
+Highest confidence among negatives (`.venv/bin/python scripts/negative_confidence.py reports/2026-11-28_2147_dev_queries.csv reports/2026-11-28_2226_dev_queries.csv`):
+
+| measure | n | before | after |
+|---|---|---|---|
+| audio, pair votes / hashes | 44 | 0.0012 | **0.0061** (threshold 0.005) |
+| audio, tight inliers / hashes | 44 | n/a | 0.0003 |
+| video, all | 72 | 0.160 | 0.180 |
+| video, landscape | 40 | 0.025 | 0.025 |
+| video, portrait | 32 | 0.160 | 0.180 |
+
+Latency and size (single run; index files unchanged):
+
+| | before | after |
+|---|---|---|
+| audio query latency, median (ms) | 363.5 | **1008.3** |
+| video query latency, median (ms), all | 527.7 | 554.5 |
+| — landscape (n = 215) | 177.8 | 192.1 |
+| — portrait (n = 172) | 806.0 | 789.0 |
+| audio / video index (MB) | 236.0 / 91.7 | 236.0 / 91.7 |
+
+Fit outcomes (positives; `fit_rejected` totals over all queries: audio 103, video 28):
+- **Video:** fitted on 35/35 of clean, grade, resound, speed125 and speed125p. Fits were rejected on 7/35 crop916c+speed125p, 2/35 crop916c, 2/35 crop916o and 2/35 crop916o+grade+resound.
+- **Audio:** rejected on 9/30 for each of clean, crop916c, crop916o, grade, speed125p and crop916c+speed125p; 14/30 speed125; 15/35 resound; 7/35 crop916o+grade+resound.
+
+Verdict:
+
+Line fitting fixes the speed-up start problem on both paths. It also brings in false matches on audio at the unchanged threshold, and it makes audio 2.8× slower.
+- **Audio speed125p is the surprise:** 9/30 → 30/30, located, with start error 1.104 → 0.034 s and median estimated speed 1.2498 (range 1.204–1.270). I expected little gain here, because the hash encodes the anchor–target time gap. Those gaps evidently survive pitch-preserving 1.25× often enough, once the votes are gathered on a line instead of spread over offsets. Audio speed125 (tape speed, pitch shifted) stays at 0/30, as expected.
+- **Video crop916c+speed125p** goes from 31/35 to 34/35 located. the_skeleton_dance_30.0s is fixed (9.0 s → 0.06 s off). felix_busts_a_bubble_402.7s is still 84.1 s off: right film, wrong place, with a rejected fit at grid speed 0.876. Both video speed edits improve their start error, from 0.732 to 0.216 s.
+
+Does not show: whether a narrower audio bin, a wider guard, or an iterated fit would remove the costs below (none tried); the test split; fusion.
+
+Failures:
+- **Audio false matches at the unchanged 0.005 threshold:**
+  - Wrong-film appears: 4/270, all re-soundtracked clips, confidence 0.0050–0.0069.
+  - One negative is accepted: gertie_the_dinosaur_30.0s_resound at 0.0061.
+  - Cause: the winning audio bin pair is now 0.4 s (50 hops) wide instead of 1 hop, and it is searched at 71 speeds, so random hits add up.
+  - Tight inliers (within 8 ms of the line) separate far better: the highest negative is 0.0003, against a median of 0.41 on correct clean clips. But see the next failure.
+- **Audio rejects most of its correct clean fits:**
+  - 9/30 clean clips report the grid speed and a bin-rounded start instead of the fit. That is why audio clean start error rose from 0.008 to 0.041 s and speed error is 0.0072.
+  - Cause, checked on big_buck_bunny_218.4s_clean: the true matches fit inside one bin pair at several speeds near 1.0. A few random hits make k = 2 (1.018) win outright by votes, so there is no tie and the span is a single step. The correct fit (slope 1.000002, start 218.443 s) then falls outside (r¹, r³) and is rejected.
+  - On a fallback, tight inliers can be 0 for a correct match (min 0.0 on clean), because a line off by up to 0.1 s has no hash within 8 ms.
+- **Video speed is biased toward 1.0:**
+  - speed125/speed125p video fits are all accepted, but their median is 1.195 (true 1.25), and the mean speed error is 0.071.
+  - Likely cause, not yet checked: the fit only sees the matches inside the winning grid speed's 0.4 s pair, and near-duplicate neighbouring frames fill that band. A fit through a band cut along the grid line returns roughly the grid line's slope.
+- **Unsped video starts got slightly worse:** 0.076 → 0.112 s on clean. This is still well within `START_TOLERANCE_S`.
+- **Audio latency:** 363.5 → 1008.3 ms median, from 71 `np.unique` passes over thousands of matches per clip (about 4 400 in the winning pair alone on a clean clip).
+
+---
+
+### 2026-11-28 — Drift and range checks plus refit (experiment 4b)
+
+Change (algorithm, `sceneit/voting.py`, query side only), against experiment 4.
+- **Checks:** the tied-span guard is replaced by two checks on every fit:
+  - drift: |slope − grid speed| × q_max ≤ 2 × `OFFSET_BIN_S`;
+  - range: the slope lies in [`SPEED_MIN` / r, `SPEED_MAX` · r].
+- **Refit:** after an accepted first fit, the line is refitted on the winning film's matches within `REFIT_RESIDUAL_S` = 0.2 s of it. Each refit is checked the same way against the original grid speed. The loop stops when the set stops changing, after `MAX_REFITS` = 3 (a safety stop, not tuned), or when a refit fails a check.
+- **CSV:** the new `<path>_refits` column; the totals gain `refit_capped`.
+
+Nothing else changed: same thresholds (0.005 / 0.1), `HAMMING_MAX`, `START_TOLERANCE_S` and index files (`data/audio_index.db`, `data/video_index_stride4.db`).
+
+Command: `.venv/bin/sceneit evaluate --split dev --seed 1234`
+Seed: 1234
+Data: real, split == dev, 387 queries (315 positive, 72 negative).
+Per-query rows:
+- **Before:** `reports/2026-11-28_2226_dev_queries.csv` (experiment 4).
+- **After:** `reports/2026-11-28_2250_dev_queries.csv`.
+
+Recall and located recall are **identical** to experiment 4 on every row:
+- audio all: 0.667 [0.608–0.720], n = 270;
+- video film recall all: 1.000 [0.988–1.000], n = 315;
+- video located all: 0.997 [0.982–0.999], n = 315.
+
+Wrong-film and false-accept are also identical on both paths: audio wrong-film 4/270, audio false-accept 1/72, video wrong-film 0/315, video false-accept 1/72.
+
+The three things this step was meant to fix:
+
+| | before exp 4 | exp 4 | exp 4b |
+|---|---|---|---|
+| rejected fits, audio / video (all 387 queries) | — | 103 / 28 | **4 / 18** |
+| audio clean start error, mean (s), n = 30 | 0.008 | 0.041 | **0.007** |
+| audio clean speed error, mean, n = 30 | — | 0.0072 | **0.0000** |
+| video speed on 1.25× clips, median (n = 70) | — | 1.195 | 1.204 |
+| video speed error on speed125 / speed125p, mean (n = 35 each) | — | 0.0713 | 0.0651 |
+
+On clean clips the audio start now agrees with the pre-experiment-4 start within 0.005 s on every clip.
+
+Mean |start error| (s), exp 4 → 4b:
+
+| distortion | audio | video |
+|---|---|---|
+| clean / crop916c / crop916o / grade | 0.041 → 0.007 | 0.112 → 0.113, 0.160 → 0.159, 0.124 → 0.121, 0.112 → 0.113 |
+| speed125p | 0.034 → 0.008 | 0.216 → 0.201 |
+| speed125 | n/a | 0.216 → 0.201 |
+| crop916c+speed125p | 0.034 → 0.008 | 2.585 → 2.563 |
+| crop916o+grade+resound | n/a | 0.125 → 0.129 |
+| all | 0.039 → **0.007** (n = 180) | 0.418 → 0.412 (n = 315) |
+
+Mean |speed error|, exp 4 → 4b. n = film-correct queries.
+
+| distortion | audio (n) | video (n) |
+|---|---|---|
+| clean | 0.0072 → 0.0000 (30) | 0.0044 → 0.0046 (35) |
+| crop916c | 0.0072 → 0.0000 (30) | 0.0142 → 0.0138 (35) |
+| crop916o | 0.0072 → 0.0000 (30) | 0.0187 → 0.0194 (35) |
+| speed125 | n/a (0) | 0.0713 → 0.0651 (35) |
+| speed125p | 0.0082 → 0.0006 (30) | 0.0713 → 0.0651 (35) |
+| crop916c+speed125p | 0.0082 → 0.0006 (30) | 0.0564 → 0.0502 (35) |
+| all | 0.0075 → **0.0002** (180) | 0.0291 → 0.0272 (315) |
+
+Fit outcomes and refits, over all 387 queries that returned a film:
+- **Audio:** fitted 320 (refits 0: 40, 1: 170, 2: 51, 3 = cap: 59); rejected 4.
+  - Caps: 11 negatives, 15 resound, 12 crop916o+grade+resound, 9 speed125 (matches that are mostly noise), and 6 each of speed125p and crop916c+speed125p.
+- **Video:** fitted 315 (refits 0: 219, 1: 25, 2: 23, 3 = cap: 48); rejected 18 (16 of them negatives); few_times 23.
+  - Caps: 15 speed125, 15 speed125p, 11 crop916c+speed125p.
+
+Highest confidence among negatives (`scripts/negative_confidence.py <exp4 csv> <4b csv>`), exp 4 → 4b:
+
+| measure | n | exp 4 | 4b |
+|---|---|---|---|
+| audio pair votes / hashes | 44 | 0.0061 | 0.0061 |
+| audio tight inliers / hashes | 44 | 0.0003 | **0.0012** |
+| video all / landscape / portrait | 72 / 40 / 32 | 0.180 / 0.025 / 0.180 | 0.180 / 0.025 / 0.180 |
+
+Latency (single run; medians in ms), exp 4 → 4b:
+- **Audio:** 1008.3 → 997.2.
+- **Video:** 554.5 → 536.3 overall; landscape 192.1 → 186.1; portrait 789.0 → 793.3.
+
+Verdict:
+
+The new checks fix experiment 4's audio regression and leave recall and the failure rates unchanged.
+- **Audio:** rejected fits fall from 103 to 4. Clean start error is back to 0.007 s, and audio speed error is now 0.0002 across all film-correct clips.
+- **Video:** the refit improves speed estimates only slightly (median 1.195 → 1.204 on 1.25× clips). 30 of those 70 clips stop at the refit cap.
+
+Does not show: whether more refits or a different `REFIT_RESIDUAL_S` would remove the video speed bias (neither is tuned); the test split.
+
+Failures:
+- **The video speed bias remains.** Mean error on speed125/speed125p is 0.065.
+  - 14 of the 70 sped-up queries (7 source segments × 2 variants) report 0.998–1.138. Three of the segments start at 30.0 s (big_buck_bunny, tears_of_steel, one_week). The other four are cosmos_laundromat 265.6 s, the_immigrant 1248.6 s, and the_skeleton_dance 88.1 s and 262.3 s.
+  - Likely cause, not checked: near-static footage, which matches equally well at any speed, so the tie-break toward 1.0 wins.
+  - The other 56 have a median of 1.219: the band bias that the capped refit only partly removes.
+- **Tight inliers on negatives rose:** 0.0003 → 0.0012. Refitting onto random matches lines them up a little better. That is still well under the 0.005 threshold, but it narrows the margin 4c will rely on.
+- **Not fixed:** felix_busts_a_bubble_402.7s_crop916c+speed125p is still 84 s off. Its fit is now accepted at 0.849 with 0 refits, and it is still the wrong place in the right film.
+- **Audio false matches are unchanged** (4 wrong-film, 1 false accept); 4c addresses the confidence.
+
+---
+
+### 2026-11-28 — Audio confidence from tight inliers (experiment 4c)
+
+Change (confidence definition, audio only), against experiment 4b.
+- **New definition:** audio confidence = tight inliers ÷ query hashes, where a tight inlier is a query hash with a match within one hop (8 ms, `TIGHT_INLIER_TOLERANCE_S`) of the final fitted line.
+- **Before:** confidence was winning-pair votes ÷ query hashes. The pair votes are now written as `audio_pair_votes`.
+
+Unchanged:
+- the winner (still chosen by pair votes), the line, refits, video confidence;
+- both thresholds (audio 0.005, video 0.1);
+- `HAMMING_MAX`, `START_TOLERANCE_S`, the index files.
+
+Nothing tuned.
+
+Command: `.venv/bin/sceneit evaluate --split dev --seed 1234`
+Seed: 1234
+Data: real, split == dev, 387 queries (315 positive, 72 negative).
+Per-query rows:
+- **Before:** `reports/2026-11-28_2250_dev_queries.csv` (4b).
+- **After:** `reports/2026-11-28_2306_dev_queries.csv`.
+
+Checks on the CSVs:
+- Every field except `audio_confidence` is identical to 4b on all 387 rows (film, start, speed, fit, refits, tight inliers, hashes, all video fields).
+- `audio_confidence` = `audio_tight_inliers / audio_query_hashes` on every row.
+- `audio_pair_votes / audio_query_hashes` equals 4b's `audio_confidence` on every row.
+
+Recall and located recall are unchanged on every row:
+- audio all: 0.667 [0.608–0.720], n = 270;
+- video film recall all: 1.000 [0.988–1.000], n = 315;
+- video located all: 0.997 [0.982–0.999], n = 315.
+
+Video failure rates are unchanged.
+
+Audio failures, 4b → 4c:
+
+| | n | 4b | 4c [95% CI] |
+|---|---|---|---|
+| wrong-film, all | 270 | 0.015 (4) | **0.000** [0.000–0.014] |
+| — resound | 30 | 0.100 (3) | 0.000 [0.000–0.114] |
+| — crop916o+grade+resound | 30 | 0.033 (1) | 0.000 [0.000–0.114] |
+| false-accept, all | 72 | 0.014 (1) | **0.000** [0.000–0.051] |
+| — landscape | 40 | 0.025 | 0.000 [0.000–0.088] |
+| — portrait | 32 | 0.000 | 0.000 [0.000–0.107] |
+
+The 5 former false matches now score 0.00014–0.00035, against the threshold of 0.005.
+
+Highest audio score where the answer is noise (`scripts/negative_confidence.py <4b csv> <4c csv>`):
+
+| measure | n | 4b | 4c |
+|---|---|---|---|
+| negatives, pair votes / hashes | 44 | 0.0061 | 0.0061 (old score, kept for reference) |
+| negatives, confidence (now tight / hashes) | 44 | 0.0061 | **0.0012** |
+| wrong film returned for a positive, confidence | 78 | — | 0.0005 |
+
+Lowest audio confidence among film-correct clips, per distortion, 4c. Accepted means confidence ≥ 0.005. "Fallback" counts film-correct clips whose line was not a least-squares fit (rejected or few_times).
+
+| distortion | film-correct clips | accepted | lowest conf 4c | median conf 4c | lowest conf 4b (pair votes) | on a fallback line |
+|---|---|---|---|---|---|---|
+| clean | 30 | 30 | 0.2918 | 0.5157 | 0.2921 | 0 |
+| crop916c | 30 | 30 | 0.2918 | 0.5157 | 0.2921 | 0 |
+| crop916o | 30 | 30 | 0.2918 | 0.5157 | 0.2921 | 0 |
+| grade | 30 | 30 | 0.2918 | 0.5157 | 0.2921 | 0 |
+| speed125p | 30 | 30 | 0.0208 | 0.0359 | 0.0337 | 0 |
+| crop916c+speed125p | 30 | 30 | 0.0208 | 0.0359 | 0.0337 | 0 |
+| resound | 2 | 0 | 0.0000 | 0.0002 | 0.0040 | 0 |
+| speed125 | 12 | 0 | 0.0000 | 0.0001 | 0.0018 | 1 |
+| crop916o+grade+resound | 8 | 0 | 0.0000 | 0.0001 | 0.0016 | 0 |
+
+The film-correct clips under resound, speed125 and crop916o+grade+resound are chance hits on the right film: none is accepted under either definition. Overall, 1 of 202 film-correct audio clips ended on a fallback line (felix_busts_a_bubble_123.2s_speed125, rejected, confidence 0). None of the 180 accepted correct clips did.
+
+Latency (single run): audio median 997.2 → 1009.2 ms (no algorithm change on that path; the extra work is negligible). Video 536.3 → 544.2 ms (code unchanged).
+
+Verdict:
+
+Tight-inlier confidence removes every audio false match at the unchanged threshold, with no loss of recall.
+- **Failures:** audio wrong-film goes from 4/270 to 0/270, and false-accept from 1/72 to 0/72.
+- **Margin:** the weakest accepted correct clip scores 0.0208 (speed125p). The strongest noise scores 0.0012 (negatives) and 0.0005 (wrong film), so 0.005 sits between them with a factor of about 4 on each side.
+- **Compared with experiment 1:** the pair-vote score never had this margin. Its negatives reached 0.0061, while the weakest correct clip in experiment 1 scored 0.0058.
+
+Does not show: the threshold value itself (not tuned, still the experiment-1 placeholder); the test split; fusion.
+
+Failures: none new. Audio speed125 (0/30) and the re-soundtracked distortions (0/30) remain out of reach for audio, as before.

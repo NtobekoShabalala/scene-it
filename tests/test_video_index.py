@@ -20,6 +20,8 @@ FILM_SECONDS = 12.0
 CLIP_SECONDS = 4.0
 CLIP_START_S = 5.0
 SHIFTED_START_S = 5.1  # 0.1 s: half a frame at VIDEO_FPS = 5
+SPED_UP = 1.15         # a speed between grid points, not the 1.25 the distortions use
+SPEED_TOLERANCE = 0.02
 ONE_FRAME_S = 1 / media.VIDEO_FPS
 
 
@@ -94,32 +96,6 @@ def test_portrait_query_sees_windows_only(db):
     assert vi.find_neighbours(db, STORED_HASH, portrait=False) == {("film", 1)}
 
 
-# --- paired-bin voting ------------------------------------------------------------
-
-
-def test_paired_winner_joins_votes_split_across_neighbouring_bins():
-    votes = {
-        ("a", 10): {0, 2, 4},
-        ("a", 11): {1, 3},
-        ("b", 50): {0, 1, 2, 3},
-    }
-    assert vi.paired_winner(votes) == ("a", 10, 5)
-
-
-def test_paired_winner_reports_the_bigger_bin_of_the_pair():
-    votes = {("a", 10): {0}, ("a", 11): {1, 2, 3}}
-    assert vi.paired_winner(votes) == ("a", 11, 4)
-
-
-def test_paired_winner_counts_a_frame_in_both_bins_once():
-    votes = {("a", 10): {0, 1}, ("a", 11): {0, 1}}
-    assert vi.paired_winner(votes) == ("a", 10, 2)
-
-
-def test_paired_winner_empty():
-    assert vi.paired_winner({}) is None
-
-
 # --- round trip on a synthetic film -----------------------------------------------
 
 
@@ -169,6 +145,26 @@ def test_round_trip_portrait_crop_matches_through_windows(indexed_film):
     portrait = _centre_crop(clip, tmp / "clip_portrait.mp4")
     result = vi.query_video_index(conn, portrait)
     assert result.film_id == "synthetic_0"
+    assert abs(result.start_s - CLIP_START_S) <= ONE_FRAME_S
+
+
+def _speed_up(src, out, speed):
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+         "-vf", f"setpts=PTS/{speed}", "-an", str(out)],
+        check=True, capture_output=True,
+    )
+    return out
+
+
+@_SKIP_FFMPEG
+def test_round_trip_sped_up_clip_recovers_speed_and_start(indexed_film):
+    tmp, film, conn, _ = indexed_film
+    clip = ingest.cut_clip(film, tmp / "clip_speed_src.mp4", CLIP_START_S, CLIP_SECONDS)
+    fast = _speed_up(clip, tmp / "clip_speed.mp4", SPED_UP)
+    result = vi.query_video_index(conn, fast)
+    assert result.film_id == "synthetic_0"
+    assert abs(result.speed - SPED_UP) <= SPEED_TOLERANCE
     assert abs(result.start_s - CLIP_START_S) <= ONE_FRAME_S
 
 

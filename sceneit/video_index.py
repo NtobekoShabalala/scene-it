@@ -1,4 +1,4 @@
-"""SQLite video hash index with multi-index hashing and paired-bin voting.
+"""SQLite video hash index with multi-index hashing and line-fit voting.
 
 Each sampled frame of an indexed film is stored as its full-frame hash plus
 one hash per portrait window (video_fingerprint.frame_hashes). Lookup follows
@@ -9,10 +9,9 @@ pigeonhole principle any stored hash within HAMMING_MAX bits of the query is
 within BAND_RADIUS bits on at least one band, so no true neighbour is missed;
 candidates are then filtered by their full Hamming distance.
 
-Matching votes on (film_id, t_index − t_query) in frame units, as the audio
-path does. Clips start at arbitrary times, so the true offset's votes split
-between two neighbouring bins; bins are therefore scored in adjacent pairs.
-See docs/notes.md (Video fingerprint).
+Matching fits a line film_time = start + speed × query_time through the
+matches (sceneit.voting), shared with the audio path. See docs/notes.md
+(Video fingerprint, Line-fit voting).
 """
 
 from __future__ import annotations
@@ -24,6 +23,7 @@ from pathlib import Path
 
 from sceneit import media
 from sceneit.index import QueryResult
+from sceneit.voting import best_line, build_matches
 from sceneit.video_fingerprint import (
     FULL_FRAME_WINDOW,
     HASH_BITS,
@@ -247,36 +247,16 @@ def find_neighbours(
     return matches
 
 
-def paired_winner(
-    votes: dict[tuple[str, int], set[int]],
-) -> tuple[str, int, int] | None:
-    """Best (film_id, offset, voting_frames) scoring bins k and k+1 together.
-
-    The pair's score is the number of distinct query frames voting for either
-    bin, so it never exceeds the number of query frames. The reported offset
-    is whichever of the two bins has more votes (k on a tie). Ties between
-    pairs go to the first in sorted (film_id, offset) order.
-    """
-    best: tuple[str, int, int] | None = None
-    for film_id, offset in sorted(votes):
-        here = votes[(film_id, offset)]
-        after = votes.get((film_id, offset + 1), set())
-        score = len(here | after)
-        if best is None or score > best[2]:
-            reported = offset if len(here) >= len(after) else offset + 1
-            best = (film_id, reported, score)
-    return best
-
-
 def query_video_index(
     conn: sqlite3.Connection, clip_path: Path | str
 ) -> QueryResult | None:
     """Best-candidate video match for a clip; None if no frame is hashable.
 
-    confidence = query frames voting for the winning bin pair ÷ hashable
-    query frames. start_s = winning offset / VIDEO_FPS.
+    confidence = distinct query frames voting for the winning line's bin
+    pair ÷ hashable query frames. start_s and speed come from the line fit
+    (sceneit.voting).
     """
-    votes: dict[tuple[str, int], set[int]] = {}
+    films, query_times, film_times, voters = [], [], [], []
     hashable = 0
     for query_frame_no, frame in enumerate(media.video_frames(clip_path)):
         hashes = frame_hashes(frame, with_windows=False)
@@ -284,19 +264,24 @@ def query_video_index(
             continue
         hashable += 1
         (_, query_hash), = hashes
-        for film_id, frame_no in find_neighbours(conn, query_hash, is_portrait(frame)):
-            votes.setdefault((film_id, frame_no - query_frame_no), set()).add(query_frame_no)
+        for film_id, frame_no in sorted(find_neighbours(conn, query_hash, is_portrait(frame))):
+            films.append(film_id)
+            query_times.append(query_frame_no / media.VIDEO_FPS)
+            film_times.append(frame_no / media.VIDEO_FPS)
+            voters.append(query_frame_no)
 
     if hashable == 0:
         return None
-    winner = paired_winner(votes)
-    if winner is None:
+    line = best_line(build_matches(films, query_times, film_times, voters))
+    if line is None:
         return QueryResult(film_id=None, start_s=0.0, confidence=0.0)
-    film_id, offset, voting_frames = winner
-    confidence = voting_frames / hashable
+    confidence = line.votes / hashable
     assert 0.0 < confidence <= 1.0, confidence
     return QueryResult(
-        film_id=film_id,
-        start_s=offset / media.VIDEO_FPS,
+        film_id=line.film_id,
+        start_s=line.start_s,
         confidence=confidence,
+        speed=line.speed,
+        fit=line.fit,
+        refits=line.refits,
     )

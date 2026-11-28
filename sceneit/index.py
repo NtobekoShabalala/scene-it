@@ -21,6 +21,15 @@ from sceneit.fingerprint import (
     hashes_for_audio,
 )
 from sceneit.media import SAMPLE_RATE_HZ
+from sceneit.voting import FIT_NONE, Matches, best_line, build_matches, count_tight_inliers
+
+# Seconds per audio hop: anchor times are stored in hops.
+HOP_S = FFT_HOP_SAMPLES / SAMPLE_RATE_HZ
+
+# A tight inlier lies within one hop of the fitted line: the time resolution
+# of the anchors themselves. Audio confidence counts tight inliers (exp 4c),
+# because the 0.4 s pair window collects random hits.
+TIGHT_INLIER_TOLERANCE_S = HOP_S
 
 # Default location for the audio hash database.
 DB_PATH = Path("data/audio_index.db")
@@ -52,7 +61,13 @@ class QueryResult:
     """
     film_id: str | None   # None → no DB hits; still returned so CLI can report confidence
     start_s: float        # 0.0 when film_id is None
-    confidence: float     # coherent_hits / total_query_hashes; 0.0 when no DB hits
+    confidence: float     # audio: tight inliers / query hashes; 0.0 when no DB hits
+    speed: float = 1.0    # fitted clip speed; 1.0 when film_id is None
+    fit: str = FIT_NONE   # how the line was obtained (sceneit.voting.FIT_*)
+    refits: int = 0       # refits whose match set changed (sceneit.voting.MAX_REFITS cap)
+    tight_inliers: int | None = None  # audio: hashes within one hop of the line
+    query_hashes: int | None = None   # audio: hashes extracted from the clip
+    pair_votes: int | None = None     # audio: distinct hashes in the winning bin pair
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +135,22 @@ def build_film_index(
 # ---------------------------------------------------------------------------
 
 
+def _lookup_matches(conn: sqlite3.Connection, query_hashes: list[tuple[int, int]]) -> Matches:
+    """Every index row sharing a query hash, in seconds; voter = hash number."""
+    films, query_times, film_times, voters = [], [], [], []
+    for hash_no, (hash_val, t_query) in enumerate(query_hashes):
+        rows = conn.execute(
+            "SELECT film_id, t_anchor FROM hashes WHERE hash = ?",
+            (hash_val,),
+        ).fetchall()
+        for film_id, t_index in rows:
+            films.append(film_id)
+            query_times.append(t_query * HOP_S)
+            film_times.append(t_index * HOP_S)
+            voters.append(hash_no)
+    return build_matches(films, query_times, film_times, voters)
+
+
 def query_index(
     conn: sqlite3.Connection,
     clip_path: Path | str,
@@ -135,42 +166,38 @@ def query_index(
     Returns None only when the clip yields no fingerprint hashes at all
     (e.g. the clip has no audio stream).
 
-    confidence = coherent_hit_count / total_query_hashes
+    confidence = tight inliers / total_query_hashes: distinct query hashes
+    with a match within TIGHT_INLIER_TOLERANCE_S of the fitted line. The
+    winner itself is still chosen by winning-pair votes (pair_votes).
 
-    start_s is recovered from the winning time offset:
-        offset_frames = t_index_anchor - t_query_anchor
-        start_s = offset_frames * FFT_HOP_SAMPLES / SAMPLE_RATE_HZ
+    The vote is a line fit (sceneit.voting): film time = start + speed ×
+    clip time, so start_s and speed come from the winning line.
     """
     query_hashes = hashes_for_audio(clip_path)
     if not query_hashes:
         return None
-
     total = len(query_hashes)
 
-    # Build histogram: (film_id, offset) → count.
-    # offset = t_index_anchor − t_query_anchor (in hop units).
-    histogram: dict[tuple[str, int], int] = {}
-    for hash_val, t_query in query_hashes:
-        rows = conn.execute(
-            "SELECT film_id, t_anchor FROM hashes WHERE hash = ?",
-            (hash_val,),
-        ).fetchall()
-        for film_id, t_index in rows:
-            key = (film_id, t_index - t_query)
-            histogram[key] = histogram.get(key, 0) + 1
-
-    if not histogram:
+    matches = _lookup_matches(conn, query_hashes)
+    line = best_line(matches)
+    if line is None:
         # Query hashes exist but none appeared in the index at all.
-        return QueryResult(film_id=None, start_s=0.0, confidence=0.0)
-
-    # Find the winning (film_id, offset) bin.
-    best_key, best_count = max(histogram.items(), key=lambda kv: kv[1])
-    best_film_id, best_offset = best_key
-    confidence = best_count / total
-    start_s = best_offset * FFT_HOP_SAMPLES / SAMPLE_RATE_HZ
-
+        return QueryResult(
+            film_id=None, start_s=0.0, confidence=0.0,
+            tight_inliers=0, query_hashes=total, pair_votes=0,
+        )
+    tight_inliers = count_tight_inliers(matches, line, TIGHT_INLIER_TOLERANCE_S)
+    confidence = tight_inliers / total
+    # 0 is possible: a fallback line (grid speed, bin offset) can miss every hash.
+    assert 0.0 <= confidence <= 1.0, confidence
     return QueryResult(
-        film_id=best_film_id,
-        start_s=start_s,
+        film_id=line.film_id,
+        start_s=line.start_s,
         confidence=confidence,
+        speed=line.speed,
+        fit=line.fit,
+        refits=line.refits,
+        tight_inliers=tight_inliers,
+        query_hashes=total,
+        pair_votes=line.votes,
     )

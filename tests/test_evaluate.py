@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from sceneit import evaluate
+from sceneit.distort import SPEED_FACTOR
+from sceneit.voting import MAX_REFITS
 from sceneit.evaluate import AUDIO, VIDEO, ManifestRow, PathResult, Proportion, QueryRecord
 
 THRESHOLD = 0.1
@@ -22,13 +24,21 @@ def _row(film="film_a", distortion="clean", in_catalogue=True, start=10.0):
     )
 
 
-def _result(returned="film_a", start=10.0, confidence=0.5, eligible=True, ms=100.0):
+def _result(returned="film_a", start=10.0, confidence=0.5, eligible=True, ms=100.0,
+            speed=None, fit=None, tight_inliers=None, query_hashes=None, refits=None,
+            pair_votes=None):
     return PathResult(
         eligible=eligible,
         film=returned,
         start_s=start if returned else None,
         confidence=confidence,
         latency_ms=ms,
+        speed=speed,
+        fit=fit,
+        refits=refits,
+        tight_inliers=tight_inliers,
+        query_hashes=query_hashes,
+        pair_votes=pair_votes,
     )
 
 
@@ -244,8 +254,11 @@ def test_write_queries_csv_header_and_blank_no_audio_fields(tmp_path):
 def test_csv_columns_have_one_block_per_path():
     assert evaluate.QUERY_CSV_COLUMNS[5] == "portrait"
     assert evaluate.QUERY_CSV_COLUMNS[6:] == (
-        "audio_film", "audio_start_s", "audio_confidence", "audio_latency_ms",
-        "video_film", "video_start_s", "video_confidence", "video_latency_ms",
+        "audio_film", "audio_start_s", "audio_speed", "audio_fit", "audio_refits",
+        "audio_confidence", "audio_latency_ms",
+        "video_film", "video_start_s", "video_speed", "video_fit", "video_refits",
+        "video_confidence", "video_latency_ms",
+        "audio_tight_inliers", "audio_query_hashes", "audio_pair_votes",
     )
 
 
@@ -306,8 +319,10 @@ def probes(monkeypatch):
 def test_read_queries_csv_round_trip(tmp_path, probes):
     rows = [_row(start=10.0), _row(film="film_b", distortion="crop916c", start=20.0)]
     records = [
-        _record(rows[0], start=10.25, confidence=0.5, ms=12.5,
-                video=_result(start=10.2, confidence=0.75, ms=30.5)),
+        _record(rows[0], start=10.25, confidence=0.5, ms=12.5, speed=1.00012,
+                fit="fitted", refits=2, tight_inliers=40, query_hashes=80, pair_votes=44,
+                video=_result(start=10.2, confidence=0.75, ms=30.5, speed=0.99876,
+                              fit="rejected", refits=0)),
         _record(rows[1], portrait=True, returned=None, confidence=0.0, ms=7.5,
                 video=_result(returned="film_b", start=20.0, confidence=0.25, ms=8.5)),
     ]
@@ -332,8 +347,105 @@ def test_read_queries_csv_accepts_experiment_2_columns(tmp_path, probes):
     assert record.portrait is False
 
 
+def test_read_queries_csv_pre_speed_columns_read_speed_as_none(tmp_path, probes):
+    row = _row()
+    out = tmp_path / "exp3.csv"
+    with out.open("w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(evaluate.PRE_SPEED_QUERY_CSV_COLUMNS)
+        writer.writerow([row.path.as_posix(), "film_a", "10.000", "clean", "true", "false",
+                         "film_a", "10.000", "0.500000", "1.0",
+                         "film_a", "10.200", "0.900000", "2.0"])
+    (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
+    assert record.audio.speed is None and record.video.speed is None
+    assert record.audio.tight_inliers is None
+
+
 def test_read_queries_csv_row_missing_from_manifest_fails(tmp_path, probes):
     out = tmp_path / "q.csv"
     evaluate.write_queries_csv([_record(_row(film="film_a"))], out)
     with pytest.raises(AssertionError, match="not in the manifest"):
         evaluate.read_queries_csv(out, [_row(film="other")], {"other": True})
+
+
+# --- speed ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("distortion, expected", [
+    ("clean", 1.0),
+    ("crop916o+grade+resound", 1.0),
+    ("speed125", SPEED_FACTOR),
+    ("speed125p", SPEED_FACTOR),
+    ("crop916c+speed125p", SPEED_FACTOR),
+])
+def test_true_speed_comes_from_distort(distortion, expected):
+    assert evaluate.true_speed(distortion) == expected
+
+
+def test_true_speed_refuses_unknown_speed_distortion():
+    with pytest.raises(AssertionError):
+        evaluate.true_speed("speed200")
+
+
+def test_summarise_speed_error_over_film_correct_queries_only():
+    records = [
+        _record(_row(distortion="speed125p"), speed=1.20),
+        _record(_row(distortion="speed125p"), speed=1.00, confidence=0.01),  # miss
+        _record(_row(distortion="speed125p"), returned="film_b", speed=1.0),  # wrong film
+    ]
+    (summary, _) = evaluate.summarise(records, AUDIO, THRESHOLD)
+    assert summary.speed_errors == pytest.approx((SPEED_FACTOR - 1.20,))
+    assert summary.mean_speed_error == pytest.approx(SPEED_FACTOR - 1.20)
+
+
+def test_summarise_speed_error_skips_rows_without_speed():
+    (summary, _) = evaluate.summarise([_record(_row(), speed=None)], AUDIO, THRESHOLD)
+    assert summary.speed_errors == ()
+    assert summary.mean_speed_error is None
+
+
+def test_report_speed_table_and_rejected_fits(tmp_path):
+    records = [
+        _record(_row(), speed=1.01, fit="fitted", refits=MAX_REFITS,
+                video=_result(speed=0.98, fit="rejected", refits=0)),
+    ]
+    report = evaluate.format_report(
+        "dev", 1234, {AUDIO: THRESHOLD, VIDEO: THRESHOLD}, records,
+        {AUDIO: None, VIDEO: None}, tmp_path / "q.csv",
+    )
+    lines = report.splitlines()
+    start = lines.index("speed[2]{distortion,audio,video}:")
+    assert lines[start + 1] == "  clean,0.0100 n=1,0.0200 n=1"
+    assert lines[start + 2] == "  all,0.0100 n=1,0.0200 n=1"
+    assert "  fit_rejected: audio=0 video=1" in lines
+    assert "  refit_capped: audio=1 video=0" in lines
+
+
+def test_read_queries_csv_exp4_columns_read_refits_as_none(tmp_path, probes):
+    row = _row()
+    out = tmp_path / "exp4.csv"
+    with out.open("w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(evaluate.EXP4_QUERY_CSV_COLUMNS)
+        writer.writerow([row.path.as_posix(), "film_a", "10.000", "clean", "true", "false",
+                         "film_a", "10.000", "1.00000", "fitted", "0.500000", "1.0",
+                         "film_a", "10.200", "1.00000", "fitted", "0.900000", "2.0",
+                         "40", "80"])
+    (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
+    assert record.audio.refits is None and record.video.refits is None
+    assert record.audio.speed == 1.0 and record.audio.tight_inliers == 40
+
+
+def test_read_queries_csv_exp4b_columns_read_pair_votes_as_none(tmp_path, probes):
+    row = _row()
+    out = tmp_path / "exp4b.csv"
+    with out.open("w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(evaluate.EXP4B_QUERY_CSV_COLUMNS)
+        writer.writerow([row.path.as_posix(), "film_a", "10.000", "clean", "true", "false",
+                         "film_a", "10.000", "1.00000", "fitted", "1", "0.500000", "1.0",
+                         "film_a", "10.200", "1.00000", "fitted", "0", "0.900000", "2.0",
+                         "40", "80"])
+    (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
+    assert record.audio.pair_votes is None
+    assert record.audio.refits == 1 and record.audio.tight_inliers == 40

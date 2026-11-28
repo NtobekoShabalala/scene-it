@@ -104,13 +104,21 @@ def test_evaluate_dev_output_shape(workspace, monkeypatch, capsys):
         "video_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
         "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.200",
     ]
-    assert lines[17:20] == [
+    assert lines[17:21] == [
+        "speed[3]{distortion,audio,video}:",
+        "  clean,0.0000 n=1,0.0000 n=1",
+        "  crop916c+speed125p,n/a n=0,n/a n=0",
+        "  all,0.0000 n=1,0.0000 n=1",
+    ]
+    assert lines[21:24] == [
         "false_accept_by_orientation[2]{orientation,audio,video}:",
         "  landscape,1.000[0.207-1.000] n=1,1.000[0.207-1.000] n=1",
         "  portrait,n/a n=0,n/a n=0",
     ]
     assert "  positives: 1 (no-audio 0, no-video 0)" in lines
     assert "  negatives: 1" in lines
+    assert "  fit_rejected: audio=0 video=0" in lines
+    assert "  refit_capped: audio=0 video=0" in lines
     assert any(line.startswith("  video_index_mb: ") for line in lines)
     assert any(line.startswith("  video_latency_ms_median: ") for line in lines)
     assert lines[-3] == "help[2]:"

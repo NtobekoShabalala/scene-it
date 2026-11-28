@@ -13,6 +13,7 @@ reimplemented from the paper or text, never copied from a reference repository.
 | Constellation-map audio fingerprint (STFT → peaks → hashed pairs → offset-vote query) | `sceneit/fingerprint.py`, `sceneit/index.py` | Wang, A. L-C. (2003). An Industrial-Strength Audio Search Algorithm. *Proc. ISMIR 2003*, pp. 7–13. | Claude / Ntobeko |
 | DCT perceptual frame hash (luma → 32×32 → DCT → 8×8 → median bits) | `sceneit/video_fingerprint.py` | Zauner, C. (2010). *Implementation and Benchmarking of Perceptual Image Hash Functions*. Master's thesis, Upper Austria University of Applied Sciences, Hagenberg. | Claude / Ntobeko |
 | Multi-index hashing (split hash into bands, probe each band within ⌊r/m⌋ bits) | `sceneit/video_index.py` | Norouzi, M., Punjani, A., Fleet, D. J. (2012). Fast Search in Hamming Space with Multi-Index Hashing. *Proc. CVPR 2012*, pp. 3108–3115. | Claude / Ntobeko |
+| Line-fit voting: offset vote (Wang 2003) extended with a slope search over a log-spaced speed grid, then a least-squares line fit | `sceneit/voting.py` | Offset vote: Wang (2003), as above. Slope search and grid step: our extension (derivation in "Line-fit voting"). Least squares: standard linear regression (`numpy.polyfit`). | Claude / Ntobeko |
 | Wilson score interval | `sceneit/evaluate.py` | Wilson, E. B. (1927). *JASA* 22(158):209–212. | Claude / Ntobeko |
 
 Fill a row before or with the code that implements the idea. An empty row means
@@ -160,19 +161,94 @@ rows and discarded them. This is a performance change only: the set of
 neighbours returned is the same. Indexes built before it (no `is_window`
 column) are refused with a "rebuild" error.
 
-### Matching — paired-bin offset voting
+### Matching
 
-As in audio, each match votes for (film_id, t_index − t_query) in frame units.
 Each query frame votes at most once per bin (several windows of one index
-frame do not count twice). Clips start at arbitrary times, but frames are
-sampled on a 0.2 s grid, so the true offset's votes split between two
-neighbouring bins. Each bin k is therefore scored as the number of distinct
-query frames voting for k or k + 1. The best pair wins, and start_s comes from
-whichever of the two bins has more votes (k on a tie).
-confidence = winning pair's voting frames ÷ hashable query frames (≤ 1). The
-caller applies `VIDEO_CONFIDENCE_THRESHOLD = 0.1` (placeholder).
+frame do not count twice). Voting is the line fit below, shared with audio.
+confidence = distinct query frames in the winning bin pair ÷ hashable query
+frames (≤ 1). The caller applies `VIDEO_CONFIDENCE_THRESHOLD = 0.1`
+(placeholder).
 
-Speed changes are not handled (as for audio).
+## Line-fit voting (`sceneit/voting.py`, experiment 4)
+
+Used by both paths. It replaced audio's single-offset histogram and video's
+paired-bin vote (`paired_winner`).
+
+**Idea.** Wang (2003) votes on offset = t_index − t_query: if the clip is the
+film played at normal speed, every true match has the same offset. A clip
+played at speed s from film time `start` has its matches on the line
+film_time = start + s × query_time instead, so at s ≠ 1 the offsets drift and
+the votes spread out. The vote is therefore repeated for each speed on a
+grid. At speed s each match votes for the bin of film_time − s × query_time,
+and the best (film, speed, bin) wins. This slope search is our extension of
+Wang's offset vote; the line fit is ordinary least squares.
+
+**Grid.** The speeds are 1.0 · r^k for every integer k with the speed inside
+[`SPEED_MIN` = 0.80, `SPEED_MAX` = 1.50]. That range comes from purpose
+(slow-downs to typical social-media speed-ups) and is not tuned. Halfway
+between two grid speeds the speed error is at most s·(r − 1)/2, so over a clip
+of `MAX_CLIP_S` = 30 s at `SPEED_MAX` the offset drifts by
+30 · 1.5 · (r − 1)/2. Setting that equal to one bin (`OFFSET_BIN_S` = 0.2 s,
+one video frame) gives r = 1 + 2 · 0.2 / (30 · 1.5) = 1.00889. That makes
+71 speeds (k = −25 … 45). 1.0 is on the grid exactly. The points around 1.25
+are 1.2476 and 1.2587; no constant was moved to hit 1.25.
+
+**Bins.** Bins are rounded, not floored (`rint(offset / 0.2)`), so a video
+offset of exactly k frames lands in bin k despite float error. Bins are scored
+in adjacent pairs, as before: pair k = number of distinct voters in bin k or
+k + 1. A voter is a query frame (video) or a query hash (audio).
+
+**Tie-break** (never row order): most votes, then lowest film_id, then speed
+nearest 1.0 (smallest |k|), then lowest bin, then lower speed.
+
+**Refinement.** The winning pair's matches are fitted by least squares,
+film_time = start + speed × query_time (`np.polyfit`). The matches are sorted
+first, so the float sums do not depend on row order either. A fit (first fit
+or refit) is accepted only if it passes both checks:
+- **Drift check:** |slope − grid speed| × q_max ≤ 2 × `OFFSET_BIN_S`, where
+  q_max is the largest fitted query time. From query time 0 to the last match
+  the line stays within the 0.4 s pair window the votes were counted in, so
+  the start cannot move further than the vote allows.
+- **Range check:** the slope lies in [`SPEED_MIN` / r, `SPEED_MAX` · r]. The
+  drift check protects the start, not the reported speed: two matches 0.2 s
+  apart pass it with a slope of 1.75.
+
+The positive-slope assert runs after both checks. Without an accepted first
+fit the result falls back to the grid speed and the offset of the pair's
+bigger bin: `few_times` (fewer than 2 distinct query times) or `rejected`.
+
+**Refit (experiment 4b).** After an accepted first fit, the winning film's
+matches within `REFIT_RESIDUAL_S` = 0.2 s (one bin) of the line are fitted
+again, from all of that film's matches, not only the pair. Each refit passes
+the same two checks, against the original grid speed. The loop stops when:
+- the match set stops changing;
+- a refit fails a check or has too few query times (the last accepted line is
+  kept);
+- `MAX_REFITS` = 3 changing refits are done. This is a safety stop, not tuned.
+
+`refits` counts the refits whose set changed, so 3 means the cap stopped it.
+
+Why a refit: video frames match their near-duplicate neighbours, so the
+matches form a band about ±1 frame wide. The first fit sees only the part of
+the band inside the grid speed's pair window, a cut along the grid line, and
+returns roughly the grid speed. On a synthetic band at 1.25× the first fit
+gives 1.193, and three refits give 1.217.
+
+The tied-span guard of experiment 4 was removed. It rejected correct fits
+whenever a nearby grid speed won outright by a few random votes.
+
+**Audio confidence: tight inliers (experiment 4c).** A tight inlier is a
+query hash with a match within one hop (8 ms, `TIGHT_INLIER_TOLERANCE_S`) of
+the final fitted line. Each pair is 0.4 s wide, 50 audio hops, so pair votes
+also collect random hits; tight inliers keep only the hits the line explains
+to the anchors' own time resolution.
+- Since experiment 4c, audio confidence = tight inliers ÷ query hashes.
+- The winner is still chosen by pair votes, which are written to the CSV as
+  `audio_pair_votes`.
+- Confidence can be 0 for a returned film, when the line is a fallback (grid
+  speed, bin offset) that misses every hash by more than 8 ms.
+- Video confidence is unchanged (pair voting frames ÷ hashable frames): video
+  frames are 0.2 s apart, so the pair is only 2 frames wide.
 
 ## Fusion
 

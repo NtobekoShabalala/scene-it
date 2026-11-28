@@ -40,21 +40,43 @@
   gertie_the_dinosaur; test = elephants_dream, le_squelette_joyeux.
 - Positive queries are split by source segment into dev and test.
 
+- Experiment 4 — line-fit voting with a speed search (`sceneit/voting.py`), shared by both paths:
+  - What it is: 71 log-spaced speeds 0.80–1.50; pair-binned votes of 0.2 s; a deterministic tie-break; a least-squares fit, guarded by the tied span.
+  - Audio: speed125p 9/30 → 30/30.
+  - Video: crop916c+speed125p located 31/35 → 34/35.
+  - Costs: audio wrong-film 0 → 4/270, audio false accepts 0 → 1/72, audio latency 364 → 1008 ms. Video speed is biased low (median 1.195 on 1.25×).
+  - Negatives' highest score: `scripts/negative_confidence.py`. Entry in docs/experiments.md.
+
+- Experiment 4b — drift and range checks plus refit (`MAX_REFITS = 3`) in `sceneit/voting.py`:
+  - Rejected fits: 103/28 → 4/18.
+  - Audio clean start error: 0.041 → 0.007 s.
+  - Video speed bias barely moved: median 1.195 → 1.204 on 1.25×.
+  - Recall and failure rates unchanged.
+
+- Experiment 4c — audio confidence = tight inliers (within 8 ms of the fitted line) ÷ query hashes:
+  - Audio wrong-film 4/270 → 0, false-accept 1/72 → 0, recall unchanged.
+  - Weakest accepted correct clip 0.0208; highest negative 0.0012 (threshold 0.005, unchanged).
+
 ## In progress
 - Milestone 1: the pipeline on the real films.
 
 ## Next
+- Known limitations (no fix now):
+  - Video speed estimates are biased low on sped-up clips (median 1.204 on 1.25×, experiment 4b). Unchecked guess: the 0.2 s refit window cuts the near-duplicate neighbouring frames off unevenly at the clip ends. This only matters if video's speed is later fed to audio.
+  - Near-static footage fits any speed, so video reports about 1.0 there (7 segments in experiment 4b). Fusion should handle it.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
-  - audio: negatives max 0.00124, weakest correct 0.00578;
+  - audio (tight-inlier confidence since experiment 4c): negatives max 0.0012, wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;
   - video portrait: negatives reach 0.14, which overlaps correct off-centre matches.
 
   See experiments 1–2.
-- Proposed (not built): an explicit deterministic tie-break in both voting paths (highest count, then lowest film_id, then lowest offset). Audio's `max()` currently depends on SQLite row order.
+- Speed handling step 2: audio hashes under speed change (speed125 is still 0/30). Not started.
+- Proposed from experiment 4 (not built), each to be measured on dev:
+  - audio voting latency.
 - Portrait video queries are still ~800 ms (they fetch all window rows); profile before changing anything.
 - Decide whether to delete `data/video_index_stride4_exp3.db` (exp 3's index, old schema, 87 MB) now that the identity check has passed.
-- Two crop916c+speed125p clips lost their start (84.9 s and 9.0 s off) with dense windows; speed handling should address it.
-- Speed-up offset voting: the current query uses exact offset matching. For 1.25× speed-ups, t_query offsets are scaled by 1.25; the offset histogram must be computed over scaled offsets. Now measured: speed125 0/30, speed125p 9/30 on dev. Tape-speed (speed125) also shifts pitch, so hash frequencies need scaling too, not only offsets.
+- felix_busts_a_bubble_402.7s_crop916c+speed125p is still 84 s off on video (right film, wrong place, fit rejected).
+- Tape speed (speed125) shifts pitch, so audio hash frequencies need scaling too, not only offsets (step 2).
 - Open question: replacement audio in data/audio/ is Artlist preview
   downloads, unlicensed. Local testing only; replace before publishing or
   sharing any re-soundtracked clip or result that includes them.
