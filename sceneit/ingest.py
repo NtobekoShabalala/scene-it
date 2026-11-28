@@ -18,6 +18,11 @@ from sceneit import media
 # share this duration.
 CLIP_DURATION_SECONDS = 10.0
 
+# Shared H.264 encoding settings used by cut_clip and distort.py so all clips
+# in data/distorted/ have the same quality baseline.
+VIDEO_ENCODE_PRESET = "veryfast"
+VIDEO_ENCODE_CRF = "18"
+
 # Why 30 s: skips typical opening/closing credits and fade-in/out sequences.
 # The shortest catalogue film (le_squelette_joyeux, 80 s) still yields two
 # clips with this margin.
@@ -164,9 +169,9 @@ def cut_clip(
         "-c:v",
         "libx264",
         "-preset",
-        "veryfast",
+        VIDEO_ENCODE_PRESET,
         "-crf",
-        "18",
+        VIDEO_ENCODE_CRF,
     ]
     if media.has_audio(film_path):
         command += ["-map", "a:0", "-c:a", "aac"]

@@ -7,7 +7,8 @@
 - Raw films downloaded and renamed to film_id slugs in data/raw/.
 - ffprobe reads every file, including the .mpg (see docs/catalogue.md).
 - Shared front-end function (`sceneit/media.py`): canonical audio (16 kHz mono, `a:0`) and video (5 fps, 64×36 RGB, `v:0`) decoding used by both index and query paths.
-- Real-film ingest (`sceneit/ingest.py`, `scripts/build_clips.py`): evenly-spaced segment selection (30 s margins, 10 s clips, 4 per indexed film / 2 per negative), split assignment, and clean clip cutting via ffmpeg. Run `scripts/build_clips.py` to populate `data/distorted/` and `data/manifest.csv`.
+- Real-film ingest (`sceneit/ingest.py`, `scripts/build_clips.py`): evenly-spaced segment selection (30 s margins, 10 s clips, 10 per indexed film / 4 per negative), split assignment, and clean clip cutting via ffmpeg. Run `scripts/build_clips.py` to populate `data/distorted/` and `data/manifest.csv`.
+- Distortion generator (`sceneit/distort.py`, `scripts/apply_distortions.py`): 8 distortion types (crop916c, crop916o, speed125p, speed125, grade, resound, crop916c+speed125p, crop916o+grade+resound). Deterministic per-clip RNG (sha256 path × seed). Idempotent: existing files are skipped; `--rebuild` deletes non-clean rows and files before regenerating. Run `scripts/apply_distortions.py` to populate `data/distorted/` with distorted clips and extend `data/manifest.csv`.
 
 ## Catalogue decision (fixed; do not change after seeing results)
 - Indexed (7): big_buck_bunny, cosmos_laundromat, tears_of_steel,
@@ -20,8 +21,6 @@
 - Milestone 1: the pipeline on the real films.
 
 ## Next
-- Distortion generator (single and stacked; pitch-preserving and
-  pitch-and-tempo speed-ups).
 - Manifest, then audio slice, video baseline, `sceneit evaluate`.
 - Index/query parameter-identity test (assert both paths share the same
   `media.*` constants): due once both the index and query paths exist.
