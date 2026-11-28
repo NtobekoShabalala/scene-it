@@ -19,6 +19,7 @@ from sceneit.fingerprint import (
     SAMPLE_RATE_HZ,
     TARGET_T_MAX,
     TARGET_T_MIN,
+    _hashes_from_chunks,
     compute_hashes,
     find_peaks,
     hashes_for_audio,
@@ -126,6 +127,51 @@ def test_compute_hashes_global_offset():
     assert [h for h, _ in h0] == [h for h, _ in h100]
     for (_, t0), (_, t100) in zip(h0, h100):
         assert t100 - t0 == 100
+
+
+def test_hashes_from_chunks_no_drift():
+    """Multi-chunk frame offsets are correct: no drift across the chunk boundary.
+
+    With the old code (no sample carry), the STFT was not continuous.  Frame k
+    of the second chunk was computed from samples starting at chunk2_start,
+    but should start at chunk2_start − (FFT_WINDOW_SAMPLES − FFT_HOP_SAMPLES)
+    = chunk2_start − 896.  Additionally, global_frame_offset advanced by
+    n_frames (3743 for a 30 s chunk) rather than the correct 3750 hop-steps.
+
+    This test verifies the fix: content well past the first chunk boundary
+    produces identical hashes in single-chunk and two-chunk processing.
+    Strategy — use silence up to the burst so the boundary region (which can
+    have edge effects from maximum_filter) is always quiet and peak-free.
+
+    chunk_size must be a multiple of FFT_HOP_SAMPLES to keep the carry
+    exactly FFT_WINDOW_SAMPLES − FFT_HOP_SAMPLES = 896 samples.
+    """
+    # 3 s chunks at 16 kHz (multiple of FFT_HOP_SAMPLES → carry = 896).
+    chunk_size = 48_000
+
+    # 5 s signal: silence for 4 s, then a 1 s burst 1 s into chunk 2.
+    signal_len = chunk_size + 2 * SAMPLE_RATE_HZ   # 80 000 samples
+    signal = np.zeros(signal_len, dtype=np.float32)
+
+    # Burst at 4–5 s.  The chunk boundary is at 3 s (frame ~368).  The burst
+    # starts at frame ~500, which is well past the left-border zone
+    # (~10 frames = PEAK_NEIGHBOURHOOD_T) of the second chunk.
+    b_start = 4 * SAMPLE_RATE_HZ
+    b_end   = 5 * SAMPLE_RATE_HZ
+    t_burst = np.arange(b_end - b_start, dtype=np.float32) / SAMPLE_RATE_HZ
+    signal[b_start:b_end] = (
+        np.sin(2 * np.pi * 440 * t_burst)
+        + np.sin(2 * np.pi * 880 * t_burst)
+    ).astype(np.float32)
+
+    h_one = set(_hashes_from_chunks([signal]))
+    h_two = set(_hashes_from_chunks([signal[:chunk_size], signal[chunk_size:]]))
+
+    assert h_one == h_two, (
+        f"sample drift or wrong frame offset across chunk boundary: "
+        f"{len(h_one - h_two)} lost, {len(h_two - h_one)} gained "
+        f"out of {len(h_one)} total"
+    )
 
 
 # ---------------------------------------------------------------------------

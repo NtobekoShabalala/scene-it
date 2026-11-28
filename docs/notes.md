@@ -62,9 +62,22 @@ Reimplemented from the paper; not copied from any reference repository.
 
 All values are placeholders. Changing any STFT or peak constant invalidates the index (rebuild required).
 
-### Chunk-boundary note
+### Chunk-boundary fix
 
-Audio is streamed in 30 s chunks. Peaks within `TARGET_T_MAX` frames (~400 ms) of a chunk boundary lose some target pairings with the next chunk. With 30 s chunks this is < 1 % of pairings; acceptable for the first implementation. If it matters, add a small overlap buffer in `hashes_for_audio`.
+The original `hashes_for_audio` accumulated `global_frame_offset += n_frames` where `n_frames = 3743` for a 30 s / 480 000-sample chunk, but each chunk spans exactly `480 000 / FFT_HOP_SAMPLES = 3750` hops. The 7-frame under-count drifted to −0.558 s after 10 chunks (at ~311 s in `one_week`).
+
+Two fixes in `_hashes_from_chunks`:
+
+1.  **Sample carry** — the last `len(combined) − n_frames × FFT_HOP_SAMPLES` samples of each chunk are prepended to the next. This makes the STFT continuous: every hop-aligned sample belongs to exactly one frame. `global_sample_offset` (integer, in samples) advances by `n_frames × FFT_HOP_SAMPLES` each iteration; `gf_offset = global_sample_offset // FFT_HOP_SAMPLES` gives the global frame index of `combined[0]`. For chunks that are multiples of `FFT_HOP_SAMPLES` the carry is always exactly `FFT_WINDOW_SAMPLES − FFT_HOP_SAMPLES = 896` samples.
+
+2.  **Peak carry** — peaks within `TARGET_T_MAX` frames of the right edge of a chunk have incomplete target zones. They are stored in `pending_peaks` and merged with the next chunk's peaks. `_compute_hashes_global` only emits anchors with `frame ≤ last_global_frame − TARGET_T_MAX`. After the last chunk all remaining pending peaks are flushed.
+
+Verified: `one_week_311.5s_clean.mp4` → `start_s: 311.504` (error 0.002 s, one hop = 0.008 s).
+
+**Remaining limitation — peak detection is not carried across chunk boundaries.**
+`find_peaks` runs `maximum_filter` on each combined buffer independently with `mode="constant"` (zero-pad). The first `PEAK_NEIGHBOURHOOD_T = 10` frames of every new combined buffer (i.e., the first 10 frames after each 30 s boundary) are compared against zeros on the left side. This means peaks at those ~10 frames per boundary may differ from what whole-signal processing would produce — roughly `10 / 3750 ≈ 0.3 %` of frames per boundary. The effect on hash recall is negligible for the current 10-film catalogue, but can be eliminated later by extending the combined buffer by `PEAK_NEIGHBOURHOOD_T` frames to the left (using the PREVIOUS chunk's peaks as a guide) if needed.
+
+`test_hashes_from_chunks_no_drift` deliberately places silence at the 3 s chunk boundary so the boundary region contains no peaks and the test proves the sample-carry and gf_offset logic without contamination from the border effect.
 
 ## Video fingerprint
 

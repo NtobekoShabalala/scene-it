@@ -17,6 +17,7 @@ invalidates the index (rebuild required).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
@@ -141,36 +142,30 @@ def find_peaks(mag: np.ndarray) -> np.ndarray:
     return np.column_stack([frames, freq_bins]).astype(np.int32)
 
 
-def compute_hashes(
-    peaks: np.ndarray,
-    global_frame_offset: int = 0,
+def _compute_hashes_global(
+    all_peaks: np.ndarray,
+    anchor_cutoff: int,
 ) -> list[tuple[int, int]]:
-    """Return (hash_value, global_anchor_frame) pairs from a peaks array.
+    """Emit (hash_val, global_anchor_frame) for anchors with frame ≤ anchor_cutoff.
 
-    peaks: (n_peaks, 2) int32 with columns [frame_idx, freq_bin].
-    global_frame_offset: frame index of the first sample in this chunk within
-        the full audio stream. Added to each anchor frame so the returned
-        offsets are absolute within the film.
-
-    Hash formula: f1 * MAX_FREQ_BIN * MAX_DELTA_T
-                  + f2 * MAX_DELTA_T
-                  + (dt - TARGET_T_MIN)
-    where dt = t2 - t1 (in hop units), TARGET_T_MIN ≤ dt ≤ TARGET_T_MAX.
-
-    At most FAN_OUT hashes are emitted per anchor peak; targets are taken in
-    chronological order (the nearest-in-time ones first).
+    all_peaks: (n, 2) int32, columns [global_frame, freq_bin].  Peaks are
+    already in global (film-level) frame coordinates.  All peaks are used as
+    potential targets; only anchors with frame ≤ anchor_cutoff are emitted so
+    that every anchor's full target zone [f+TARGET_T_MIN, f+TARGET_T_MAX] is
+    guaranteed to lie within the accumulated peak buffer.
     """
-    if len(peaks) == 0:
+    if len(all_peaks) == 0:
         return []
 
-    # Sort peaks by frame so we can walk forward with a pointer.
-    order = np.argsort(peaks[:, 0], kind="stable")
-    peaks = peaks[order]
+    order = np.argsort(all_peaks[:, 0], kind="stable")
+    peaks = all_peaks[order]
     n = len(peaks)
 
     result: list[tuple[int, int]] = []
     for i in range(n):
         t1 = int(peaks[i, 0])
+        if t1 > anchor_cutoff:
+            break  # sorted; no further anchor in range
         f1 = int(peaks[i, 1])
         count = 0
         for j in range(i + 1, n):
@@ -179,19 +174,130 @@ def compute_hashes(
             if dt < TARGET_T_MIN:
                 continue
             if dt > TARGET_T_MAX:
-                break  # peaks are sorted; nothing further can be in range
+                break
             f2 = int(peaks[j, 1])
             hash_val = (
                 f1 * MAX_FREQ_BIN * MAX_DELTA_T
                 + f2 * MAX_DELTA_T
                 + (dt - TARGET_T_MIN)
             )
-            result.append((hash_val, global_frame_offset + t1))
+            result.append((hash_val, t1))
             count += 1
             if count >= FAN_OUT:
                 break
 
     return result
+
+
+def _hashes_from_chunks(
+    chunks: Iterable[np.ndarray],
+) -> list[tuple[int, int]]:
+    """Fingerprint an audio stream given as an iterable of float32 sample arrays.
+
+    Two corrections for chunk-boundary accuracy:
+
+    1.  Sample carry — fixes frame-count drift.  The leftover samples at the end
+        of each combined buffer (those that begin but cannot complete a new STFT
+        frame) are prepended to the next chunk.  This makes the STFT continuous:
+        every hop-aligned sample in the full stream belongs to exactly one frame,
+        and global_sample_offset tracks which one.
+
+    2.  Peak carry — fixes missed anchor-target pairings.  An anchor at frame f
+        needs targets in [f+TARGET_T_MIN, f+TARGET_T_MAX]; if those frames lie
+        past the edge of the current buffer the pairing would be incomplete.
+        Peaks within TARGET_T_MAX frames of the buffer's right edge are held in
+        pending_peaks and merged with the next chunk's peaks.  An anchor is
+        emitted only once its entire target zone fits inside the accumulated
+        peak buffer.
+    """
+    all_hashes: list[tuple[int, int]] = []
+    sample_carry = np.empty(0, dtype=np.float32)
+    pending_peaks = np.empty((0, 2), dtype=np.int32)
+    global_sample_offset = 0   # global sample index of combined[0]
+    last_global_frame = -1
+
+    for chunk in chunks:
+        chunk = np.asarray(chunk, dtype=np.float32)
+        combined = (
+            np.concatenate([sample_carry, chunk])
+            if len(sample_carry) > 0
+            else chunk
+        )
+        mag = stft_magnitude(combined)
+        n_frames = mag.shape[1]
+        if n_frames == 0:
+            # Too short for a single frame; absorb into carry and wait.
+            sample_carry = combined
+            continue
+
+        # Frame i of combined starts at global sample global_sample_offset + i*hop.
+        gf_offset = global_sample_offset // FFT_HOP_SAMPLES
+
+        # Advance carry and offset for the next iteration.
+        sample_carry = combined[n_frames * FFT_HOP_SAMPLES:]
+        global_sample_offset += n_frames * FFT_HOP_SAMPLES
+        last_global_frame = gf_offset + n_frames - 1
+
+        # Convert chunk-local peaks to global frame coordinates.
+        local_peaks = find_peaks(mag)
+        if len(local_peaks) > 0:
+            global_peaks = local_peaks.copy()
+            global_peaks[:, 0] += gf_offset
+        else:
+            global_peaks = np.empty((0, 2), dtype=np.int32)
+
+        # Merge carried peaks from prior chunks with this chunk's peaks.
+        if len(pending_peaks) > 0 and len(global_peaks) > 0:
+            all_active = np.concatenate([pending_peaks, global_peaks], axis=0)
+        elif len(pending_peaks) > 0:
+            all_active = pending_peaks
+        else:
+            all_active = global_peaks
+
+        # Emit only anchors whose full target zone lies inside all_active.
+        cutoff = last_global_frame - TARGET_T_MAX
+        all_hashes.extend(_compute_hashes_global(all_active, cutoff))
+
+        # Carry forward peaks that haven't been emitted as anchors yet.
+        if len(all_active) > 0:
+            mask = all_active[:, 0] > cutoff
+            pending_peaks = all_active[mask]
+        else:
+            pending_peaks = np.empty((0, 2), dtype=np.int32)
+
+    # Final flush: emit all remaining pending peaks, using themselves as targets.
+    # (Anchors near the stream end will have partial target zones — that is correct;
+    # the same happens in single-chunk processing.)
+    if len(pending_peaks) > 0 and last_global_frame >= 0:
+        all_hashes.extend(_compute_hashes_global(pending_peaks, last_global_frame))
+
+    return all_hashes
+
+
+def compute_hashes(
+    peaks: np.ndarray,
+    global_frame_offset: int = 0,
+) -> list[tuple[int, int]]:
+    """Return (hash_value, global_anchor_frame) pairs from a peaks array.
+
+    Thin wrapper around _compute_hashes_global: shifts local frame indices by
+    global_frame_offset and emits all anchors (no cutoff).
+
+    peaks: (n_peaks, 2) int32 with columns [local_frame_idx, freq_bin].
+    global_frame_offset: added to each local frame index so returned anchor
+        times are absolute within the film.
+
+    Hash formula (in _compute_hashes_global):
+        f1 * MAX_FREQ_BIN * MAX_DELTA_T + f2 * MAX_DELTA_T + (dt − TARGET_T_MIN)
+    where dt = t2 − t1 in hop units, TARGET_T_MIN ≤ dt ≤ TARGET_T_MAX.
+    At most FAN_OUT hashes per anchor; targets taken nearest-in-time first.
+    """
+    if len(peaks) == 0:
+        return []
+    global_peaks = np.array(peaks, dtype=np.int32)
+    global_peaks[:, 0] += global_frame_offset
+    # No cutoff: emit every anchor in the array.
+    return _compute_hashes_global(global_peaks, int(global_peaks[:, 0].max()))
 
 
 def hashes_for_audio(path: Path | str) -> list[tuple[int, int]]:
@@ -200,21 +306,7 @@ def hashes_for_audio(path: Path | str) -> list[tuple[int, int]]:
     Streams audio via media.audio_chunks so the full file is never in RAM.
     Returns an empty list if the file has no audio (e.g. the_immigrant).
 
-    Chunk-boundary note: peaks within TARGET_T_MAX frames (~400 ms) of the
-    end of each 30 s chunk cannot be paired with peaks in the next chunk.
-    With 30 s chunks this is < 1 % of pairings; acceptable for the first
-    implementation.  The global frame offset is accumulated correctly so
-    absolute anchor times are consistent across chunks.
+    Uses _hashes_from_chunks internally, which corrects for sample-level and
+    peak-level chunk-boundary drift (see _hashes_from_chunks docstring).
     """
-    all_hashes: list[tuple[int, int]] = []
-    global_frame_offset = 0
-
-    for chunk in media.audio_chunks(path):
-        mag = stft_magnitude(chunk)
-        if mag.shape[1] == 0:
-            continue
-        peaks = find_peaks(mag)
-        all_hashes.extend(compute_hashes(peaks, global_frame_offset))
-        global_frame_offset += mag.shape[1]  # frames consumed by this chunk
-
-    return all_hashes
+    return _hashes_from_chunks(media.audio_chunks(path))
