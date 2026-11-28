@@ -103,3 +103,109 @@ Does not show: anything about video or fusion; test-split numbers; whether
 0.005 holds with more negatives.
 Failures: resound 0/30, speed125 0/30, speed125p 21/30 missed. The weakest
 correct match is only 1.16× the threshold.
+
+---
+
+### 2026-11-28 — Video DCT-hash baseline alongside audio (experiment 2)
+
+Change: added the video path:
+- **Front end:** 72-px-high frames with aspect kept, replacing the 64×36 stretch.
+- **Hash:** Zauner (2010) DCT perceptual hash per frame, flat frames skipped.
+- **Crops:** 5 portrait 9:16 window hashes per index frame.
+- **Index:** multi-index-hashing SQLite index (4 × 16-bit bands, probe radius 2).
+- **Matching:** paired-bin offset voting.
+
+Audio is unchanged. All constants are placeholders and nothing was tuned:
+`HAMMING_MAX = 10`, `FLAT_VARIANCE_MAX = 25`, `WINDOW_COUNT = 5`,
+`VIDEO_CONFIDENCE_THRESHOLD = 0.1`, `CONFIDENCE_THRESHOLD = 0.005`.
+
+Commands:
+- `.venv/bin/python scripts/build_video_index.py`
+- `.venv/bin/sceneit evaluate --split dev --seed 1234`
+
+Seed: 1234
+
+Data: real, split == dev, same 387 queries as experiment 1. 315 positive and 72 negative. Audio n excludes the 45 the_immigrant clips. Video n includes them: every clip has video.
+
+Per-query rows: `reports/2026-11-28_1832_dev_queries.csv`. The CSV now has one block of columns per path: `audio_*`, `video_*`.
+
+Audio check: per clip, the audio film, start and confidence are identical to experiment 1 for 387/387 clips. The recall column and failure table are identical too. Only latency differs.
+
+Recall. Fused is not built yet.
+
+| distortion | audio n | audio recall [95% CI] | video n | video recall [95% CI] | fused |
+|---|---|---|---|---|---|
+| clean | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | n/a |
+| crop916c | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | n/a |
+| crop916o | 30 | 1.000 [0.886–1.000] | 35 | 0.257 [0.142–0.421] | n/a |
+| grade | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | n/a |
+| resound | 30 | 0.000 [0.000–0.114] | 35 | 1.000 [0.901–1.000] | n/a |
+| speed125 | 30 | 0.000 [0.000–0.114] | 35 | 1.000 [0.901–1.000] | n/a |
+| speed125p | 30 | 0.300 [0.167–0.479] | 35 | 1.000 [0.901–1.000] | n/a |
+| **stacked:** crop916c+speed125p | 30 | 0.300 [0.167–0.479] | 35 | 0.943 [0.814–0.984] | n/a |
+| **stacked:** crop916o+grade+resound | 30 | 0.000 [0.000–0.114] | 35 | 0.314 [0.186–0.480] | n/a |
+| all | 270 | 0.511 [0.452–0.570] | 315 | 0.835 [0.790–0.872] | n/a |
+
+Video failure rates and start error. Audio is unchanged from experiment 1.
+
+| distortion | wrong-film [95% CI] (n) | false-accept [95% CI] (n) | mean \|start err\| (s) |
+|---|---|---|---|
+| clean | 0.000 [0.000–0.099] (35) | 0.000 [0.000–0.324] (8) | 0.076 |
+| crop916c | 0.000 [0.000–0.099] (35) | 0.000 [0.000–0.324] (8) | 0.060 |
+| crop916o | 0.000 [0.000–0.099] (35) | 0.000 [0.000–0.324] (8) | 82.823 |
+| grade | 0.000 [0.000–0.099] (35) | 0.000 [0.000–0.324] (8) | 0.076 |
+| resound | 0.000 [0.000–0.099] (35) | 0.000 [0.000–0.324] (8) | 0.076 |
+| speed125 | 0.000 [0.000–0.099] (35) | 0.000 [0.000–0.324] (8) | 0.732 |
+| speed125p | 0.000 [0.000–0.099] (35) | 0.000 [0.000–0.324] (8) | 0.732 |
+| **stacked:** crop916c+speed125p | 0.000 [0.000–0.099] (35) | 0.000 [0.000–0.324] (8) | 0.891 |
+| **stacked:** crop916o+grade+resound | 0.000 [0.000–0.099] (35) | 0.125 [0.022–0.471] (8) | 1.869 |
+| all | 0.000 [0.000–0.012] (315) | 0.014 [0.002–0.075] (72) | 3.257 |
+
+Cost on M1 8 GB:
+
+| | audio | video |
+|---|---|---|
+| index size (MB) | 236.0 | 25.1 |
+| median query latency (ms) | 373.2 | 284.6 |
+| index build | (exp. 1) | 72.2 s wall, 125 MB peak RSS |
+
+Audio latency was 292.8 ms in experiment 1; each clip is now also decoded for video, so the machine was busier.
+
+Video index build: 28 488 frames and 167 187 hashes (full frames plus windows). 402 flat frames were skipped:
+
+| film | frames | hashes | flat frames skipped | time (s) |
+|---|---|---|---|---|
+| big_buck_bunny | 3173 | 18877 | 23 | 17.1 |
+| cosmos_laundromat | 3653 | 19397 | 229 | 16.8 |
+| tears_of_steel | 3671 | 21572 | 60 | 5.0 |
+| felix_busts_a_bubble | 2446 | 14543 | 20 | 3.2 |
+| one_week | 6684 | 39838 | 40 | 7.5 |
+| the_immigrant | 7205 | 43152 | 13 | 11.0 |
+| the_skeleton_dance | 1656 | 9808 | 17 | 11.7 |
+
+Confidence spread (from the CSV, for the threshold step), video path:
+
+| query orientation | max negative | max wrong-film candidate | min correct (≥ 0.1) |
+|---|---|---|---|
+| landscape | 0.025 | none | 0.100 |
+| portrait | 0.140 | 0.080 | 0.100 |
+
+The median correct confidence is 0.918.
+
+Verdict:
+
+The video path covers what audio cannot. It gets 35/35 on resound, on speed125 and speed125p, and on every the_immigrant clip. Speed is not handled, yet speed clips still match on video. Their first frames line up with the source, and the paired-bin vote collects enough of them; the start error grows to about 0.7 s.
+
+Centred 9:16 crops match 35/35 through the windows. Off-centre crops do not: 9/35 alone, and 11/35 stacked with grade and resound. The off-centre offsets in the manifest (e.g. x845 of 1920) mostly fall between two of the 5 windows, and a 40-px window shifted by half a window step shares too little with the crop.
+
+Landscape queries are well separated: negatives reach 0.025, correct matches start at 0.100. Portrait queries are not. One negative reached 0.14 (caminandes_llamigos crop916o+grade+resound → one_week), which is the only false accept. Correct off-centre matches sit between 0.10 and 0.20, so a single threshold cannot separate portrait matches from noise.
+
+Combined with audio, every distortion type now has at least one path above 0.3 recall. Fusion is still to be built.
+
+Does not show: fusion; test-split numbers; whether more windows or a sliding window fixes off-centre crops; whether `HAMMING_MAX = 10` is a good radius.
+
+Failures:
+- crop916o video 26/35 missed; crop916o+grade+resound 24/35 missed.
+- One video false accept (n = 72).
+- **Start error on correct matches:** "correct" means right film only, and several off-centre matches had the right film at the wrong time. one_week_311.5s crop916o came back 743.9 s off at confidence 0.14, which is why that row's mean start error is 82.8 s.
+- The weakest correct video match equals the threshold (0.100).

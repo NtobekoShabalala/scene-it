@@ -2,15 +2,16 @@
 
 Subcommands:
 
-    sceneit query <clip> [--db PATH] [--threshold FLOAT]
+    sceneit query <clip> [--db PATH] [--video-db PATH]
+                  [--threshold FLOAT] [--video-threshold FLOAT]
     sceneit evaluate --split {dev,test} [--milestone] [--seed N] [--db PATH]
-                     [--manifest PATH] [--threshold FLOAT]
+                     [--video-db PATH] [--manifest PATH]
+                     [--threshold FLOAT] [--video-threshold FLOAT]
 
 Output follows the AXI format documented in AGENTS.md:
-  stdout = data (the match result)
-  stderr = nothing (progress is suppressed at CLI level)
-  exit 0 = ok (including no-match)
-  exit 1 = error
+  stdout = data (the result, or `error:` plus `help[]`)
+  stderr = progress only
+  exit 0 = ok (including no-match), 1 = error, 2 = unknown flag or command
 """
 
 from __future__ import annotations
@@ -18,78 +19,28 @@ from __future__ import annotations
 import argparse
 import random
 import sys
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 
 from sceneit import evaluate
 from sceneit.config import DEFAULT_SEED
-from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, QueryResult, query_index, open_db
+from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, QueryResult, open_db, query_index
 from sceneit.ingest import film_duration
+from sceneit.video_index import (
+    VIDEO_CONFIDENCE_THRESHOLD,
+    VIDEO_DB_PATH,
+    open_video_db,
+    query_video_index,
+)
 
+HIT, MISS, NO_AUDIO = "hit", "miss", "no-audio"
 
-def _query(args: argparse.Namespace) -> int:
-    """Run the query subcommand.  Returns an exit code."""
-    clip = Path(args.clip)
-    if not clip.exists():
-        print(f"error: clip not found: {clip}", file=sys.stdout)
-        print("help[1]:", file=sys.stdout)
-        print(f"  Provide a valid clip path", file=sys.stdout)
-        return 1
-
-    # Clip duration for the header line.
-    try:
-        duration = film_duration(clip)
-    except Exception as exc:
-        print(f"error: cannot probe {clip.name}: {exc}", file=sys.stdout)
-        print("help[1]:", file=sys.stdout)
-        print("  Check that ffprobe is installed", file=sys.stdout)
-        return 1
-
-    db_path = Path(args.db)
-    threshold = float(args.threshold)
-
-    try:
-        conn = open_db(db_path, create=False)
-    except FileNotFoundError:
-        print(f"error: index not found at {db_path}", file=sys.stdout)
-        print("help[1]:", file=sys.stdout)
-        print("  Run `scripts/build_index.py` to build the audio index", file=sys.stdout)
-        return 1
-
-    try:
-        result: QueryResult | None = query_index(conn, clip)
-    except Exception as exc:
-        print(f"error: query failed: {exc}", file=sys.stdout)
-        print("help[1]:", file=sys.stdout)
-        print("  Run `sceneit evaluate --split dev`", file=sys.stdout)
-        return 1
-    finally:
-        conn.close()
-
-    print(f"query: {clip.name} ({duration:.1f} s)")
-
-    if result is None:
-        # Clip has no audio — no hashes at all.
-        print(f"matches: 0 (best confidence n/a, threshold {threshold})")
-        print("help[1]:")
-        print("  Run `sceneit evaluate --split dev`")
-    elif result.confidence >= threshold:
-        print("matches: 1")
-        print(f"film_id: {result.film_id}")
-        print(f"start_s: {result.start_s:.3f}")
-        print(f"confidence: {result.confidence:.4f} (threshold {threshold})")
-        print("paths: audio=hit video=miss")
-        print("help[1]:")
-        print("  Run `sceneit evaluate --split dev`")
-    else:
-        # Below threshold: report best confidence so the caller can judge.
-        print(f"matches: 0 (best confidence {result.confidence:.4f}, threshold {threshold})")
-        print("help[1]:")
-        print("  Run `sceneit evaluate --split dev`")
-
-    return 0
+_BUILD_HELP = {
+    evaluate.AUDIO: "Run `scripts/build_index.py` to build the audio index",
+    evaluate.VIDEO: "Run `scripts/build_video_index.py` to build the video index",
+}
 
 
 def _print_error(message: str, fix: str) -> int:
@@ -98,6 +49,83 @@ def _print_error(message: str, fix: str) -> int:
     print("help[1]:")
     print(f"  {fix}")
     return 1
+
+
+def _missing_index_error(args: argparse.Namespace) -> int | None:
+    """Exit code 1 (after printing why) if either index file is missing."""
+    for path_name, db in ((evaluate.AUDIO, args.db), (evaluate.VIDEO, args.video_db)):
+        if not Path(db).exists():
+            return _print_error(f"{path_name} index not found at {db}", _BUILD_HELP[path_name])
+    return None
+
+
+# ---------------------------------------------------------------------------
+# query
+# ---------------------------------------------------------------------------
+
+
+def _path_status(result: QueryResult | None, threshold: float, empty: str) -> str:
+    """hit / miss for one path; `empty` when the path produced no hashes."""
+    if result is None:
+        return empty
+    if result.film_id is not None and result.confidence >= threshold:
+        return HIT
+    return MISS
+
+
+def _result_row(name: str, result: QueryResult | None, threshold: float) -> str:
+    na = evaluate.NOT_AVAILABLE
+    if result is None or result.film_id is None:
+        confidence = na if result is None else f"{result.confidence:.4f}"
+        return f"  {name},{na},{na},{confidence} (threshold {threshold})"
+    return (
+        f"  {name},{result.film_id},{result.start_s:.3f},"
+        f"{result.confidence:.4f} (threshold {threshold})"
+    )
+
+
+def _run_both_paths(args, clip: Path) -> tuple[QueryResult | None, QueryResult | None]:
+    audio_conn = open_db(args.db, create=False)
+    video_conn = open_video_db(args.video_db, create=False)
+    try:
+        return query_index(audio_conn, clip), query_video_index(video_conn, clip)
+    finally:
+        audio_conn.close()
+        video_conn.close()
+
+
+def _query(args: argparse.Namespace) -> int:
+    """Run the query subcommand.  Returns an exit code."""
+    clip = Path(args.clip)
+    if not clip.exists():
+        return _print_error(f"clip not found: {clip}", "Provide a valid clip path")
+    try:
+        duration = film_duration(clip)
+    except Exception as exc:
+        return _print_error(f"cannot probe {clip.name}: {exc}", "Check that ffprobe is installed")
+    missing = _missing_index_error(args)
+    if missing is not None:
+        return missing
+    try:
+        audio, video = _run_both_paths(args, clip)
+    except Exception as exc:
+        return _print_error(f"query failed: {exc}", "Run `sceneit evaluate --split dev`")
+
+    audio_status = _path_status(audio, args.threshold, NO_AUDIO)
+    video_status = _path_status(video, args.video_threshold, MISS)
+    print(f"query: {clip.name} ({duration:.1f} s)")
+    print(f"paths: audio={audio_status} video={video_status}")
+    print("results[2]{path,film_id,start_s,confidence}:")
+    print(_result_row(evaluate.AUDIO, audio, args.threshold))
+    print(_result_row(evaluate.VIDEO, video, args.video_threshold))
+    print("help[1]:")
+    print("  Run `sceneit evaluate --split dev`")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# evaluate
+# ---------------------------------------------------------------------------
 
 
 def _seed_everything(seed: int) -> None:
@@ -117,12 +145,18 @@ def _evaluate_input_error(args: argparse.Namespace) -> int | None:
             f"manifest not found at {args.manifest}",
             "Run `scripts/build_clips.py` then `scripts/apply_distortions.py`",
         )
-    if not Path(args.db).exists():
-        return _print_error(
-            f"index not found at {args.db}",
-            "Run `scripts/build_index.py` to build the audio index",
-        )
-    return None
+    return _missing_index_error(args)
+
+
+def _run_split(args: argparse.Namespace, rows) -> list[evaluate.QueryRecord]:
+    film_audio = evaluate.source_has_audio(row.film_id for row in rows)
+    audio_conn = open_db(args.db, create=False)
+    video_conn = open_video_db(args.video_db, create=False)
+    try:
+        return evaluate.run_queries(audio_conn, video_conn, rows, film_audio)
+    finally:
+        audio_conn.close()
+        video_conn.close()
 
 
 def _evaluate(args: argparse.Namespace) -> int:
@@ -130,29 +164,50 @@ def _evaluate(args: argparse.Namespace) -> int:
     input_error = _evaluate_input_error(args)
     if input_error is not None:
         return input_error
-    db_path = Path(args.db)
     rows = evaluate.load_manifest(args.manifest, args.split)
     if not rows:
         return _print_error(
             f"queries: 0 in split={args.split} of {args.manifest}",
             "Run `scripts/apply_distortions.py` to populate the manifest",
         )
+    stamp = datetime.now().strftime(evaluate.REPORT_STAMP_FORMAT)
+    csv_path = evaluate.queries_csv_path(args.split, stamp)
+    if csv_path.exists():
+        return _print_error(f"{csv_path} already exists", "Re-run in a minute")
 
     _seed_everything(args.seed)
-    film_audio = evaluate.source_has_audio(row.film_id for row in rows)
-    conn = open_db(db_path, create=False)
-    try:
-        records = evaluate.run_queries(conn, rows, film_audio)
-    finally:
-        conn.close()
-
-    csv_path = evaluate.queries_csv_path(args.split, date.today().isoformat())
+    records = _run_split(args, rows)
     evaluate.write_queries_csv(records, csv_path)
+    thresholds = {evaluate.AUDIO: args.threshold, evaluate.VIDEO: args.video_threshold}
+    index_mb = {
+        evaluate.AUDIO: evaluate.index_size_mb(args.db),
+        evaluate.VIDEO: evaluate.index_size_mb(args.video_db),
+    }
     print(evaluate.format_report(
-        args.split, args.seed, args.threshold, records,
-        evaluate.index_size_mb(db_path), csv_path,
+        args.split, args.seed, thresholds, records, index_mb, csv_path,
     ), end="")
     return 0
+
+
+# ---------------------------------------------------------------------------
+# argument parsing
+# ---------------------------------------------------------------------------
+
+
+def _add_index_arguments(parser: argparse.ArgumentParser) -> None:
+    """--db, --video-db and both thresholds, shared by query and evaluate."""
+    parser.add_argument("--db", default=str(DB_PATH), help=f"audio index (default: {DB_PATH})")
+    parser.add_argument(
+        "--video-db", default=str(VIDEO_DB_PATH), help=f"video index (default: {VIDEO_DB_PATH})"
+    )
+    parser.add_argument(
+        "--threshold", default=CONFIDENCE_THRESHOLD, type=float,
+        help=f"audio confidence threshold (default: {CONFIDENCE_THRESHOLD})",
+    )
+    parser.add_argument(
+        "--video-threshold", default=VIDEO_CONFIDENCE_THRESHOLD, type=float,
+        help=f"video confidence threshold (default: {VIDEO_CONFIDENCE_THRESHOLD})",
+    )
 
 
 def _add_evaluate_parser(sub: argparse._SubParsersAction) -> None:
@@ -164,18 +219,18 @@ def _add_evaluate_parser(sub: argparse._SubParsersAction) -> None:
         help="Required with --split test: test numbers are reported at milestones only.",
     )
     e.add_argument("--seed", type=int, default=DEFAULT_SEED, help=f"(default: {DEFAULT_SEED})")
-    e.add_argument("--db", default=str(DB_PATH), help=f"(default: {DB_PATH})")
     e.add_argument(
         "--manifest",
         default=str(evaluate.MANIFEST_PATH),
         help=f"(default: {evaluate.MANIFEST_PATH})",
     )
-    e.add_argument(
-        "--threshold",
-        default=CONFIDENCE_THRESHOLD,
-        type=float,
-        help=f"(default: {CONFIDENCE_THRESHOLD})",
-    )
+    _add_index_arguments(e)
+
+
+def _add_query_parser(sub: argparse._SubParsersAction) -> None:
+    q = sub.add_parser("query", help="Query the audio and video indexes with a clip.")
+    q.add_argument("clip", help="Path to the query clip.")
+    _add_index_arguments(q)
 
 
 def main() -> None:
@@ -185,20 +240,7 @@ def main() -> None:
     )
     sub = parser.add_subparsers(dest="command")
     _add_evaluate_parser(sub)
-
-    q = sub.add_parser("query", help="Query the audio index with a clip.")
-    q.add_argument("clip", help="Path to the query clip.")
-    q.add_argument(
-        "--db",
-        default=str(DB_PATH),
-        help=f"Path to the audio index database (default: {DB_PATH}).",
-    )
-    q.add_argument(
-        "--threshold",
-        default=CONFIDENCE_THRESHOLD,
-        type=float,
-        help=f"Confidence threshold for a match (default: {CONFIDENCE_THRESHOLD}).",
-    )
+    _add_query_parser(sub)
 
     args = parser.parse_args()
 

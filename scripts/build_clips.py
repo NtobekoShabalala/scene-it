@@ -19,25 +19,13 @@ from sceneit.ingest import (
     CLIP_DURATION_SECONDS,
     clip_specs_for_film,
     cut_clip,
+    CATALOGUE,
     film_duration,
     raw_film_path,
 )
 
-# Catalogue as fixed in docs/status.md. Never alter after seeing results.
-# Columns: film_id, in_catalogue, forced_split (None for positive), licence
-_CATALOGUE = [
-    ("big_buck_bunny",       True,  None,   "unverified"),
-    ("cosmos_laundromat",    True,  None,   "unverified"),
-    ("tears_of_steel",       True,  None,   "unverified"),
-    ("felix_busts_a_bubble", True,  None,   "unverified"),
-    ("one_week",             True,  None,   "unverified"),
-    ("the_immigrant",        True,  None,   "unverified"),
-    ("the_skeleton_dance",   True,  None,   "unverified"),
-    ("caminandes_llamigos",  False, "dev",  "unverified"),
-    ("gertie_the_dinosaur",  False, "dev",  "unverified"),
-    ("elephants_dream",      False, "test", "unverified"),
-    ("le_squelette_joyeux",  False, "test", "unverified"),
-]
+# Every film's licence is still to be confirmed; see docs/sources.md.
+DEFAULT_LICENCE = "unverified"
 
 # Where the story ends and end credits begin, in seconds of the raw file.
 # Why: credits are text on a plain background and look alike across films, so
@@ -82,7 +70,9 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     rows: list[dict] = []
 
-    for film_id, in_catalogue, forced_split, licence in _CATALOGUE:
+    for film in CATALOGUE:
+        film_id, in_catalogue = film.film_id, film.in_catalogue
+        forced_split, licence = film.negative_split, DEFAULT_LICENCE
         raw_path = raw_film_path(film_id)
         duration = film_duration(raw_path)
         story_end = min(duration, CREDITS_START_SECONDS.get(film_id, duration))

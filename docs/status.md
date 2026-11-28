@@ -14,6 +14,16 @@
 
 - `sceneit evaluate --split dev` (`sceneit/evaluate.py`, `sceneit/cli.py`): runs every manifest row of a split, writes `reports/<date>_<split>_queries.csv`, prints per-distortion audio/video/fused recall, wrong-film, false-accept (all with n and Wilson 95% CI), start error, index MB, median latency. `--split test` refused without `--milestone`. First dev run logged in docs/experiments.md (2026-11-28): audio recall 1.0 on clean/crop/grade, 0 on resound and speed125, 0.3 on speed125p; no wrong-film or false accept; 236 MB, 293 ms median.
 - `raw_film_path` moved into `sceneit/ingest.py`; both scripts use it.
+- Video baseline (experiment 2, 2026-11-28):
+  - **Front end:** 72-px-high frames with aspect kept (`media.VIDEO_HEIGHT`), and the never-upscale assert.
+  - **Hash:** Zauner DCT perceptual hash (`sceneit/video_fingerprint.py`), with 5 portrait 9:16 window hashes per index frame.
+  - **Index and matching:** multi-index-hashing SQLite index with paired-bin offset voting (`sceneit/video_index.py`, `data/video_index.db`, 25.1 MB). Build it with `scripts/build_video_index.py` (72 s).
+  - **CLI:** `sceneit query` and `sceneit evaluate` report audio and video separately.
+  - **Result:** video recall 0.835 overall on dev, 1.0 on resound/speed/grade/centred crops, 0.26 on off-centre crops.
+  - **Audio:** identical to experiment 1.
+- Index/query parameter-identity test (`tests/test_pipeline_identity.py`): records the ffmpeg decode command lines on both sides and asserts they are identical.
+- Catalogue lives once in `sceneit/ingest.py` (`CATALOGUE`, `INDEXED_FILMS`); `build_clips.py`, `build_index.py` and `build_video_index.py` import it.
+- `sceneit evaluate` CSVs are named `reports/<date>_<HHMM>_<split>_queries.csv` and never overwrite.
 
 ## Catalogue decision (fixed; do not change after seeing results)
 - Indexed (7): big_buck_bunny, cosmos_laundromat, tears_of_steel,
@@ -26,14 +36,15 @@
 - Milestone 1: the pipeline on the real films.
 
 ## Next
-- Set `CONFIDENCE_THRESHOLD` from the 2026-11-28 dev run (negatives max 0.00124, weakest correct 0.00578; see docs/experiments.md). Log it as its own experiment.
+- Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
+  - audio: negatives max 0.00124, weakest correct 0.00578;
+  - video landscape: negatives max 0.025;
+  - video portrait: negatives reach 0.14, which overlaps correct off-centre matches.
+
+  See experiments 1–2.
+- Off-centre 9:16 crops on video (9/35): more windows or a sliding window. Measure on dev.
+- Video start error: "correct" counts the film only; some off-centre matches have the right film at the wrong time (743.9 s off). Consider requiring start error ≤ a tolerance for a hit.
 - Speed-up offset voting: the current query uses exact offset matching. For 1.25× speed-ups, t_query offsets are scaled by 1.25; the offset histogram must be computed over scaled offsets. Now measured: speed125 0/30, speed125p 9/30 on dev. Tape-speed (speed125) also shifts pitch, so hash frequencies need scaling too, not only offsets.
-- Video baseline, then fused `sceneit evaluate`.
-- Index/query parameter-identity test (assert both paths share the same `media.*` constants): both paths now exist; write this test next session.
-- Open question: how 4:3 films (one_week, felix_busts_a_bubble, the_immigrant)
-  and potential 9:16 crops map to the 64×36 descriptor grid — `scale=64:36`
-  stretches them. Decide in the video-fingerprint step whether to letterbox/pad
-  or treat stretch as acceptable distortion.
 - Open question: replacement audio in data/audio/ is Artlist preview
   downloads, unlicensed. Local testing only; replace before publishing or
   sharing any re-soundtracked clip or result that includes them.

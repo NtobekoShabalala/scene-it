@@ -22,24 +22,29 @@ SAMPLE_RATE_HZ = 16_000
 # Stream: never load a whole film into RAM; decode in 30 s bursts.
 CHUNK_SECONDS = 30
 
-# Video: 5 fps is enough temporal resolution for a scene-level fingerprint
-# and keeps per-frame RAM at FRAME_WIDTH × FRAME_HEIGHT × 3 ≈ 7 kB.
-# Placeholder: the final values will come from fingerprint experiments.
+# Video: 5 fps is enough temporal resolution for a scene-level fingerprint.
+# Placeholder: the final value will come from fingerprint experiments.
 VIDEO_FPS = 5
-FRAME_WIDTH = 64
-FRAME_HEIGHT = 36  # 64 × 9/16 rounded; scale=64:36 stretches non-16:9 content
 
-# Assumption: input video is at least FRAME_WIDTH × FRAME_HEIGHT pixels.
-# All catalogue films satisfy this. If clips ever fall below this, the scale
-# filter will upscale; fix by adding force_original_aspect_ratio=decrease + pad.
+# Video is decoded at a fixed height with its aspect ratio kept (width =
+# height × source aspect, rounded to even, as ffmpeg's scale=-2:H does), so 4:3,
+# 16:9 and 9:16 content are never stretched. 72 px leaves a 40 px wide 9:16
+# window, enough for a 32×32 hash grid. Sizes are in stored pixels (SAR is
+# ignored), matching how distort.py cuts its crops.
+# Placeholder: the final value will come from fingerprint experiments.
+VIDEO_HEIGHT = 72
+
+# Scaled widths are rounded to a multiple of this (ffmpeg's "-2").
+VIDEO_WIDTH_MULTIPLE = 2
+
+RGB_CHANNELS = 3
 
 
-def has_audio(path: Path | str) -> bool:
-    """Return True if the file contains at least one audio stream.
+def _ffprobe_stream(path: Path | str, selector: str, entries: str) -> str:
+    """Return ffprobe's csv output for one stream's entries ('' if no stream).
 
     Raises RuntimeError if ffprobe cannot open the file (missing, unreadable,
-    or ffprobe itself is not installed). A file that opens successfully but has
-    no audio stream returns False without raising.
+    or ffprobe itself is not installed).
     """
     result = subprocess.run(
         [
@@ -47,9 +52,9 @@ def has_audio(path: Path | str) -> bool:
             "-v",
             "error",
             "-select_streams",
-            "a:0",
+            selector,
             "-show_entries",
-            "stream=codec_type",
+            f"stream={entries}",
             "-of",
             "csv=p=0",
             str(path),
@@ -61,7 +66,35 @@ def has_audio(path: Path | str) -> bool:
         raise RuntimeError(
             f"ffprobe failed for {path}: {result.stderr.strip()}"
         )
-    return bool(result.stdout.strip())
+    return result.stdout.strip()
+
+
+def has_audio(path: Path | str) -> bool:
+    """Return True if the file has a first audio stream (a:0).
+
+    A file that opens but has no audio stream returns False without raising.
+    """
+    return bool(_ffprobe_stream(path, "a:0", "codec_type"))
+
+
+def has_video(path: Path | str) -> bool:
+    """Return True if the file has a first video stream (v:0)."""
+    return bool(_ffprobe_stream(path, "v:0", "codec_type"))
+
+
+def video_size(path: Path | str) -> tuple[int, int]:
+    """Return (width, height) of the first video stream, in stored pixels."""
+    output = _ffprobe_stream(path, "v:0", "width,height")
+    assert output, f"no video stream in {path}"
+    width, height = (int(v) for v in output.splitlines()[0].split(","))
+    return width, height
+
+
+def scaled_width(source_width: int, source_height: int) -> int:
+    """Width after scaling to VIDEO_HEIGHT with the aspect kept, rounded to even."""
+    multiple = VIDEO_WIDTH_MULTIPLE
+    width = round(source_width * VIDEO_HEIGHT / (source_height * multiple)) * multiple
+    return max(multiple, width)
 
 
 def audio_chunks(
@@ -135,14 +168,21 @@ def audio_chunks(
 
 
 def video_frames(path: Path | str) -> Iterator[np.ndarray]:
-    """Yield RGB uint8 frames at VIDEO_FPS fps, scaled to FRAME_WIDTH × FRAME_HEIGHT.
+    """Yield RGB uint8 frames at VIDEO_FPS fps, VIDEO_HEIGHT px tall, aspect kept.
 
-    Each frame is a (FRAME_HEIGHT, FRAME_WIDTH, 3) uint8 array in row-major order.
+    Each frame is a (VIDEO_HEIGHT, scaled_width(w, h), 3) uint8 array. Raises
+    AssertionError if the source is shorter than VIDEO_HEIGHT: never upscale.
 
     Safe to abandon early: breaking out of the loop kills the ffmpeg process
     and waits for it to exit before returning.
     """
-    bytes_per_frame = FRAME_WIDTH * FRAME_HEIGHT * 3  # rgb24
+    source_width, source_height = video_size(path)
+    assert source_height >= VIDEO_HEIGHT, (
+        f"{path} is {source_height} px tall, below VIDEO_HEIGHT={VIDEO_HEIGHT}; "
+        "refusing to upscale"
+    )
+    width = scaled_width(source_width, source_height)
+    bytes_per_frame = width * VIDEO_HEIGHT * RGB_CHANNELS  # rgb24
 
     stderr_file = tempfile.TemporaryFile()
     process = subprocess.Popen(
@@ -155,7 +195,7 @@ def video_frames(path: Path | str) -> Iterator[np.ndarray]:
             "-map",
             "v:0",  # first video stream, explicitly
             "-vf",
-            f"fps={VIDEO_FPS},scale={FRAME_WIDTH}:{FRAME_HEIGHT}",
+            f"fps={VIDEO_FPS},scale={width}:{VIDEO_HEIGHT}",
             "-f",
             "rawvideo",
             "-pix_fmt",
@@ -173,7 +213,7 @@ def video_frames(path: Path | str) -> Iterator[np.ndarray]:
             if len(raw) < bytes_per_frame:
                 break
             frame = np.frombuffer(raw, dtype=np.uint8).reshape(
-                FRAME_HEIGHT, FRAME_WIDTH, 3
+                VIDEO_HEIGHT, width, RGB_CHANNELS
             ).copy()
             yield frame
     finally:

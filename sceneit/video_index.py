@@ -1,0 +1,275 @@
+"""SQLite video hash index with multi-index hashing and paired-bin voting.
+
+Each sampled frame of an indexed film is stored as its full-frame hash plus
+one hash per portrait window (video_fingerprint.frame_hashes). Lookup follows
+multi-index hashing (Norouzi, Punjani and Fleet, 2012): every 64-bit hash is
+split into BAND_COUNT bands of BAND_BITS bits, each band is indexed on its
+own, and a query probes every band value within BAND_RADIUS bits. By the
+pigeonhole principle any stored hash within HAMMING_MAX bits of the query is
+within BAND_RADIUS bits on at least one band, so no true neighbour is missed;
+candidates are then filtered by their full Hamming distance.
+
+Matching votes on (film_id, t_index − t_query) in frame units, as the audio
+path does. Clips start at arbitrary times, so the true offset's votes split
+between two neighbouring bins; bins are therefore scored in adjacent pairs.
+See docs/notes.md (Video fingerprint).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from itertools import combinations
+from pathlib import Path
+
+from sceneit import media
+from sceneit.index import QueryResult
+from sceneit.video_fingerprint import (
+    FULL_FRAME_WINDOW,
+    HASH_BITS,
+    frame_hashes,
+    hamming,
+    is_portrait,
+)
+
+VIDEO_DB_PATH = Path("data/video_index.db")
+
+# Multi-index hashing: 4 bands × 16 bits = the 64-bit hash.
+BAND_COUNT = 4
+BAND_BITS = 16
+BAND_MASK = (1 << BAND_BITS) - 1
+assert BAND_COUNT * BAND_BITS == HASH_BITS
+
+# Two frames match when their hashes differ in at most this many bits.
+# Placeholder: to be tuned on split == dev only.
+HAMMING_MAX = 10
+
+# Per-band probe radius that keeps the no-miss guarantee (pigeonhole: some
+# band differs by at most HAMMING_MAX // BAND_COUNT bits). Derived, not tuned.
+BAND_RADIUS = HAMMING_MAX // BAND_COUNT
+
+# Placeholder threshold for calling a video result a match. To be set from
+# split == dev results; never from intuition.
+VIDEO_CONFIDENCE_THRESHOLD = 0.1
+
+# Frames buffered before each insert, so a film is never held in memory whole.
+INSERT_BATCH_FRAMES = media.CHUNK_SECONDS * media.VIDEO_FPS
+
+# SQLite integers are signed 64-bit; hashes are stored shifted into that range.
+_SIGN_BIT = 1 << (HASH_BITS - 1)
+_HASH_RANGE = 1 << HASH_BITS
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS hashes (
+    id        INTEGER PRIMARY KEY,
+    film_id   TEXT    NOT NULL,
+    frame_no  INTEGER NOT NULL,
+    window_no INTEGER NOT NULL,
+    hash      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bands (
+    band_no    INTEGER NOT NULL,
+    band_value INTEGER NOT NULL,
+    hash_id    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_band ON bands (band_no, band_value);
+"""
+
+
+@dataclass(frozen=True)
+class BuildStats:
+    """What indexing one film produced."""
+
+    frames: int        # frames decoded at VIDEO_FPS
+    hashes: int        # rows stored (full frames + windows)
+    flat_frames: int   # frames whose full-frame image was flat and skipped
+
+
+# ---------------------------------------------------------------------------
+# Hash helpers
+# ---------------------------------------------------------------------------
+
+
+def to_signed(value: int) -> int:
+    """Map an unsigned 64-bit hash into SQLite's signed integer range."""
+    assert 0 <= value < _HASH_RANGE
+    return value - _HASH_RANGE if value >= _SIGN_BIT else value
+
+
+def to_unsigned(value: int) -> int:
+    """Inverse of to_signed."""
+    return value + _HASH_RANGE if value < 0 else value
+
+
+def bands_of(value: int) -> list[int]:
+    """Split a 64-bit hash into BAND_COUNT values; band 0 is the top bits."""
+    return [
+        (value >> (BAND_BITS * (BAND_COUNT - 1 - band_no))) & BAND_MASK
+        for band_no in range(BAND_COUNT)
+    ]
+
+
+def band_neighbours(band_value: int, radius: int = BAND_RADIUS) -> list[int]:
+    """Every BAND_BITS-bit value within `radius` bits of band_value, sorted."""
+    neighbours = {band_value}
+    for flips in range(1, radius + 1):
+        for positions in combinations(range(BAND_BITS), flips):
+            mask = 0
+            for position in positions:
+                mask |= 1 << position
+            neighbours.add(band_value ^ mask)
+    return sorted(neighbours)
+
+
+# ---------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------
+
+
+def open_video_db(
+    db_path: Path | str = VIDEO_DB_PATH, *, create: bool = False
+) -> sqlite3.Connection:
+    """Open (and with create=True, initialise) the video index database."""
+    db_path = Path(db_path)
+    if not create and not db_path.exists():
+        raise FileNotFoundError(
+            f"Video index not found at {db_path}. "
+            "Run scripts/build_video_index.py to build it."
+        )
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), isolation_level=None)
+    conn.execute("PRAGMA journal_mode=WAL")
+    if create:
+        conn.executescript(_SCHEMA)
+    return conn
+
+
+def _insert_rows(
+    conn: sqlite3.Connection, rows: list[tuple[str, int, int, int]]
+) -> None:
+    """Insert (film_id, frame_no, window_no, hash) rows and their bands."""
+    if not rows:
+        return
+    (max_id,) = conn.execute("SELECT COALESCE(MAX(id), 0) FROM hashes").fetchone()
+    hash_rows, band_rows = [], []
+    for row_id, (film_id, frame_no, window_no, value) in enumerate(rows, max_id + 1):
+        hash_rows.append((row_id, film_id, frame_no, window_no, to_signed(value)))
+        band_rows.extend(
+            (band_no, band_value, row_id)
+            for band_no, band_value in enumerate(bands_of(value))
+        )
+    conn.execute("BEGIN")
+    conn.executemany("INSERT INTO hashes VALUES (?,?,?,?,?)", hash_rows)
+    conn.executemany("INSERT INTO bands VALUES (?,?,?)", band_rows)
+    conn.execute("COMMIT")
+
+
+def build_film_video_index(
+    conn: sqlite3.Connection, film_id: str, path: Path | str
+) -> BuildStats:
+    """Stream one film's frames, hash each frame and its windows, store them."""
+    frames = stored = flat_frames = 0
+    batch: list[tuple[str, int, int, int]] = []
+    for frame_no, frame in enumerate(media.video_frames(path)):
+        frames += 1
+        hashes = frame_hashes(frame, with_windows=True)
+        if all(window_no != FULL_FRAME_WINDOW for window_no, _ in hashes):
+            flat_frames += 1
+        batch.extend((film_id, frame_no, w, h) for w, h in hashes)
+        if frames % INSERT_BATCH_FRAMES == 0:
+            _insert_rows(conn, batch)
+            stored += len(batch)
+            batch = []
+    _insert_rows(conn, batch)
+    stored += len(batch)
+    return BuildStats(frames=frames, hashes=stored, flat_frames=flat_frames)
+
+
+# ---------------------------------------------------------------------------
+# Query
+# ---------------------------------------------------------------------------
+
+
+def find_neighbours(
+    conn: sqlite3.Connection, query_hash: int, portrait: bool
+) -> set[tuple[str, int]]:
+    """(film_id, frame_no) of stored hashes within HAMMING_MAX of query_hash.
+
+    A portrait query is compared with window hashes only, a landscape query
+    with full-frame hashes only.
+    """
+    window_clause = "h.window_no > ?" if portrait else "h.window_no = ?"
+    matches: set[tuple[str, int]] = set()
+    seen_ids: set[int] = set()
+    for band_no, band_value in enumerate(bands_of(query_hash)):
+        probes = band_neighbours(band_value)
+        placeholders = ",".join("?" * len(probes))
+        rows = conn.execute(
+            "SELECT h.id, h.film_id, h.frame_no, h.hash FROM bands b "
+            "JOIN hashes h ON h.id = b.hash_id "
+            f"WHERE b.band_no = ? AND b.band_value IN ({placeholders}) "
+            f"AND {window_clause}",
+            (band_no, *probes, FULL_FRAME_WINDOW),
+        ).fetchall()
+        for row_id, film_id, frame_no, stored in rows:
+            if row_id in seen_ids:
+                continue
+            seen_ids.add(row_id)
+            if hamming(query_hash, to_unsigned(stored)) <= HAMMING_MAX:
+                matches.add((film_id, frame_no))
+    return matches
+
+
+def paired_winner(
+    votes: dict[tuple[str, int], set[int]],
+) -> tuple[str, int, int] | None:
+    """Best (film_id, offset, voting_frames) scoring bins k and k+1 together.
+
+    The pair's score is the number of distinct query frames voting for either
+    bin, so it never exceeds the number of query frames. The reported offset
+    is whichever of the two bins has more votes (k on a tie). Ties between
+    pairs go to the first in sorted (film_id, offset) order.
+    """
+    best: tuple[str, int, int] | None = None
+    for film_id, offset in sorted(votes):
+        here = votes[(film_id, offset)]
+        after = votes.get((film_id, offset + 1), set())
+        score = len(here | after)
+        if best is None or score > best[2]:
+            reported = offset if len(here) >= len(after) else offset + 1
+            best = (film_id, reported, score)
+    return best
+
+
+def query_video_index(
+    conn: sqlite3.Connection, clip_path: Path | str
+) -> QueryResult | None:
+    """Best-candidate video match for a clip; None if no frame is hashable.
+
+    confidence = query frames voting for the winning bin pair ÷ hashable
+    query frames. start_s = winning offset / VIDEO_FPS.
+    """
+    votes: dict[tuple[str, int], set[int]] = {}
+    hashable = 0
+    for query_frame_no, frame in enumerate(media.video_frames(clip_path)):
+        hashes = frame_hashes(frame, with_windows=False)
+        if not hashes:
+            continue
+        hashable += 1
+        (_, query_hash), = hashes
+        for film_id, frame_no in find_neighbours(conn, query_hash, is_portrait(frame)):
+            votes.setdefault((film_id, frame_no - query_frame_no), set()).add(query_frame_no)
+
+    if hashable == 0:
+        return None
+    winner = paired_winner(votes)
+    if winner is None:
+        return QueryResult(film_id=None, start_s=0.0, confidence=0.0)
+    film_id, offset, voting_frames = winner
+    confidence = voting_frames / hashable
+    assert 0.0 < confidence <= 1.0, confidence
+    return QueryResult(
+        film_id=film_id,
+        start_s=offset / media.VIDEO_FPS,
+        confidence=confidence,
+    )

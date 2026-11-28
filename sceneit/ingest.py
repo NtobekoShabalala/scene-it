@@ -37,6 +37,33 @@ N_SEGMENTS_POSITIVE = 10
 N_SEGMENTS_NEGATIVE = 4
 
 
+@dataclass(frozen=True)
+class CatalogueFilm:
+    """One downloaded film and its fixed role in the evaluation."""
+
+    film_id: str
+    in_catalogue: bool          # True: indexed; False: negative queries only
+    negative_split: str | None  # split for every clip of a negative film
+
+
+# Catalogue as fixed in docs/status.md. Never alter after seeing results.
+CATALOGUE = (
+    CatalogueFilm("big_buck_bunny", True, None),
+    CatalogueFilm("cosmos_laundromat", True, None),
+    CatalogueFilm("tears_of_steel", True, None),
+    CatalogueFilm("felix_busts_a_bubble", True, None),
+    CatalogueFilm("one_week", True, None),
+    CatalogueFilm("the_immigrant", True, None),
+    CatalogueFilm("the_skeleton_dance", True, None),
+    CatalogueFilm("caminandes_llamigos", False, "dev"),
+    CatalogueFilm("gertie_the_dinosaur", False, "dev"),
+    CatalogueFilm("elephants_dream", False, "test"),
+    CatalogueFilm("le_squelette_joyeux", False, "test"),
+)
+
+# The films that go into the audio and video indexes, in catalogue order.
+INDEXED_FILMS = tuple(film.film_id for film in CATALOGUE if film.in_catalogue)
+
 # Where the user's downloaded films live. Read-only: nothing here is modified.
 RAW_DIR = Path("data/raw")
 

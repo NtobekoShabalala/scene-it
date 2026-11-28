@@ -17,18 +17,8 @@ import time
 from pathlib import Path
 
 from sceneit.index import DB_PATH, build_film_index, open_db
-from sceneit.ingest import raw_film_path
+from sceneit.ingest import INDEXED_FILMS, raw_film_path
 
-# Same 7 indexed films as build_clips.py.
-_INDEXED_FILMS = [
-    "big_buck_bunny",
-    "cosmos_laundromat",
-    "tears_of_steel",
-    "felix_busts_a_bubble",
-    "one_week",
-    "the_immigrant",
-    "the_skeleton_dance",
-]
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -60,7 +50,7 @@ def main() -> None:
     total_hashes = 0
     wall_start = time.monotonic()
 
-    for film_id in _INDEXED_FILMS:
+    for film_id in INDEXED_FILMS:
         raw = raw_film_path(film_id)
         t0 = time.monotonic()
         n = build_film_index(conn, film_id, raw)
@@ -77,7 +67,7 @@ def main() -> None:
     db_mb = args.db.stat().st_size / 1_048_576
 
     print(
-        f"total: films={len(_INDEXED_FILMS)}  hashes={total_hashes}"
+        f"total: films={len(INDEXED_FILMS)}  hashes={total_hashes}"
         f"  size={db_mb:.1f}MB  time={total_elapsed:.1f}s",
         file=sys.stderr,
     )

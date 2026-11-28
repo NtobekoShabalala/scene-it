@@ -1,0 +1,172 @@
+"""Band lookup, paired-bin voting and a full index → query round trip."""
+
+import shutil
+import subprocess
+
+import pytest
+
+from sceneit import ingest, media, synthetic
+from sceneit import video_index as vi
+from sceneit.config import DEFAULT_SEED
+from sceneit.distort import centred_offset, crop_width_for_height
+from sceneit.video_fingerprint import FULL_FRAME_WINDOW
+
+_FFMPEG_MISSING = shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None
+_SKIP_FFMPEG = pytest.mark.skipif(_FFMPEG_MISSING, reason="ffmpeg/ffprobe not installed")
+
+STORED_HASH = 0x9E37_79B9_7F4A_7C15  # top bit set: exercises the signed mapping
+
+FILM_SECONDS = 12.0
+CLIP_SECONDS = 4.0
+CLIP_START_S = 5.0
+SHIFTED_START_S = 5.1  # 0.1 s: half a frame at VIDEO_FPS = 5
+ONE_FRAME_S = 1 / media.VIDEO_FPS
+
+
+def _flip_bits(value, positions):
+    for position in positions:
+        value ^= 1 << position
+    return value
+
+
+def _bits_in_bands(counts):
+    """Bit positions: counts[b] bits flipped inside band b (band 0 = top bits)."""
+    positions = []
+    for band_no, count in enumerate(counts):
+        low = vi.BAND_BITS * (vi.BAND_COUNT - 1 - band_no)
+        positions.extend(range(low, low + count))
+    return positions
+
+
+@pytest.fixture
+def db(tmp_path):
+    conn = vi.open_video_db(tmp_path / "video.db", create=True)
+    yield conn
+    conn.close()
+
+
+# --- hash helpers ---------------------------------------------------------------
+
+
+def test_signed_round_trip_with_top_bit_set():
+    signed = vi.to_signed(STORED_HASH)
+    assert signed < 0
+    assert vi.to_unsigned(signed) == STORED_HASH
+
+
+def test_bands_reassemble_the_hash():
+    value = 0
+    for band in vi.bands_of(STORED_HASH):
+        value = (value << vi.BAND_BITS) | band
+    assert value == STORED_HASH
+
+
+def test_band_neighbours_count_for_radius_two():
+    # 1 + 16 + C(16, 2) = 137 values within 2 bits of a 16-bit value.
+    assert len(vi.band_neighbours(0x1234, radius=2)) == 137
+
+
+def test_band_radius_keeps_no_miss_guarantee():
+    assert (vi.BAND_RADIUS + 1) * vi.BAND_COUNT > vi.HAMMING_MAX
+
+
+# --- band lookup ------------------------------------------------------------------
+
+
+def test_lookup_finds_hash_at_hamming_max_spread_over_all_bands(db):
+    vi._insert_rows(db, [("film", 7, FULL_FRAME_WINDOW, STORED_HASH)])
+    query = _flip_bits(STORED_HASH, _bits_in_bands([2, 3, 2, 3]))
+    assert vi.find_neighbours(db, query, portrait=False) == {("film", 7)}
+
+
+def test_lookup_filters_hash_beyond_hamming_max(db):
+    vi._insert_rows(db, [("film", 7, FULL_FRAME_WINDOW, STORED_HASH)])
+    query = _flip_bits(STORED_HASH, _bits_in_bands([3, 3, 2, 3]))
+    assert vi.find_neighbours(db, query, portrait=False) == set()
+
+
+def test_portrait_query_sees_windows_only(db):
+    vi._insert_rows(db, [
+        ("film", 1, FULL_FRAME_WINDOW, STORED_HASH),
+        ("film", 2, 3, STORED_HASH),
+    ])
+    assert vi.find_neighbours(db, STORED_HASH, portrait=True) == {("film", 2)}
+    assert vi.find_neighbours(db, STORED_HASH, portrait=False) == {("film", 1)}
+
+
+# --- paired-bin voting ------------------------------------------------------------
+
+
+def test_paired_winner_joins_votes_split_across_neighbouring_bins():
+    votes = {
+        ("a", 10): {0, 2, 4},
+        ("a", 11): {1, 3},
+        ("b", 50): {0, 1, 2, 3},
+    }
+    assert vi.paired_winner(votes) == ("a", 10, 5)
+
+
+def test_paired_winner_reports_the_bigger_bin_of_the_pair():
+    votes = {("a", 10): {0}, ("a", 11): {1, 2, 3}}
+    assert vi.paired_winner(votes) == ("a", 11, 4)
+
+
+def test_paired_winner_counts_a_frame_in_both_bins_once():
+    votes = {("a", 10): {0, 1}, ("a", 11): {0, 1}}
+    assert vi.paired_winner(votes) == ("a", 10, 2)
+
+
+def test_paired_winner_empty():
+    assert vi.paired_winner({}) is None
+
+
+# --- round trip on a synthetic film -----------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def indexed_film(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("video_round_trip")
+    film = synthetic.build_film(0, tmp / "film.mp4", seconds=FILM_SECONDS, seed=DEFAULT_SEED)
+    conn = vi.open_video_db(tmp / "video.db", create=True)
+    stats = vi.build_film_video_index(conn, "synthetic_0", film)
+    yield tmp, film, conn, stats
+    conn.close()
+
+
+def _centre_crop(src, out):
+    width, height = media.video_size(src)
+    crop_w = crop_width_for_height(height)
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+         "-vf", f"crop={crop_w}:{height}:{centred_offset(width, crop_w)}:0", str(out)],
+        check=True, capture_output=True,
+    )
+    return out
+
+
+@_SKIP_FFMPEG
+def test_build_stats_count_every_frame(indexed_film):
+    _, _, _, stats = indexed_film
+    assert stats.frames == pytest.approx(FILM_SECONDS * media.VIDEO_FPS, abs=1)
+    assert stats.hashes > 0
+
+
+@_SKIP_FFMPEG
+@pytest.mark.parametrize("start_s", [CLIP_START_S, SHIFTED_START_S])
+def test_round_trip_landscape_clip(indexed_film, start_s):
+    tmp, film, conn, _ = indexed_film
+    clip = ingest.cut_clip(film, tmp / f"clip_{start_s}.mp4", start_s, CLIP_SECONDS)
+    result = vi.query_video_index(conn, clip)
+    assert result.film_id == "synthetic_0"
+    assert abs(result.start_s - start_s) <= ONE_FRAME_S
+    assert result.confidence > vi.VIDEO_CONFIDENCE_THRESHOLD
+
+
+@_SKIP_FFMPEG
+def test_round_trip_portrait_crop_matches_through_windows(indexed_film):
+    tmp, film, conn, _ = indexed_film
+    clip = ingest.cut_clip(film, tmp / "clip_portrait_src.mp4", CLIP_START_S, CLIP_SECONDS)
+    portrait = _centre_crop(clip, tmp / "clip_portrait.mp4")
+    result = vi.query_video_index(conn, portrait)
+    assert result.film_id == "synthetic_0"
+    assert abs(result.start_s - CLIP_START_S) <= ONE_FRAME_S

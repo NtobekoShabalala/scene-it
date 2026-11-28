@@ -1,7 +1,8 @@
-"""`sceneit evaluate` output shape, including the error and empty cases.
+"""`sceneit query` and `sceneit evaluate` output shape, including the error and
+empty cases.
 
-query_index and the source-audio probe are replaced with fakes, so these tests
-need no ffmpeg and no real index.
+query_index, query_video_index and the stream probes are replaced with fakes,
+so these tests need no ffmpeg and no real index.
 """
 
 import csv
@@ -9,8 +10,17 @@ import sys
 
 import pytest
 
-from sceneit import cli, evaluate
+from sceneit import cli, evaluate, media
 from sceneit.index import QueryResult
+
+AUDIO_HIT = QueryResult(film_id="film_a", start_s=10.25, confidence=0.5)
+VIDEO_HIT = QueryResult(film_id="film_a", start_s=10.2, confidence=0.8)
+VIDEO_WEAK = QueryResult(film_id="film_b", start_s=3.0, confidence=0.02)
+
+
+class _FakeConnection:
+    def close(self):
+        pass
 
 
 def _write_manifest(path, rows):
@@ -20,27 +30,11 @@ def _write_manifest(path, rows):
         writer.writerows(rows)
 
 
-@pytest.fixture
-def workspace(tmp_path, monkeypatch):
-    """A temp project dir with a two-row dev manifest and an empty 'index'."""
-    monkeypatch.chdir(tmp_path)
-    _write_manifest(tmp_path / "manifest.csv", [
-        ["a.mp4", "film_a", "10.0", "clean", "true", "dev", "cc"],
-        ["n.mp4", "negative", "5.0", "crop916c+speed125p", "false", "dev", "cc"],
-    ])
+def _fake_databases(tmp_path, monkeypatch):
     (tmp_path / "index.db").write_bytes(b"")
-    fake_result = QueryResult(film_id="film_a", start_s=10.25, confidence=0.5)
-    monkeypatch.setattr(evaluate, "query_index", lambda conn, path: fake_result)
-    monkeypatch.setattr(
-        evaluate, "source_has_audio", lambda ids: {i: True for i in ids}
-    )
+    (tmp_path / "video.db").write_bytes(b"")
     monkeypatch.setattr(cli, "open_db", lambda path, create: _FakeConnection())
-    return tmp_path
-
-
-class _FakeConnection:
-    def close(self):
-        pass
+    monkeypatch.setattr(cli, "open_video_db", lambda path, create: _FakeConnection())
 
 
 def _run(monkeypatch, capsys, *argv):
@@ -50,30 +44,68 @@ def _run(monkeypatch, capsys, *argv):
     return exit_info.value.code, capsys.readouterr().out
 
 
-def test_evaluate_dev_output_shape(workspace, monkeypatch, capsys):
-    code, out = _run(
+DB_ARGS = ("--db", "index.db", "--video-db", "video.db")
+
+
+# ---------------------------------------------------------------------------
+# evaluate
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    """A temp project dir with a two-row dev manifest and fake indexes."""
+    monkeypatch.chdir(tmp_path)
+    _write_manifest(tmp_path / "manifest.csv", [
+        ["a.mp4", "film_a", "10.0", "clean", "true", "dev", "cc"],
+        ["n.mp4", "negative", "5.0", "crop916c+speed125p", "false", "dev", "cc"],
+    ])
+    _fake_databases(tmp_path, monkeypatch)
+    monkeypatch.setattr(evaluate, "query_index", lambda conn, path: AUDIO_HIT)
+    monkeypatch.setattr(evaluate, "query_video_index", lambda conn, path: VIDEO_HIT)
+    monkeypatch.setattr(evaluate, "source_has_audio", lambda ids: {i: True for i in ids})
+    monkeypatch.setattr(media, "has_video", lambda path: True)
+    return tmp_path
+
+
+def _evaluate_dev(monkeypatch, capsys):
+    return _run(
         monkeypatch, capsys, "evaluate", "--split", "dev",
-        "--db", "index.db", "--manifest", "manifest.csv",
+        *DB_ARGS, "--manifest", "manifest.csv",
     )
+
+
+def test_evaluate_dev_output_shape(workspace, monkeypatch, capsys):
+    code, out = _evaluate_dev(monkeypatch, capsys)
     lines = out.splitlines()
     assert code == 0
-    assert lines[0] == "evaluate: split=dev seed=1234 queries=2 threshold=0.005"
-    assert lines[1] == "results[3]{distortion,n,audio,video,fused}:"
-    assert lines[2] == "  clean,1,1.000[0.207-1.000],n/a,n/a"
-    assert lines[3] == "  crop916c+speed125p,0,n/a,n/a,n/a"
-    assert lines[5] == "failures[3]{distortion,wrong_film,false_accept,start_err_s}:"
-    assert lines[6] == "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.250"
+    assert lines[0] == (
+        "evaluate: split=dev seed=1234 queries=2 audio_threshold=0.005 video_threshold=0.1"
+    )
+    assert lines[1:5] == [
+        "results[3]{distortion,audio_n,audio,video_n,video,fused}:",
+        "  clean,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
+        "  crop916c+speed125p,0,n/a,0,n/a,n/a",
+        "  all,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
+    ]
+    assert lines[5:7] == [
+        "audio_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
+        "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.250",
+    ]
     assert lines[7] == "  crop916c+speed125p,n/a n=0,1.000[0.207-1.000] n=1,n/a"
-    assert "  positives: 1 (audio-eligible 1, no-audio 0)" in lines
+    assert lines[9:11] == [
+        "video_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
+        "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.200",
+    ]
+    assert "  positives: 1 (no-audio 0, no-video 0)" in lines
     assert "  negatives: 1" in lines
+    assert any(line.startswith("  video_index_mb: ") for line in lines)
+    assert any(line.startswith("  video_latency_ms_median: ") for line in lines)
     assert lines[-3] == "help[2]:"
 
 
 def test_evaluate_writes_one_csv_row_per_query(workspace, monkeypatch, capsys):
-    _run(
-        monkeypatch, capsys, "evaluate", "--split", "dev",
-        "--db", "index.db", "--manifest", "manifest.csv",
-    )
+    _evaluate_dev(monkeypatch, capsys)
     (csv_path,) = (workspace / "reports").glob("*_dev_queries.csv")
     with csv_path.open(newline="") as fh:
         assert len(list(csv.reader(fh))) == 3
@@ -85,19 +117,29 @@ def test_evaluate_refuses_test_split_without_milestone(workspace, monkeypatch, c
     assert out.startswith("error: test split is reported only at milestones\nhelp[1]:")
 
 
-def test_evaluate_missing_index_is_an_error(workspace, monkeypatch, capsys):
+def test_evaluate_missing_audio_index_is_an_error(workspace, monkeypatch, capsys):
     code, out = _run(
         monkeypatch, capsys, "evaluate", "--split", "dev",
-        "--db", "missing.db", "--manifest", "manifest.csv",
+        "--db", "missing.db", "--video-db", "video.db", "--manifest", "manifest.csv",
     )
     assert code == 1
-    assert out.startswith("error: index not found at missing.db")
+    assert out.startswith("error: audio index not found at missing.db")
+
+
+def test_evaluate_missing_video_index_is_an_error(workspace, monkeypatch, capsys):
+    code, out = _run(
+        monkeypatch, capsys, "evaluate", "--split", "dev",
+        "--db", "index.db", "--video-db", "missing.db", "--manifest", "manifest.csv",
+    )
+    assert code == 1
+    assert out.startswith("error: video index not found at missing.db")
+    assert "scripts/build_video_index.py" in out
 
 
 def test_evaluate_empty_split_is_explicit(workspace, monkeypatch, capsys):
     code, out = _run(
         monkeypatch, capsys, "evaluate", "--split", "test", "--milestone",
-        "--db", "index.db", "--manifest", "manifest.csv",
+        *DB_ARGS, "--manifest", "manifest.csv",
     )
     assert code == 1
     assert out.startswith("error: queries: 0 in split=test of manifest.csv")
@@ -108,3 +150,69 @@ def test_evaluate_unknown_flag_exits_2(workspace, monkeypatch, capsys):
     with pytest.raises(SystemExit) as exit_info:
         cli.main()
     assert exit_info.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# query
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def query_workspace(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "clip.mp4").write_bytes(b"")
+    _fake_databases(tmp_path, monkeypatch)
+    monkeypatch.setattr(cli, "film_duration", lambda path: 10.0)
+    return tmp_path
+
+
+def _query(monkeypatch, capsys, audio, video):
+    monkeypatch.setattr(cli, "query_index", lambda conn, path: audio)
+    monkeypatch.setattr(cli, "query_video_index", lambda conn, path: video)
+    return _run(monkeypatch, capsys, "query", "clip.mp4", *DB_ARGS)
+
+
+def test_query_both_paths_hit(query_workspace, monkeypatch, capsys):
+    code, out = _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_HIT)
+    assert code == 0
+    assert out.splitlines() == [
+        "query: clip.mp4 (10.0 s)",
+        "paths: audio=hit video=hit",
+        "results[2]{path,film_id,start_s,confidence}:",
+        "  audio,film_a,10.250,0.5000 (threshold 0.005)",
+        "  video,film_a,10.200,0.8000 (threshold 0.1)",
+        "help[1]:",
+        "  Run `sceneit evaluate --split dev`",
+    ]
+
+
+def test_query_no_audio_and_weak_video(query_workspace, monkeypatch, capsys):
+    code, out = _query(monkeypatch, capsys, None, VIDEO_WEAK)
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[1] == "paths: audio=no-audio video=miss"
+    assert lines[3] == "  audio,n/a,n/a,n/a (threshold 0.005)"
+    assert lines[4] == "  video,film_b,3.000,0.0200 (threshold 0.1)"
+
+
+def test_query_no_index_hits_is_explicit(query_workspace, monkeypatch, capsys):
+    empty = QueryResult(film_id=None, start_s=0.0, confidence=0.0)
+    code, out = _query(monkeypatch, capsys, empty, None)
+    lines = out.splitlines()
+    assert lines[1] == "paths: audio=miss video=miss"
+    assert lines[3] == "  audio,n/a,n/a,0.0000 (threshold 0.005)"
+    assert lines[4] == "  video,n/a,n/a,n/a (threshold 0.1)"
+
+
+def test_query_missing_video_index_is_an_error(query_workspace, monkeypatch, capsys):
+    code, out = _run(
+        monkeypatch, capsys, "query", "clip.mp4", "--db", "index.db", "--video-db", "nope.db"
+    )
+    assert code == 1
+    assert out.startswith("error: video index not found at nope.db")
+
+
+def test_query_missing_clip_is_an_error(query_workspace, monkeypatch, capsys):
+    code, out = _run(monkeypatch, capsys, "query", "nope.mp4", *DB_ARGS)
+    assert code == 1
+    assert out.startswith("error: clip not found: nope.mp4\nhelp[1]:")

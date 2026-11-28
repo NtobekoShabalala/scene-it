@@ -11,6 +11,9 @@ reimplemented from the paper or text, never copied from a reference repository.
 | — | — | — | — |
 | Front-end decoder (`audio_chunks`, `video_frames`, `has_audio`) | `sceneit/media.py` | Original; ffmpeg pipe pattern adapted from `sceneit/synthetic.py` | Claude / Ntobeko |
 | Constellation-map audio fingerprint (STFT → peaks → hashed pairs → offset-vote query) | `sceneit/fingerprint.py`, `sceneit/index.py` | Wang, A. L-C. (2003). An Industrial-Strength Audio Search Algorithm. *Proc. ISMIR 2003*, pp. 7–13. | Claude / Ntobeko |
+| DCT perceptual frame hash (luma → 32×32 → DCT → 8×8 → median bits) | `sceneit/video_fingerprint.py` | Zauner, C. (2010). *Implementation and Benchmarking of Perceptual Image Hash Functions*. Master's thesis, Upper Austria University of Applied Sciences, Hagenberg. | Claude / Ntobeko |
+| Multi-index hashing (split hash into bands, probe each band within ⌊r/m⌋ bits) | `sceneit/video_index.py` | Norouzi, M., Punjani, A., Fleet, D. J. (2012). Fast Search in Hamming Space with Multi-Index Hashing. *Proc. CVPR 2012*, pp. 3108–3115. | Claude / Ntobeko |
+| Wilson score interval | `sceneit/evaluate.py` | Wilson, E. B. (1927). *JASA* 22(158):209–212. | Claude / Ntobeko |
 
 Fill a row before or with the code that implements the idea. An empty row means
 the method has no recorded source yet.
@@ -81,7 +84,80 @@ Verified: `one_week_311.5s_clean.mp4` → `start_s: 311.504` (error 0.002 s, one
 
 ## Video fingerprint
 
-Not built yet.
+### Front end: fixed height, aspect kept
+
+`media.video_frames` decodes `v:0` at `VIDEO_FPS = 5` and `VIDEO_HEIGHT = 72`
+px, width = source width × 72 / source height rounded to even (what ffmpeg's
+`scale=-2:72` does; the width is computed in Python and passed explicitly so
+the pipe reader knows the exact frame size). This replaces the old fixed
+64×36 grid, which stretched 4:3 films and squashed 9:16 crops.
+
+Sizes are in **stored** pixels; the sample aspect ratio is ignored. Only
+felix_busts_a_bubble has non-square pixels (720×480, SAR 8:9), and its 9:16
+crops were cut in stored pixels too (270×480), so index windows and query
+crops agree. A source under 72 px tall fails an assert: never upscale.
+
+### Frame hash — Zauner (2010) pHash, reimplemented
+
+1. BT.601 luma: Y = 0.299 R + 0.587 G + 0.114 B.
+2. Area downscale to 32×32 (`cv2.INTER_AREA`).
+3. 2-D DCT-II (`scipy.fft.dctn`, orthonormal).
+4. Keep DCT rows and columns 1–8: 64 coefficients. Row 0 and column 0 are
+   dropped, which removes the DC term and gives exactly 64 bits; "top-left
+   8×8 minus DC" alone would give 63.
+5. Bit = coefficient > median of the 64.
+
+Brightness changes only the DC term and contrast scales every AC coefficient
+equally, so neither moves a coefficient across the median. Saturation about
+the luma does not change luma at all. Colour grading should cost few bits.
+
+**Deliberate deviation:** Zauner's pHash smooths with a 7×7 mean filter before
+the resize. It is left out. Frames here are already 72 px tall, and a 9:16
+window is only 40 px wide; a 7×7 box filter at that size would erase most of
+the window's detail before the 32×32 downscale.
+
+**Flat frames:** if the 32×32 luma variance is below `FLAT_VARIANCE_MAX = 25`
+(grey levels², placeholder), the image is not hashed. Flat images (black,
+fades, plain cards) give near-identical hashes, so they would match
+everything. Checked per image: a frame's windows can be flat while the full
+frame is not.
+
+### Crop handling: portrait windows
+
+Each index frame stores its full-frame hash plus `WINDOW_COUNT = 5` hashes of
+9:16 windows (width `distort.crop_width_for_height(72)` = 40 px), with left
+edges at round(i·(W − 40)/4) for i = 0..4: the first touches the left edge, the
+last the right. A query clip whose frames are portrait (width < height) is
+compared with window hashes only; a landscape clip with full-frame hashes only.
+An off-centre crop lies between two windows, so it is matched less well than a
+centred one. Experiment 2 measures by how much.
+
+### Index — multi-index hashing (Norouzi, Punjani & Fleet 2012)
+
+Each 64-bit hash is split into m = 4 bands of 16 bits, and `(band_no,
+band_value)` is indexed in SQLite. Pigeonhole: if two hashes differ in at most
+r bits, at least one band differs in at most ⌊r/m⌋ bits. So with `HAMMING_MAX =
+10` each band is probed with every value within `BAND_RADIUS = 10 // 4 = 2`
+bits (1 + 16 + 120 = 137 values per band), and candidates are then filtered
+by their full 64-bit distance. No stored hash within `HAMMING_MAX` is missed.
+An exact-band lookup alone would only guarantee r ≤ 3. `BAND_RADIUS` is
+derived from `HAMMING_MAX`, never tuned on its own.
+
+Hashes are stored as signed 64-bit integers (SQLite has no unsigned type).
+
+### Matching — paired-bin offset voting
+
+As in audio, each match votes for (film_id, t_index − t_query) in frame units.
+Each query frame votes at most once per bin (several windows of one index
+frame do not count twice). Clips start at arbitrary times, but frames are
+sampled on a 0.2 s grid, so the true offset's votes split between two
+neighbouring bins. Each bin k is therefore scored as the number of distinct
+query frames voting for k or k + 1. The best pair wins, and start_s comes from
+whichever of the two bins has more votes (k on a tie).
+confidence = winning pair's voting frames ÷ hashable query frames (≤ 1). The
+caller applies `VIDEO_CONFIDENCE_THRESHOLD = 0.1` (placeholder).
+
+Speed changes are not handled (as for audio).
 
 ## Fusion
 

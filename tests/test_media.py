@@ -16,6 +16,15 @@ _SKIP_FFMPEG = pytest.mark.skipif(
 )
 
 
+# The synthetic films are 640×360 (16:9); at VIDEO_HEIGHT = 72 that is 128 wide.
+SYNTHETIC_SCALED_WIDTH = 128
+
+SILENT_WIDTH = 128
+
+# Below VIDEO_HEIGHT, so decoding it would need an upscale.
+SHORT_SOURCE_SIZE = (64, 36)
+
+
 @pytest.fixture
 def tiny_film(tmp_path):
     """A 2 s synthetic film with both audio and video."""
@@ -36,7 +45,7 @@ def silent_film(tmp_path):
             "lavfi",
             "-i",
             (
-                f"color=black:size={media.FRAME_WIDTH}x{media.FRAME_HEIGHT}"
+                f"color=black:size={SILENT_WIDTH}x{media.VIDEO_HEIGHT}"
                 f":rate={media.VIDEO_FPS}:duration=2"
             ),
             "-an",
@@ -100,8 +109,50 @@ def test_video_frames_have_canonical_shape(tiny_film):
     frames = list(media.video_frames(tiny_film))
     assert len(frames) > 0
     for frame in frames:
-        assert frame.shape == (media.FRAME_HEIGHT, media.FRAME_WIDTH, 3)
+        assert frame.shape == (media.VIDEO_HEIGHT, SYNTHETIC_SCALED_WIDTH, 3)
         assert frame.dtype == np.uint8
+
+
+@_SKIP_FFMPEG
+def test_video_frames_refuse_to_upscale(tmp_path):
+    width, height = SHORT_SOURCE_SIZE
+    small = tmp_path / "small.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+            "-i", f"color=gray:size={width}x{height}:rate={media.VIDEO_FPS}:duration=1",
+            str(small),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    with pytest.raises(AssertionError, match="refusing to upscale"):
+        next(media.video_frames(small))
+
+
+@pytest.mark.parametrize(
+    "source, expected_width",
+    [
+        ((1920, 1080), 128),  # 16:9
+        ((640, 480), 96),     # 4:3
+        ((720, 480), 108),    # felix: stored pixels, SAR ignored
+        ((270, 480), 40),     # 9:16 crop clip
+        ((1920, 804), 172),   # cosmos_laundromat, 2.39:1
+        ((1462, 1080), 98),   # the_skeleton_dance
+    ],
+)
+def test_scaled_width_keeps_aspect_and_is_even(source, expected_width):
+    assert media.scaled_width(*source) == expected_width
+
+
+@_SKIP_FFMPEG
+def test_video_size_reports_stored_pixels(tiny_film):
+    assert media.video_size(tiny_film) == (synthetic.FRAME_WIDTH, synthetic.FRAME_HEIGHT)
+
+
+@_SKIP_FFMPEG
+def test_has_video_true_for_film(tiny_film):
+    assert media.has_video(tiny_film) is True
 
 
 @_SKIP_FFMPEG
