@@ -38,6 +38,11 @@
   - **Latency:** audio query median 1009 → 435 ms; vote stage 678 → 37 ms. Video is unchanged within noise (vote ≈ 5 ms either way).
   - **Tests:** `tests/voting_oracle.py` keeps the unpruned counting as the test oracle.
 
+- Batched lookup and shared decode in step A (performance change, B1b-prep, 2026-11-29):
+  - **Change:** `fingerprint.decode_clip_audio` / `ClipAudio` (one decode, whole-clip peaks) and `clip_hashes`; `index._lookup_matches` = `lookup_hash_rows` + `join_rows`; `index.query_index` = decode + `query_decoded` → `query_hashes_result`.
+  - **Results:** per clip identical (387/387 against `reports/2026-11-29_0901_dev_queries.csv`).
+  - **Latency:** audio median 410 → 312 ms, p90 551 → 427 ms (`reports/2026-11-29_0922_dev_queries.csv`). Entry in docs/experiments.md.
+
 ## Catalogue decision (fixed; do not change after seeing results)
 - Indexed (7): big_buck_bunny, cosmos_laundromat, tears_of_steel,
   felix_busts_a_bubble, one_week, the_immigrant, the_skeleton_dance.
@@ -135,7 +140,6 @@
   - **Next (B1b):** confirm the top 2 by resampling the audio and hashing it in full. Open questions:
     - Should the step become a package constant?
     - Does felix-type near-miss speed (±2 steps) survive resample confirmation (B0: resample step 0.137 %)? Maybe confirm at the top speeds' neighbours too.
-    - Proposed, not built: switch `query_index`'s `_lookup_matches` to `lookup_hash_rows` (batched, 27 % faster lookup here), as a performance change checked with 387/387.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0012, wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;

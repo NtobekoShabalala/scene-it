@@ -25,8 +25,8 @@ from pathlib import Path
 
 import numpy as np
 
-from sceneit import fingerprint, media, voting
-from sceneit.index import HOP_S, HashRows, lookup_hash_rows
+from sceneit import fingerprint, voting
+from sceneit.index import HashRows, join_rows, lookup_hash_rows
 
 # Speed families (B0). Tape undoes frame × s and bin / s; stretch frames only.
 TAPE = "tape"
@@ -41,19 +41,6 @@ ANCHOR_EVERY = 64
 # ---------------------------------------------------------------------------
 # Clip peaks and rescaling
 # ---------------------------------------------------------------------------
-
-
-def clip_samples(path: Path | str) -> np.ndarray:
-    """The whole clip's canonical audio as one float32 array (clips are ≤ 30 s)."""
-    chunks = list(media.audio_chunks(path))
-    if not chunks:
-        return np.empty(0, dtype=np.float32)
-    return np.concatenate(chunks).astype(np.float32)
-
-
-def clip_peaks(samples: np.ndarray) -> np.ndarray:
-    """(n, 2) [frame, bin] peaks of the whole clip, in find_peaks' order."""
-    return fingerprint.find_peaks(fingerprint.stft_magnitude(samples))
 
 
 def _rescale(peaks: np.ndarray, speed: float, family: str) -> tuple[np.ndarray, np.ndarray]:
@@ -166,23 +153,13 @@ def search_hashes(peaks: np.ndarray, step_pct: float,
 
 
 def speed_matches(hashes: SpeedHashes, rows: HashRows) -> voting.Matches:
-    """One speed's hashes joined with the looked-up rows.
+    """One speed's hashes joined with the looked-up rows (index.join_rows).
 
     Voter = the hash's index at this speed. Query time is clip time
     (rescaled frame × HOP_S / s), so at slope s the offset is
     film time − rescaled time.
     """
-    starts = np.searchsorted(rows.hash, hashes.values, side="left")
-    counts = np.searchsorted(rows.hash, hashes.values, side="right") - starts
-    entry = np.repeat(np.arange(len(hashes.values), dtype=np.int64), counts)
-    before = np.cumsum(counts) - counts
-    row = np.repeat(starts - before, counts) + np.arange(int(counts.sum()), dtype=np.int64)
-    return voting.build_matches(
-        rows.film_id[row],
-        hashes.anchors[entry] * HOP_S / hashes.speed,
-        rows.t_anchor[row] * HOP_S,
-        entry,
-    )
+    return join_rows(hashes.values, hashes.anchors, rows, hashes.speed)
 
 
 def score_speed(hashes: SpeedHashes, rows: HashRows) -> SpeedCandidate:
@@ -209,15 +186,29 @@ def _timed(fn, *args):
 
 def search_speeds(conn: sqlite3.Connection, clip_path: Path | str,
                   step_pct: float) -> SpeedSearch | None:
+    """Decode the clip once, then search_peaks. None when it has no audio peaks."""
+    started = time.perf_counter()
+    audio = fingerprint.decode_clip_audio(clip_path)
+    decode_ms = (time.perf_counter() - started) * 1000.0
+    if audio is None:
+        return None
+    search = search_peaks(conn, audio.peaks, step_pct)
+    if search is not None:
+        search.stage_ms["decode"] = decode_ms
+    return search
+
+
+def search_peaks(conn: sqlite3.Connection, peaks: np.ndarray,
+                 step_pct: float) -> SpeedSearch | None:
     """Every grid speed's (score, film_id, start_s), best first.
 
-    None when the clip has no audio peaks.
+    peaks are the clip's whole-clip peaks (fingerprint.ClipAudio.peaks).
+    None when there are no peaks. stage_ms: decode (filled by search_speeds;
+    it covers the peak extraction), hash, lookup, vote.
     """
-    stage_ms: dict[str, float] = {}
-    samples, stage_ms["decode"] = _timed(clip_samples, clip_path)
-    peaks, stage_ms["peaks"] = _timed(clip_peaks, samples)
     if len(peaks) == 0:
         return None
+    stage_ms: dict[str, float] = {}
     per_speed, stage_ms["hash"] = _timed(search_hashes, peaks, step_pct)
     joined = np.concatenate([h.values for h in per_speed])
     rows, stage_ms["lookup"] = _timed(lookup_hash_rows, conn, joined)

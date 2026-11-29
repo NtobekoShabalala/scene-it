@@ -777,3 +777,38 @@ Unchecked:
 - **Evaluate against the profiler:** evaluate's audio median (435 ms) is about 100 ms above the profiler's `query_index` median (338 ms). Before this change the gap was 25 ms.
   - Guess: in evaluate each clip's audio query runs cold, interleaved with the video query and its separate index. In the profiler, `query_index` is the second run on each clip.
   - The gap was hidden before because voting dominated.
+
+### 2026-11-29 — Performance change: batched lookup and shared decode in step A (B1b-prep)
+
+**Performance change, not an experiment result. Results are unchanged by construction and checked per clip.**
+
+Change (prepares B1b, so the search and confirm passes reuse one decode):
+- **Shared decode:** `fingerprint.decode_clip_audio` decodes a query clip once (one ffmpeg pass) into `ClipAudio` (chunks, samples, whole-clip peaks). `index.query_index` = decode, then `query_decoded`.
+- **Step-A hashes from the shared peaks:** `fingerprint.clip_hashes`: `compute_hashes(peaks)` for a one-chunk clip (every clip ≤ `CHUNK_SECONDS` = 30 s). This equals `_hashes_from_chunks` on that chunk (unit test; B0 checked 90/90 real clips). A longer clip uses the chunked hashing itself.
+- **Batched lookup:** `index._lookup_matches` is now `lookup_hash_rows` (each distinct hash once, `WHERE hash IN (…)` in batches of 999) plus `join_rows`. Each occurrence of a repeated query hash still gets its own copy of the rows with its own voter id.
+  - A test with repeated hash values checks this against the old per-hash loop, as sets of (film, query time, film time, voter).
+  - `speed_search.speed_matches` uses the same `join_rows`.
+- **Why results cannot change:** voters, query times and film times are the same floats; only row order differs, and `best_line` never depends on row order (sorted film_ids, `np.unique` counting, lexsorted fit).
+
+Commands:
+- `caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`
+- `.venv/bin/python scripts/compare_query_csvs.py reports/2026-11-29_0901_dev_queries.csv reports/2026-11-29_0922_dev_queries.csv`
+
+Seed: 1234
+
+Data: split == dev, 387 queries. Before: `reports/2026-11-29_0901_dev_queries.csv` (fresh run after B1a). After: `reports/2026-11-29_0922_dev_queries.csv`.
+
+Identity check: **identical: 387/387, differences: 0** (every column except `*_latency_ms`).
+
+Before / after (M1 8 GB, `sceneit evaluate`, one run each):
+
+| | n | before | after |
+|---|---|---|---|
+| audio query latency, median | 387 | 410.3 ms | **312.4 ms** |
+| audio query latency, p90 | 387 | 551.3 ms | **427.2 ms** |
+| video query latency, median | 387 | 577.5 ms | 575.1 ms |
+| video query latency, p90 | 387 | 902.4 ms | 931.4 ms |
+
+Verdict: audio median −98 ms (−24%), p90 −124 ms; results identical on every clip. Video is unchanged within single-run noise (not touched).
+
+Not changed: `scripts/profile_audio_query.py` still copies the old per-hash lookup loop for its staged timing, so its stages no longer mirror `query_index` (its `same_result` check still works). Proposed: update it later.

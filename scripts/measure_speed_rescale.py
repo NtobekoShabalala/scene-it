@@ -49,8 +49,8 @@ import numpy as np
 from scipy.signal import resample_poly
 
 from sceneit import evaluate, fingerprint, index, ingest, media, voting
-from sceneit.speed_search import (STRETCH, TAPE, anchor_mask, clip_peaks, clip_samples,
-                                  peak_hashes, speed_grid)
+from sceneit.fingerprint import clip_peaks, clip_samples
+from sceneit.speed_search import STRETCH, TAPE, anchor_mask, peak_hashes, speed_grid
 from sceneit.config import DEFAULT_SEED
 from sceneit.distort import SPEED_FACTOR
 

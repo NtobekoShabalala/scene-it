@@ -33,8 +33,8 @@ import numpy as np
 import measure_speed_rescale as b0
 from sceneit import evaluate, fingerprint, index, media
 from sceneit.config import DEFAULT_SEED
-from sceneit.speed_search import (TAPE, SpeedCandidate, clip_peaks, clip_samples,
-                                  search_hashes, search_speeds, speed_grid)
+from sceneit.fingerprint import clip_peaks, clip_samples
+from sceneit.speed_search import TAPE, SpeedCandidate, search_hashes, search_speeds, speed_grid
 
 REPORTS_DIR = Path("reports")
 
@@ -141,7 +141,8 @@ def measure_clip(conn, row, step_pct: float, number: int) -> tuple[dict, list[li
 # CSV
 # ---------------------------------------------------------------------------
 
-STAGES = ("decode", "peaks", "hash", "lookup", "vote")
+# decode includes the whole-clip peak extraction (fingerprint.decode_clip_audio).
+STAGES = ("decode", "hash", "lookup", "vote")
 
 
 def clip_header() -> list[str]:

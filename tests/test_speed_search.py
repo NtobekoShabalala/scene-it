@@ -29,7 +29,7 @@ FIXTURE_SECONDS = 10.0
 
 def _real_peaks(film_index=0):
     samples = synthetic.synthesise_audio(film_index, FIXTURE_SECONDS, DEFAULT_SEED)
-    return ss.clip_peaks(np.asarray(samples, dtype=np.float32))
+    return fingerprint.clip_peaks(np.asarray(samples, dtype=np.float32))
 
 
 # ---------------------------------------------------------------------------

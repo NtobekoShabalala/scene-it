@@ -20,6 +20,9 @@ import numpy as np
 
 from sceneit.fingerprint import (
     FFT_HOP_SAMPLES,
+    ClipAudio,
+    clip_hashes,
+    decode_clip_audio,
     hashes_for_audio,
 )
 from sceneit.media import SAMPLE_RATE_HZ
@@ -142,19 +145,15 @@ def build_film_index(
 
 
 def _lookup_matches(conn: sqlite3.Connection, query_hashes: list[tuple[int, int]]) -> Matches:
-    """Every index row sharing a query hash, in seconds; voter = hash number."""
-    films, query_times, film_times, voters = [], [], [], []
-    for hash_no, (hash_val, t_query) in enumerate(query_hashes):
-        rows = conn.execute(
-            "SELECT film_id, t_anchor FROM hashes WHERE hash = ?",
-            (hash_val,),
-        ).fetchall()
-        for film_id, t_index in rows:
-            films.append(film_id)
-            query_times.append(t_query * HOP_S)
-            film_times.append(t_index * HOP_S)
-            voters.append(hash_no)
-    return build_matches(films, query_times, film_times, voters)
+    """Every index row sharing a query hash, in seconds; voter = hash number.
+
+    Each distinct hash is looked up once (lookup_hash_rows, batched); a hash
+    value that occurs at several anchors still gets its rows once per
+    occurrence, each with its own voter.
+    """
+    values = np.array([h for h, _ in query_hashes], dtype=np.int64)
+    anchors = np.array([t for _, t in query_hashes], dtype=np.int64)
+    return join_rows(values, anchors, lookup_hash_rows(conn, values), 1.0)
 
 
 @dataclass(frozen=True)
@@ -199,12 +198,54 @@ def lookup_hash_rows(conn: sqlite3.Connection, hash_values,
     )
 
 
+def join_rows(values: np.ndarray, anchor_frames: np.ndarray, rows: HashRows,
+              time_divisor: float) -> Matches:
+    """Query hashes joined with looked-up rows into Matches.
+
+    Entry i (values[i] at anchor_frames[i]) gets a copy of every row with
+    hash values[i], with voter id i, so repeated values vote separately.
+    Query time = anchor frame × HOP_S / time_divisor: 1.0 for step A, s for
+    hashes rescaled by s (sceneit.speed_search). rows must be sorted by hash.
+    """
+    values = np.asarray(values, dtype=np.int64)
+    anchor_frames = np.asarray(anchor_frames, dtype=np.int64)
+    assert values.shape == anchor_frames.shape, (values.shape, anchor_frames.shape)
+    starts = np.searchsorted(rows.hash, values, side="left")
+    counts = np.searchsorted(rows.hash, values, side="right") - starts
+    entry = np.repeat(np.arange(len(values), dtype=np.int64), counts)
+    before = np.cumsum(counts) - counts
+    row = np.repeat(starts - before, counts) + np.arange(int(counts.sum()), dtype=np.int64)
+    return build_matches(
+        rows.film_id[row],
+        anchor_frames[entry] * HOP_S / time_divisor,
+        rows.t_anchor[row] * HOP_S,
+        entry,
+    )
+
+
 def query_index(
     conn: sqlite3.Connection,
     clip_path: Path | str,
 ) -> QueryResult | None:
-    """Return the best-candidate match for a query clip, or None if the clip
-    has no audio / produces no hashes.
+    """Step A on a clip file: decode once (decode_clip_audio), then
+    query_decoded. None when the clip has no audio or no hashes."""
+    audio = decode_clip_audio(clip_path)
+    if audio is None:
+        return None
+    return query_decoded(conn, audio)
+
+
+def query_decoded(conn: sqlite3.Connection, audio: ClipAudio) -> QueryResult | None:
+    """Step A on an already decoded clip (fingerprint.clip_hashes)."""
+    return query_hashes_result(conn, clip_hashes(audio))
+
+
+def query_hashes_result(
+    conn: sqlite3.Connection,
+    query_hashes: list[tuple[int, int]],
+) -> QueryResult | None:
+    """Return the best-candidate match for a clip's hashes, or None if there
+    are no hashes.
 
     The returned QueryResult always carries the best (film_id, start_s,
     confidence) found — even when confidence is below any threshold.  The
@@ -221,7 +262,6 @@ def query_index(
     The vote is a line fit (sceneit.voting): film time = start + speed ×
     clip time, so start_s and speed come from the winning line.
     """
-    query_hashes = hashes_for_audio(clip_path)
     if not query_hashes:
         return None
     total = len(query_hashes)

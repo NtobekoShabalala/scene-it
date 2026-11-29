@@ -18,6 +18,7 @@ invalidates the index (rebuild required).
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -331,3 +332,57 @@ def hashes_for_audio(path: Path | str) -> list[tuple[int, int]]:
     peak-level chunk-boundary drift (see _hashes_from_chunks docstring).
     """
     return _hashes_from_chunks(media.audio_chunks(path))
+
+
+# ---------------------------------------------------------------------------
+# One decode per query clip, shared by every pass
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ClipAudio:
+    """A query clip's canonical audio, decoded once.
+
+    chunks are media.audio_chunks' chunks as decoded; samples is their
+    concatenation and peaks are find_peaks over the whole clip, in
+    find_peaks' order.
+    """
+
+    chunks: tuple[np.ndarray, ...]
+    samples: np.ndarray
+    peaks: np.ndarray
+
+
+def clip_samples(path: Path | str) -> np.ndarray:
+    """The whole clip's canonical audio as one float32 array (clips are ≤ 30 s)."""
+    chunks = list(media.audio_chunks(path))
+    if not chunks:
+        return np.empty(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32)
+
+
+def clip_peaks(samples: np.ndarray) -> np.ndarray:
+    """(n, 2) [frame, bin] peaks of the whole clip, in find_peaks' order."""
+    return find_peaks(stft_magnitude(samples))
+
+
+def decode_clip_audio(path: Path | str) -> ClipAudio | None:
+    """Decode a query clip once (one ffmpeg pass); None when it has no audio."""
+    chunks = tuple(np.asarray(c, dtype=np.float32) for c in media.audio_chunks(path))
+    if not chunks:
+        return None
+    samples = np.concatenate(chunks)
+    return ClipAudio(chunks=chunks, samples=samples, peaks=clip_peaks(samples))
+
+
+def clip_hashes(audio: ClipAudio) -> list[tuple[int, int]]:
+    """The clip's step-A hashes, equal to hashes_for_audio on the same file.
+
+    One chunk (every clip up to media.CHUNK_SECONDS): compute_hashes over
+    the whole-clip peaks, which equals _hashes_from_chunks on that chunk
+    (tested; B0 checked 90/90 real clips). Longer clips use the chunked
+    hashing itself, so nothing silently differs.
+    """
+    if len(audio.chunks) == 1:
+        return compute_hashes(audio.peaks)
+    return _hashes_from_chunks(audio.chunks)
