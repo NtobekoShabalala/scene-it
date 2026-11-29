@@ -141,7 +141,7 @@ def video_line_pass(conn, clip: Path, frames: fb.ClipFrames, clip_s: float, dura
                     exclude: frozenset[str]) -> LinePass:
     lookup = video_lookup(conn, clip, exclude)
     assert lookup.hashable == len(frames.hash_of), (clip, lookup.hashable)
-    result = result_from_lookup(lookup)
+    result = result_from_lookup(conn, lookup)
     if result is None or result.film_id is None:
         return LinePass(None, None, None, 0.0, clip_s, hashable=lookup.hashable)
     _, votes = fb.voting_frames(lookup)

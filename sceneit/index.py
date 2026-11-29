@@ -26,6 +26,8 @@ from sceneit.fingerprint import (
     hashes_for_audio,
 )
 from sceneit import fusion_thresholds
+from sceneit.film_durations import FILMS_SCHEMA, store_film_seconds
+from sceneit.ingest import film_duration
 from sceneit.media import SAMPLE_RATE_HZ
 from sceneit.voting import FIT_NONE, Matches, best_line, build_matches, count_tight_inliers
 
@@ -59,7 +61,7 @@ CREATE TABLE IF NOT EXISTS hashes (
     t_anchor INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_hash ON hashes (hash);
-"""
+""" + FILMS_SCHEMA
 
 
 @dataclass(frozen=True)
@@ -157,8 +159,12 @@ def build_film_index(
     Returns the number of hashes inserted.  Prints a warning to stderr and
     returns 0 if the film has no audio (e.g. the_immigrant).
 
+    The film's duration (ffprobe) is stored in the films table first, even
+    without audio, so line validity never needs the raw film (step F3a).
+
     All inserts happen in a single transaction for speed.
     """
+    store_film_seconds(conn, film_id, film_duration(path))
     hashes = hashes_for_audio(path)
     if not hashes:
         print(

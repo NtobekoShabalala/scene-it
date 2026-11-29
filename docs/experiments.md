@@ -1358,3 +1358,70 @@ Verdict:
 Failures: the 4 portrait-only crop916o+grade+resound misses (other_films 0.16–0.22)
 are unchanged. Test-split negatives (elephants_dream, le_squelette_joyeux,
 his_girl_friday) are cut, not queried.
+
+### 2026-11-29 — Performance change: film durations stored in the indexes (step F3a)
+
+**Performance change, not an experiment result. Results are unchanged by construction and checked per clip.**
+
+Change:
+- **Durations in each index:** a new table `films(film_id TEXT PRIMARY KEY, duration_s REAL)`
+  in `data/audio_index.db` and `data/video_index_stride4.db` (`sceneit/film_durations.py`,
+  part of both index schemas).
+  - `index.build_film_index` and `video_index.build_film_video_index` store
+    `ingest.film_duration(path)` (ffprobe of the raw film, the same value as before)
+    before indexing. The audio index stores the_immigrant too (no hashes).
+  - Line validity (`audio_query.with_line_validity`, `video_index.result_from_lookup`)
+    reads `film_seconds(conn, film_id)` from the queried index. A missing film raises
+    `MissingDurationError`.
+  - `ingest.indexed_film_seconds` (ffprobe of data/raw/ at query time, cached per
+    process) is deleted.
+- **Migration** of the existing indexes, without rebuilding them:
+  `scripts/add_film_durations.py`. It backs each index up with SQLite's backup API
+  into `data/backup/`, checks every table's row count against the index, and only
+  then adds the table.
+  - Backups: `data/backup/audio_index_2026-11-29_213222.db` (hashes 5 659 771) and
+    `data/backup/video_index_stride4_2026-11-29_213222.db` (hashes 571 210, bands
+    2 284 840). Both counts match the index.
+  - Restore: copy the backup over the index, or run `DROP TABLE films`.
+  - Stored (s): big_buck_bunny 634.6, cosmos_laundromat 730.615873,
+    felix_busts_a_bubble 489.330721, one_week 1336.76, tears_of_steel 734.25,
+    the_immigrant 1440.972867, the_skeleton_dance 331.289292.
+- **Why results cannot change:** the same ffprobe float goes through SQLite REAL
+  (an IEEE double), so the round trip is exact.
+
+Commands:
+- `caffeinate -i .venv/bin/python scripts/add_film_durations.py --db data/audio_index.db --db data/video_index_stride4.db`
+- `caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`
+- `.venv/bin/python scripts/compare_query_csvs.py reports/2026-11-29_1805_dev_queries.csv reports/2026-11-29_2133_dev_queries.csv`
+
+Seed: 1234
+
+Data: split == dev, 918 queries. Before: `reports/2026-11-29_1805_dev_queries.csv`
+(experiment 6b). After: `reports/2026-11-29_2133_dev_queries.csv`.
+
+Identity check: **identical: 918/918, differences: 0** (every column except `*_latency_ms`).
+
+Before / after (M1 8 GB, `sceneit evaluate`, one run each):
+
+| | n | before | after |
+|---|---|---|---|
+| audio query latency, median | 918 | 1242.6 ms | 1233.0 ms |
+| audio query latency, p90 | 918 | 1584.3 ms | 1578.3 ms |
+| video query latency, median | 918 | 465.2 ms | 454.8 ms |
+| video query latency, p90 | 918 | 867.2 ms | 854.4 ms |
+
+Also checked: one audio and one video query, with `film_duration` and
+`raw_film_path` patched to raise, run to the end. So the query path does not touch
+data/raw/.
+
+Verdict:
+- **Results are identical on every clip.**
+- **A query no longer needs data/raw/.**
+- **The latency change is within single-run noise.** The old cache probed each film
+  only once per process, so the saving in a long evaluate is about 7 ffprobes. The
+  gain is for single `sceneit query` runs (about 1 ffprobe per path per run) and
+  for the independence from the raw films.
+
+Not changed: evaluate still runs ffprobe on evaluation-only facts:
+`source_has_audio` on the raw films (once per film), and `has_video` / `video_size`
+on the clips.

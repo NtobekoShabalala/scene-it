@@ -105,21 +105,6 @@ def raw_film_path(film_id: str, raw_dir: Path | str = RAW_DIR) -> Path:
     raise FileNotFoundError(f"No raw film found for {film_id!r} in {raw_dir}")
 
 
-# Film durations probed so far, by film_id: each raw film is probed once per
-# process, never once per query.
-_FILM_SECONDS: dict[str, float] = {}
-
-
-def indexed_film_seconds(film_id: str) -> float:
-    """Duration in seconds of a catalogue film (ffprobe of its raw file, cached).
-
-    Needs data/raw/ at query time; storing durations in the index is planned.
-    """
-    if film_id not in _FILM_SECONDS:
-        _FILM_SECONDS[film_id] = film_duration(raw_film_path(film_id))
-    return _FILM_SECONDS[film_id]
-
-
 @dataclass(frozen=True)
 class ClipSpec:
     """Everything needed to identify and cut one clean clip."""

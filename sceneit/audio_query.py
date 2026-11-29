@@ -35,7 +35,7 @@ from pathlib import Path
 import numpy as np
 
 from sceneit.fingerprint import ClipAudio, decode_clip_audio
-from sceneit.ingest import indexed_film_seconds
+from sceneit.film_durations import film_seconds
 from sceneit.media import SAMPLE_RATE_HZ
 from sceneit.index import (NO_EXCLUSION, ConfirmInfo, QueryResult, query_decoded,
                            query_hashes_result)
@@ -179,15 +179,19 @@ def query_decoded_with_speed(conn: sqlite3.Connection, audio: ClipAudio,
     picks = [] if search is None else pick_candidates(
         search.candidates, confirm_count, CANDIDATE_EXCLUSION_STEPS)
     confirmed = confirm_candidates(conn, audio, picks, exclude_films)
-    return with_line_validity(choose(a, confirmed, conn, audio.samples, exclude_films),
+    return with_line_validity(conn, choose(a, confirmed, conn, audio.samples, exclude_films),
                               len(audio.samples) / SAMPLE_RATE_HZ)
 
 
-def with_line_validity(result: QueryResult, clip_s: float) -> QueryResult:
-    """result with line_valid set (voting.line_inside_film); unchanged without a film."""
+def with_line_validity(conn: sqlite3.Connection, result: QueryResult,
+                       clip_s: float) -> QueryResult:
+    """result with line_valid set (voting.line_inside_film); unchanged without a film.
+
+    The film's duration comes from the index's films table (step F3a).
+    """
     if result.film_id is None:
         return result
-    film_s = indexed_film_seconds(result.film_id)
+    film_s = film_seconds(conn, result.film_id)
     return replace(result, line_valid=line_inside_film(result.start_s, result.speed,
                                                        clip_s, film_s))
 

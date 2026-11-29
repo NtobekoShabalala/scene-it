@@ -148,7 +148,7 @@ def voting_matches(lookup) -> list[int]:
 
 def video_pass(conn, clip: Path, exclude: frozenset[str], portrait: bool) -> PassResult:
     lookup = video_lookup(conn, clip, exclude)
-    result = result_from_lookup(lookup)
+    result = result_from_lookup(conn, lookup)
     if result is None or result.film_id is None:
         return replace_hashable(EMPTY_PASS, lookup.hashable)
     found = PassResult(result.film_id, result.start_s, result.confidence, lookup.hashable)

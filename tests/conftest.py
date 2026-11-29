@@ -1,9 +1,12 @@
 """Shared pytest fixtures."""
 
+import sqlite3
+
 import numpy as np
 import pytest
 
 from sceneit.config import DEFAULT_SEED
+from sceneit.film_durations import create_films_table, store_film_seconds
 
 
 @pytest.fixture
@@ -13,15 +16,19 @@ def rng() -> np.random.Generator:
 
 
 @pytest.fixture
-def film_seconds(monkeypatch):
-    """Seed ingest's per-process film-duration cache for films not in data/raw/.
+def films_conn():
+    """films_conn({"film_id": seconds}): an in-memory database holding only a
+    films table, for line validity on hand-made results. Indexes built from
+    real files store their films' durations themselves."""
+    opened = []
 
-    Synthetic test films have no raw file to probe; call
-    film_seconds({"film_id": seconds}) before querying. Restored after the test.
-    """
-    from sceneit import ingest
-
-    def seed(durations: dict[str, float]) -> None:
+    def make(durations: dict[str, float]) -> sqlite3.Connection:
+        conn = sqlite3.connect(":memory:")
+        create_films_table(conn)
         for film_id, seconds in durations.items():
-            monkeypatch.setitem(ingest._FILM_SECONDS, film_id, seconds)
-    return seed
+            store_film_seconds(conn, film_id, seconds)
+        opened.append(conn)
+        return conn
+    yield make
+    for conn in opened:
+        conn.close()

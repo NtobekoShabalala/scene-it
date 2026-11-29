@@ -25,7 +25,8 @@ import numpy as np
 
 from sceneit import fusion_thresholds, media
 from sceneit.index import NO_EXCLUSION, QueryResult
-from sceneit.ingest import indexed_film_seconds
+from sceneit.film_durations import FILMS_SCHEMA, film_seconds, store_film_seconds
+from sceneit.ingest import film_duration
 from sceneit.voting import (REFIT_RESIDUAL_S, LineVote, Matches, best_line, build_matches,
                             line_inside_film, near_line_mask)
 from sceneit.video_fingerprint import (
@@ -81,7 +82,7 @@ CREATE TABLE IF NOT EXISTS bands (
     hash_id    INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_band ON bands (is_window, band_no, band_value);
-"""
+""" + FILMS_SCHEMA
 
 # is_window in the bands table: 0 for a full-frame hash, 1 for a window hash.
 # It leads the band index, so a landscape lookup never fetches window rows and
@@ -194,7 +195,11 @@ def _insert_rows(
 def build_film_video_index(
     conn: sqlite3.Connection, film_id: str, path: Path | str
 ) -> BuildStats:
-    """Stream one film's frames, hash each frame and its windows, store them."""
+    """Stream one film's frames, hash each frame and its windows, store them.
+
+    The film's duration (ffprobe) is stored in the films table first (step F3a).
+    """
+    store_film_seconds(conn, film_id, film_duration(path))
     frames = stored = flat_frames = 0
     batch: list[tuple[str, int, int, int]] = []
     for frame_no, frame in enumerate(media.video_frames(path)):
@@ -329,11 +334,14 @@ def query_video_index(
     pair ÷ hashable query frames. start_s and speed come from the line fit
     (sceneit.voting). exclude_films: films treated as not indexed.
     """
-    return result_from_lookup(video_lookup(conn, clip_path, exclude_films))
+    return result_from_lookup(conn, video_lookup(conn, clip_path, exclude_films))
 
 
-def result_from_lookup(lookup: VideoLookup) -> QueryResult | None:
-    """The line fit and confidence of a VideoLookup; None if no frame is hashable."""
+def result_from_lookup(conn: sqlite3.Connection, lookup: VideoLookup) -> QueryResult | None:
+    """The line fit and confidence of a VideoLookup; None if no frame is hashable.
+
+    The film's duration for line validity comes from conn's films table.
+    """
     hashable = lookup.hashable
     if hashable == 0:
         return None
@@ -346,7 +354,7 @@ def result_from_lookup(lookup: VideoLookup) -> QueryResult | None:
     clip_s = lookup.frames / media.VIDEO_FPS
     return QueryResult(
         line_valid=line_inside_film(line.start_s, line.speed, clip_s,
-                                    indexed_film_seconds(line.film_id)),
+                                    film_seconds(conn, line.film_id)),
         other_films=sum(1.0 / (1 + n) for n in other) / hashable,
         other_frames=other,
         film_id=line.film_id,

@@ -99,12 +99,6 @@ def test_portrait_query_sees_windows_only(db):
 # --- round trip on a synthetic film -----------------------------------------------
 
 
-@pytest.fixture(autouse=True)
-def _synthetic_duration(film_seconds):
-    """The synthetic film has no raw file: give line validity its duration."""
-    film_seconds({"synthetic_0": FILM_SECONDS})
-
-
 @pytest.fixture(scope="module")
 def indexed_film(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("video_round_trip")

@@ -203,7 +203,7 @@ def voting_frames(lookup) -> tuple[str | None, list[VotingFrame]]:
 def frame_pass(conn, clip: Path, frames: ClipFrames, exclude: frozenset[str]) -> FramePass:
     lookup = video_lookup(conn, clip, exclude)
     assert lookup.hashable == len(frames.hash_of), (clip, lookup.hashable)
-    result = result_from_lookup(lookup)
+    result = result_from_lookup(conn, lookup)
     if result is None or result.film_id is None:
         return FramePass(None, None, 0.0, lookup.hashable)
     _, votes = voting_frames(lookup)

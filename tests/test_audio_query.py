@@ -8,6 +8,7 @@ import pytest
 from sceneit import audio_query as aq
 from sceneit import distort, index, synthetic
 from sceneit.config import DEFAULT_SEED
+from sceneit.film_durations import MissingDurationError
 from sceneit.index import QueryResult
 from sceneit.ingest import cut_clip
 from sceneit.speed_search import (RESAMPLE_STEP_PCT, TAPE_STEP_PCT, SpeedCandidate,
@@ -167,12 +168,6 @@ def test_refined_result_records_the_unrefined_one(monkeypatch):
     assert info.unrefined_confidence == 0.10 and info.b_confidence == 0.30
 
 
-@pytest.fixture(autouse=True)
-def _synthetic_durations(film_seconds):
-    """Test films have no raw file: give line validity their durations."""
-    film_seconds({"a": 600.0, "film_0": 30.0, "film_1": 30.0})
-
-
 # ---------------------------------------------------------------------------
 # End to end
 # ---------------------------------------------------------------------------
@@ -199,7 +194,7 @@ def test_tape_sped_clip_is_found_by_the_confirm_pass(tmp_path):
 # --- exclude_films (step F0) ---------------------------------------------------
 
 
-def test_exclusion_reaches_step_a_the_search_and_every_confirm(monkeypatch):
+def test_exclusion_reaches_step_a_the_search_and_every_confirm(monkeypatch, films_conn):
     seen = {}
     excluded = frozenset({"a"})
     monkeypatch.setattr(aq, "query_decoded", lambda conn, audio, ex: seen.setdefault("a", ex)
@@ -209,7 +204,7 @@ def test_exclusion_reaches_step_a_the_search_and_every_confirm(monkeypatch):
     monkeypatch.setattr(aq, "confirm_candidates",
                         lambda conn, audio, picks, ex: seen.setdefault("confirm", ex) and [])
     audio = type("Audio", (), {"peaks": np.zeros((0, 2)), "samples": np.zeros(4, np.float32)})()
-    aq.query_decoded_with_speed(None, audio, exclude_films=excluded)
+    aq.query_decoded_with_speed(films_conn({"a": 600.0}), audio, exclude_films=excluded)
     assert seen == {"a": excluded, "search": excluded, "confirm": excluded}
 
 
@@ -223,10 +218,15 @@ def test_refine_passes_the_exclusion_to_its_confirm(monkeypatch):
     assert got == [frozenset({"b"})]
 
 
-def test_line_validity_is_set_from_start_speed_and_clip_length(film_seconds):
-    film_seconds({"short": 20.0})
+def test_line_validity_is_set_from_start_speed_and_clip_length(films_conn):
+    conn = films_conn({"short": 20.0})
     inside = _result(0.3, film="short")                         # start 5.0, speed 1.0
-    assert aq.with_line_validity(inside, clip_s=10.0).line_valid is True
-    assert aq.with_line_validity(inside, clip_s=16.0).line_valid is False
+    assert aq.with_line_validity(conn, inside, clip_s=10.0).line_valid is True
+    assert aq.with_line_validity(conn, inside, clip_s=16.0).line_valid is False
     none = QueryResult(film_id=None, start_s=0.0, confidence=0.0)
-    assert aq.with_line_validity(none, clip_s=10.0).line_valid is None
+    assert aq.with_line_validity(conn, none, clip_s=10.0).line_valid is None
+
+
+def test_line_validity_fails_loudly_without_a_stored_duration(films_conn):
+    with pytest.raises(MissingDurationError):
+        aq.with_line_validity(films_conn({}), _result(0.3, film="unknown"), clip_s=10.0)

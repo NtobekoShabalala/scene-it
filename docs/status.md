@@ -101,7 +101,19 @@
   - Audio wrong-film 4/270 → 0, false-accept 1/72 → 0, recall unchanged.
   - Weakest accepted correct clip 0.0208; highest negative 0.0012 (threshold 0.005, unchanged).
 
+- Step F3a (2026-11-29, not committed): film durations are stored in each index.
+  - A `films` table (`sceneit/film_durations.py`) is written by both build
+    functions.
+  - Line validity reads the queried index, so no query needs data/raw/.
+  - The existing indexes were migrated with `scripts/add_film_durations.py`.
+    Backups are in `data/backup/` and their row counts were verified.
+  - Dev: identical 918/918 against 6b. Entry in docs/experiments.md.
+
 ## In progress
+- Step F3 (speed-ups that keep every decision):
+  - F3a done (above), awaiting commit;
+  - next F3b: drop the extra ffprobe in `has_audio`;
+  - then F3c: the cascade, experiment 6c.
 - Milestone 1: the pipeline on the real films.
 
 ## Next
@@ -310,9 +322,6 @@
     - both clear and agree → accept, with audio's start;
     - both clear and disagree → the larger score ÷ threshold;
     - neither clears → no match.
-- Store film durations in the index at build time. Today line validity probes
-  data/raw/ with ffprobe (once per process); a finished product can't need the raw
-  films present.
 - Experiment 6 (2026-11-29, not committed): thresholds from dev noise, and audio/video fusion.
   - **Code:**
     - `sceneit/fusion.py` (rule, `Thresholds`, `PathAnswer`, `fuse`);
