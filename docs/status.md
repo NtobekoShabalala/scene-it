@@ -131,7 +131,7 @@
 - Milestone 1 test run (2026-11-29): pre-registered and committed (664d15c, with
   `scripts/milestone_report.py`), run once on `sceneit/` at 14112fe. Results
   logged under "Milestone 1: test split, pre-registered" in docs/experiments.md,
-  **not committed; awaiting your review.**
+  committed (97f1aa7).
   - Fused recall 0.994 [0.977–0.998] n = 315; audio 0.770 n = 270; video 0.978.
   - 0 false accepts on every path: 0/378 clips, 0/42 segments [0.000–0.084].
   - Video wrong film 2/315; fused wrong film 0.
