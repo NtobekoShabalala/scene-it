@@ -1689,3 +1689,152 @@ reproduces experiments 6b and 6c: 0 failures; false accepts 0/463 audio,
 disagree 0 / 0, none 4 + 603; audio latency median 1085.0 ms (p90 1544.5),
 video 462.0 ms (p90 860.0); every recall cell as in experiment 6b. Output
 saved to `reports/2026-11-29_milestone_report_dev.txt`.
+
+#### Results (2026-11-29, run once; not tuned on)
+
+Pre-run check (on `664d15c`, the pre-registration commit): `git status --short`
+empty; `git diff 14112fe HEAD -- sceneit` empty; `git diff --name-only 14112fe
+HEAD -- scripts tests` gives only `scripts/milestone_report.py` and
+`tests/test_milestone_report.py`. Passed.
+
+Run: `caffeinate -i .venv/bin/sceneit evaluate --split test --milestone --seed 1234`,
+23:23–23:40 SAST, exit 0, 693 queries.
+- evaluate stdout: `reports/2026-11-29_2323_test_evaluate.txt`;
+- per-query rows: `reports/2026-11-29_2323_test_queries.csv` (693 rows);
+- `.venv/bin/python scripts/milestone_report.py reports/2026-11-29_2323_test_queries.csv --split test --compare reports/2026-11-29_2234_dev_queries.csv`
+  → `reports/2026-11-29_2323_test_milestone_report.txt`;
+- `.venv/bin/python scripts/negative_breakdown.py reports/2026-11-29_2323_test_queries.csv`
+  → `reports/2026-11-29_2323_test_negative_breakdown.txt`.
+
+Recall, dev (experiment 6c) and test side by side. Film recall and located
+recall are identical in every test cell (as on dev).
+
+| distortion | audio n | audio dev | audio test | video n | video dev | video test | fused n | fused dev | fused test |
+|---|---|---|---|---|---|---|---|---|---|
+| clean | 30 | 1.000 [0.886–1.000] | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | 1.000 [0.901–1.000] | 35 | 1.000 [0.901–1.000] | 1.000 [0.901–1.000] |
+| crop916c | 30 | 1.000 | 1.000 | 35 | 0.886 [0.740–0.955] | 0.943 [0.814–0.984] | 35 | 1.000 | 1.000 |
+| crop916o | 30 | 1.000 | 1.000 | 35 | 0.943 [0.814–0.984] | 0.943 [0.814–0.984] | 35 | 1.000 | 1.000 |
+| grade | 30 | 1.000 | 1.000 | 35 | 1.000 | 1.000 | 35 | 1.000 | 1.000 |
+| resound | 30 | 0.000 [0.000–0.114] | 0.000 [0.000–0.114] | 35 | 1.000 | 1.000 | 35 | 1.000 | 1.000 |
+| speed125 | 30 | 1.000 [0.886–1.000] | **0.933 [0.787–0.982]** | 35 | 1.000 | 1.000 | 35 | 1.000 | 1.000 |
+| speed125p | 30 | 1.000 | 1.000 | 35 | 1.000 | 1.000 | 35 | 1.000 | 1.000 |
+| crop916c+speed125p | 30 | 1.000 | 1.000 | 35 | 0.829 [0.673–0.919] | 0.971 [0.855–0.995] | 35 | 1.000 | 1.000 |
+| crop916o+grade+resound | 30 | 0.000 [0.000–0.114] | 0.000 [0.000–0.114] | 35 | 0.886 [0.740–0.955] | 0.943 [0.814–0.984] | 35 | 0.886 [0.740–0.955] | 0.943 [0.814–0.984] |
+| all | 270 | 0.778 [0.724–0.823] | 0.770 [0.717–0.817] | 315 | 0.949 [0.919–0.968] | 0.978 [0.955–0.989] | 315 | 0.987 [0.968–0.995] | **0.994 [0.977–0.998]** |
+
+Failures on test (per clip; per segment below):
+
+| | audio | video | fused |
+|---|---|---|---|
+| wrong-film | 0/270 [0.000–0.014] | **2/315, 0.006 [0.002–0.023]** | 0/315 [0.000–0.012] |
+| false-accept | 0/378 [0.000–0.010] | 0/378 [0.000–0.010] | 0/378 [0.000–0.010] |
+| false-accept, landscape / portrait | 0/210 / 0/168 | 0/210 / 0/168 | 0/210 / 0/168 |
+| mean start error (s) | 0.007 | 0.154 | 0.057 |
+
+Every false accept and wrong film, with both paths (`film@start/judged score/line`):
+
+| outcome | path | clip | audio | video | fused branch |
+|---|---|---|---|---|---|
+| wrong film | video | felix_busts_a_bubble_449.3s_crop916c | felix@449.3/0.4735/valid | cosmos_laundromat@9.9/0.2700/valid | disagree_audio (fused right) |
+| wrong film | video | felix_busts_a_bubble_449.3s_crop916c+speed125p | felix@449.3/0.0381/valid | cosmos_laundromat@10.3/0.3000/valid | disagree_audio (fused right) |
+
+No false accepts on any path. The two video wrong films are one segment, both
+portrait crops, with `other_films` 0.27 and 0.30 against the 0.225 threshold
+(dev portrait noise max 0.15). Fusion gave audio's answer both times (score ÷
+threshold: audio 220× and 17.7×, video 1.2× and 1.33×).
+
+Negatives per film, clips and segments (any version accepted), highest judged
+score:
+
+| film | group | FA clips | FA segments | max score (threshold) |
+|---|---|---|---|---|
+| elephants_dream | audio | 0/180 [0.000–0.021] | 0/20 [0.000–0.161] | 0.0007 (0.0021525) |
+| | video landscape | 0/100 [0.000–0.037] | 0/20 | 0.050 (0.075) |
+| | video portrait | 0/80 [0.000–0.046] | 0/20 | 0.080 (0.225) |
+| | fused | 0/180 | 0/20 | — |
+| his_girl_friday | audio | 0/180 [0.000–0.021] | 0/20 [0.000–0.161] | 0.0010 |
+| | video landscape | 0/100 | 0/20 | 0.025 |
+| | video portrait | 0/80 | 0/20 | 0.040 |
+| | fused | 0/180 | 0/20 | — |
+| le_squelette_joyeux | audio | 0/18 [0.000–0.176] | 0/2 [0.000–0.658] | 0.0005 |
+| | video landscape | 0/10 | 0/2 | 0.000 |
+| | video portrait | 0/8 | 0/2 | 0.025 |
+| | fused | 0/18 | 0/2 | — |
+| all | audio | 0/378 [0.000–0.010] | **0/42 [0.000–0.084]** | 0.0010 (0.46× threshold) |
+| | video landscape | 0/210 [0.000–0.018] | 0/42 [0.000–0.084] | 0.050 (0.67×) |
+| | video portrait | 0/168 [0.000–0.022] | 0/42 [0.000–0.084] | 0.080 (0.36×) |
+| | fused | 0/378 [0.000–0.010] | **0/42 [0.000–0.084]** | — |
+
+The highest test noise sits below the highest dev noise on every path (dev:
+audio 0.0014, landscape 0.050, portrait 0.15). Raw portrait confidence reaches
+0.18 (elephants_dream), but the judged `other_films` is 0.08.
+
+Fusion branches (693 queries):
+
+| branch | positives | negatives |
+|---|---|---|
+| agree | 203 | 0 |
+| video only | 105 | 0 |
+| audio only | 3 | 0 |
+| disagree, audio won | 2 | 0 |
+| disagree, video won | 0 | 0 |
+| none | 2 | 378 |
+
+This is the first time the disagreement branch fired on any split; it was right
+2/2.
+
+Misses (listed for the record; not a pre-registered analysis), with both paths:
+- **fused (2, both crop916o+grade+resound, as expected):**
+  big_buck_bunny_265.6s (video `other_films` 0.15) and the_skeleton_dance_117.1s
+  (0.17), both on the right film with a valid line, below 0.225. Audio names a
+  wrong film at noise level (0.0002).
+- **audio speed125 (2):** felix_busts_a_bubble_169.8s (right film and start,
+  confidence 0.0016, below 0.0021525) and the_skeleton_dance_117.1s
+  (cosmos_laundromat at 0.0002, noise). Both route B. Video got both.
+- **video (7):** the 2 wrong films above, the 2 fused misses, and three portrait
+  crops of the_skeleton_dance (117.1s crop916c 0.17, 117.1s crop916o 0.16,
+  175.2s crop916o 0.10). Audio covered the three crops.
+
+Latency (M1 8 GB, ms):
+
+| path | group | n | median | p90 | dev median |
+|---|---|---|---|---|---|
+| audio | all | 693 | **1113.5** | 1457.9 | 1085.0 |
+| audio | cascade (step B skipped) | 180 | 276.2 | 355.8 | 284.2 |
+| audio | step B ran | 478 | 1232.6 | 1497.8 | 1282.0 |
+| audio | not queried (no audio track) | 35 | 71.3 | 72.9 | 58.7 |
+| video | all | 693 | 399.6 | 855.8 | 462.0 |
+
+Index: audio 236.0 MB, video 91.7 MB (unchanged). No clip gave no hashes. Fit
+rejected: audio 6, video 50; refit capped: audio 115, video 55.
+
+Verdict against each pre-registered expectation:
+
+| expectation | result | verdict |
+|---|---|---|
+| fused recall about 0.98 | 0.994 [0.977–0.998], n = 315 | met (above dev's 0.987; the intervals overlap) |
+| misses mainly crop916o+grade+resound | 2 of 2 fused misses | met |
+| audio and video recall near dev (0.778, 0.949) | audio 0.770, video 0.978 | met; video is higher, with overlapping intervals |
+| 0 wrong films | fused 0/315, audio 0/270, **video 2/315** | **not met on video**; met on fused |
+| 0 false accepts (some possible) | 0/378 clips, 0/42 segments, every path | met; per-segment upper bound 0.084 |
+| audio median ≈ 1085 ms, video ≈ 462 ms | 1113.5 / 399.6 | met |
+
+Failures worth a note (pre-registered criteria):
+- **any wrong film: yes, 2 on the video path** (felix_449.3s crop916c and
+  crop916c+speed125p → cosmos_laundromat, portrait `other_films` 0.27 / 0.30).
+  Fused was right on both because audio was much stronger. A portrait crop with
+  no audio support and this picture would be a fused wrong film.
+- any false accept: none.
+- fused recall below 0.95: no.
+- median audio latency above 2 s: no.
+
+What this does and does not show:
+- The thresholds set on dev noise held on three unseen negative films: no false
+  accept on 42 segments, and the highest test noise was below dev's on every path.
+  With 42 segments from 3 films, the false-accept rate is only bounded below
+  about 8% per segment.
+- Portrait video can name a wrong in-catalogue film above threshold. Dev's
+  portrait threshold was set from negatives and runner-ups, and no dev positive's
+  own top answer was a wrong film that strong.
+- Test video recall is higher than dev on portrait crops. With n = 35 per cell the
+  intervals overlap, so this is not evidence of a difference.

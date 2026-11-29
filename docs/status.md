@@ -126,14 +126,33 @@
     2026-11-29).
 
 ## In progress
-- Step F3 (speed-ups that keep every decision):
-  - F3a committed (b53d9ad);
-  - F3b committed (834afc7);
-  - F3c done (experiment 6c, below), awaiting commit.
-  - Next: the milestone run on the test split (one-off, no tuning).
-- Milestone 1: the pipeline on the real films.
+- Step F3 (speed-ups that keep every decision): F3a (b53d9ad), F3b (834afc7) and
+  F3c (14112fe, experiment 6c) committed.
+- Milestone 1 test run (2026-11-29): pre-registered and committed (664d15c, with
+  `scripts/milestone_report.py`), run once on `sceneit/` at 14112fe. Results
+  logged under "Milestone 1: test split, pre-registered" in docs/experiments.md,
+  **not committed; awaiting your review.**
+  - Fused recall 0.994 [0.977–0.998] n = 315; audio 0.770 n = 270; video 0.978.
+  - 0 false accepts on every path: 0/378 clips, 0/42 segments [0.000–0.084].
+  - Video wrong film 2/315; fused wrong film 0.
+  - Audio latency median 1113.5 ms (p90 1457.9); video 399.6 ms.
+  - The test split has now been used. Do not re-run it or tune on it.
 
 ## Next
+- From the milestone 1 test run (future work, nothing changed because of it):
+  - **Portrait video named a wrong in-catalogue film above threshold:**
+    felix_busts_a_bubble_449.3s crop916c and crop916c+speed125p → cosmos_laundromat,
+    `other_films` 0.27 / 0.30 against 0.225. Fusion was right because audio was
+    far stronger (disagree_audio, 2/2). A portrait clip without audio support
+    would have been a fused wrong film. To study on dev: what portrait wrong-film
+    noise (P0 on positives, not just negatives and P1 runner-ups) looks like.
+  - The 2 fused misses are crop916o+grade+resound, portrait `other_films` 0.15 and
+    0.17 below 0.225, as on dev.
+  - Audio speed125 missed 2/30 (dev 0/30): felix_169.8s right film at 0.0016,
+    below the threshold; the_skeleton_dance_117.1s noise. Video covered both.
+  - The false-accept estimate rests on 42 segments from 3 unseen films (upper bound
+    about 8% per segment). More negative films would tighten it.
+  - New test data would be needed for any future held-out claim.
 - Known limitations (no fix now):
   - Video speed estimates are biased low on sped-up clips (median 1.204 on 1.25×, experiment 4b). Unchecked guess: the 0.2 s refit window cuts the near-duplicate neighbouring frames off unevenly at the clip ends. This only matters if video's speed is later fed to audio.
   - Near-static footage fits any speed, so video reports about 1.0 there (7 segments in experiment 4b). Fusion should handle it.
