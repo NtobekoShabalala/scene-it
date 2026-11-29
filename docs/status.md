@@ -32,6 +32,11 @@
   - **Default index:** `VIDEO_DB_PATH` is now `data/video_index_stride4.db`.
   - **Old-schema files kept but refused by current code:** `data/video_index.db` (exp 2) and `data/video_index_stride4_exp3.db` (exp 3, moved aside).
 - `sceneit evaluate` CSVs are named `reports/<date>_<HHMM>_<split>_queries.csv` and never overwrite.
+- Pruned vote counting (performance change, 2026-11-29, fix 1 of the audio profile):
+  - **Change:** `_winner` gets exact distinct counts only for bin pairs whose raw `np.bincount` count can still reach the best exact count.
+  - **Results:** per clip identical to experiment 4c (387/387, `scripts/compare_query_csvs.py`).
+  - **Latency:** audio query median 1009 → 435 ms; vote stage 678 → 37 ms. Video is unchanged within noise (vote ≈ 5 ms either way).
+  - **Tests:** `tests/voting_oracle.py` keeps the unpruned counting as the test oracle.
 
 ## Catalogue decision (fixed; do not change after seeing results)
 - Indexed (7): big_buck_bunny, cosmos_laundromat, tears_of_steel,
@@ -76,8 +81,10 @@
   | fit | 1 | <1% |
 
   - Voting is ~90% `np.unique` sorts (2 per speed × 71). It costs about 10 ms per 1 000 matched rows.
-  - Proposed order, not built: (1) exact vote with `np.bincount` raw counts plus distinct confirmation of the top candidates; (2) skip the extra ffprobe; (3) batched lookup (only ~19% faster in a probe).
-  - Every proposal must match `reports/2026-11-28_2306_dev_queries.csv` per clip.
+  - Fix 1 (pruned vote) is done, see Done. Re-profiled (`reports/2026-11-29_0451_audio_profile.csv`): lookup 171 ms (50%), decode 85 ms (27%), vote 37 ms (11%); median 343 ms.
+  - Still to do: (2) skip the extra ffprobe in `has_audio` (about 70 ms); (3) batched lookup, to be designed with step B.
+  - Every proposal must match `reports/2026-11-28_2306_dev_queries.csv` per clip: `.venv/bin/python scripts/compare_query_csvs.py <before_csv> <after_csv>` must print `identical: 387/387`.
+  - Unchecked: evaluate's audio median (435 ms) is about 100 ms above the profiler's (338 ms). Guess: cold, interleaved queries in evaluate.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0012, wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;

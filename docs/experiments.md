@@ -712,3 +712,68 @@ Tight-inlier confidence removes every audio false match at the unchanged thresho
 Does not show: the threshold value itself (not tuned, still the experiment-1 placeholder); the test split; fusion.
 
 Failures: none new. Audio speed125 (0/30) and the re-soundtracked distortions (0/30) remain out of reach for audio, as before.
+
+---
+
+### 2026-11-29 — Performance change: pruned vote counting
+
+**Performance change, not an experiment result. Results are unchanged by construction and checked per clip.**
+
+Change: `sceneit/voting.py` `_winner` no longer counts distinct voters for every bin pair at every speed.
+- **Raw counts first:** at each grid speed, raw matches per (film, bin) come from one `np.bincount`, and raw pair counts are raw(k) + raw(k+1).
+- **Exact counts only where needed:** a pair gets an exact distinct-voter count (the previous `np.unique` method) only if its raw count is ≥ the best exact count found so far.
+- **Shared bar:** the best-so-far is shared across all 71 speeds, which are visited 0, −1, 1, −2, … At each speed, the pair with the most raw matches is counted exactly first, to lift the bar.
+- **Same tie-break:** the choice keeps the key (−votes, film, |k|, bin, k).
+- **Why results cannot change:** a raw count is never below the distinct count. So a skipped pair can neither win nor tie. Proof in `docs/notes.md` (Line-fit voting, pruned counting).
+- **Fallback:** a speed whose cells exceed `MAX_COUNT_CELLS = 2**22` (a 32 MB memory cap) is counted exactly over every pair.
+- **Oracle:** `tests/voting_oracle.py` keeps the old counting, for tests only. `tests/test_voting_pruned.py` checks the pruned `_winner` and `best_line` against it on 500 seeded random match sets. The sets include ties across films, speeds and bins, duplicate voters, single-film sets, and an isolated lowest bin that wins on pair start bin − 1. A second check runs with the fallback forced.
+
+Commands:
+- `.venv/bin/sceneit evaluate --split dev --seed 1234`
+- `.venv/bin/python scripts/compare_query_csvs.py reports/2026-11-28_2306_dev_queries.csv reports/2026-11-29_0439_dev_queries.csv`
+- `.venv/bin/python scripts/profile_audio_query.py --split dev --seed 1234`
+
+Seed: 1234
+
+Data: split == dev, 387 queries.
+- Per-query rows: `reports/2026-11-29_0439_dev_queries.csv`, compared against experiment 4c's `reports/2026-11-28_2306_dev_queries.csv`.
+- Profile: `reports/2026-11-29_0451_audio_profile.csv`, compared against `reports/2026-11-29_0020_audio_profile.csv`.
+
+Identity check (`scripts/compare_query_csvs.py`: every column except `*_latency_ms`, compared as text):
+- **identical: 387/387, differences: 0.**
+- **Audio columns covered:** film, start_s, speed, fit, refits, confidence, tight_inliers, query_hashes, pair_votes.
+- **Video columns covered:** film, start_s, speed, fit, refits, confidence. Video votes have no CSV column of their own, but confidence = votes ÷ hashable frames, so it covers them.
+- **Profiler:** same_result 386/386.
+
+Before / after (M1 8 GB, `sceneit evaluate`, one run each):
+
+| | n | before (exp 4c) | after |
+|---|---|---|---|
+| audio query latency, median | 387 | 1009.2 ms | **435.0 ms** |
+| audio query latency, p90 | 387 | 1545.3 ms | **684.7 ms** |
+| video query latency, median | 387 | 544.2 ms | 579.5 ms |
+| video query latency, p90 | 387 | 861.6 ms | 964.4 ms |
+
+Audio profile (`scripts/profile_audio_query.py`, n = 323 clips with matches):
+
+| | before | after |
+|---|---|---|
+| vote stage, median | 677.9 ms | **36.6 ms** |
+| vote stage, p90 | 1060.0 ms | 56.8 ms |
+| vote, ms per 1 000 matched rows | 10.14 | 0.43 |
+| vote share of stage time | 67.4% | 11.1% |
+| all stages, median | 1010.5 ms | 343.0 ms |
+| `query_index`, median (second run per clip) | 984.2 ms | 337.5 ms |
+
+After the change, lookup is the largest stage (171 ms, 50%), then decode (85 ms, 27%, of which about 70 ms is the `has_audio` ffprobe).
+
+Verdict: voting is 18× faster, and the median audio query is 2.3× faster (1009 → 435 ms), back near its pre-experiment-4 level (364 ms). Results are identical on every clip.
+
+Video:
+- **Not a change from pruning:** the video rise (544 → 580 ms) is not attributed to pruning. On real video matches from 38 seeded dev clips (median 564 rows, one film), `_winner` takes 5.5 ms pruned against 4.4 ms unpruned, about +1 ms per query. The rest is within single-run noise and is not claimed as a change.
+- **Why pruning gains nothing here:** video match sets are small, so the fixed cost of the raw-count arrays roughly equals the sorts it saves.
+
+Unchecked:
+- **Evaluate against the profiler:** evaluate's audio median (435 ms) is about 100 ms above the profiler's `query_index` median (338 ms). Before this change the gap was 25 ms.
+  - Guess: in evaluate each clip's audio query runs cold, interleaved with the video query and its separate index. In the profiler, `query_index` is the second run on each clip.
+  - The gap was hidden before because voting dominated.

@@ -13,7 +13,7 @@ reimplemented from the paper or text, never copied from a reference repository.
 | Constellation-map audio fingerprint (STFT → peaks → hashed pairs → offset-vote query) | `sceneit/fingerprint.py`, `sceneit/index.py` | Wang, A. L-C. (2003). An Industrial-Strength Audio Search Algorithm. *Proc. ISMIR 2003*, pp. 7–13. | Claude / Ntobeko |
 | DCT perceptual frame hash (luma → 32×32 → DCT → 8×8 → median bits) | `sceneit/video_fingerprint.py` | Zauner, C. (2010). *Implementation and Benchmarking of Perceptual Image Hash Functions*. Master's thesis, Upper Austria University of Applied Sciences, Hagenberg. | Claude / Ntobeko |
 | Multi-index hashing (split hash into bands, probe each band within ⌊r/m⌋ bits) | `sceneit/video_index.py` | Norouzi, M., Punjani, A., Fleet, D. J. (2012). Fast Search in Hamming Space with Multi-Index Hashing. *Proc. CVPR 2012*, pp. 3108–3115. | Claude / Ntobeko |
-| Line-fit voting: offset vote (Wang 2003) extended with a slope search over a log-spaced speed grid, then a least-squares line fit | `sceneit/voting.py` | Offset vote: Wang (2003), as above. Slope search and grid step: our extension (derivation in "Line-fit voting"). Least squares: standard linear regression (`numpy.polyfit`). | Claude / Ntobeko |
+| Line-fit voting: offset vote (Wang 2003) extended with a slope search over a log-spaced speed grid, then a least-squares line fit | `sceneit/voting.py` | Offset vote: Wang (2003), as above. Slope search and grid step: our extension (derivation in "Line-fit voting"). Least squares: standard linear regression (`numpy.polyfit`). Pruned counting (raw count as an upper bound on distinct voters, a branch-and-bound cut): our own derivation, no paper. | Claude / Ntobeko |
 | Wilson score interval | `sceneit/evaluate.py` | Wilson, E. B. (1927). *JASA* 22(158):209–212. | Claude / Ntobeko |
 
 Fill a row before or with the code that implements the idea. An empty row means
@@ -249,6 +249,28 @@ to the anchors' own time resolution.
   speed, bin offset) that misses every hash by more than 8 ms.
 - Video confidence is unchanged (pair voting frames ÷ hashable frames): video
   frames are 0.2 s apart, so the pair is only 2 frames wide.
+
+**Pruned counting (performance change, 2026-11-29).** Counting distinct
+voters needs a sort (`np.unique`), and doing it for every pair at all 71
+speeds was 67% of an audio query. A pair's raw match count, from one
+`np.bincount`, is never below its distinct-voter count, because each distinct
+voter has at least one match. So:
+- Speeds are visited 0, −1, 1, −2, … The best exact count found so far is
+  shared across speeds.
+- At each speed, the pair with the most raw matches is counted exactly, which
+  lifts the bar. Then only pairs with raw count ≥ the bar get exact counts.
+  `≥`, not `>`, because tied pairs need exact counts for the tie-break.
+- Why the result cannot change: the bar is always some real pair's exact
+  count, so it never exceeds the winning count V. Every pair with V voters
+  has raw ≥ V ≥ bar, so it is counted. A skipped pair has distinct ≤ raw <
+  bar ≤ V. The choice uses the same key (−votes, film, |k|, bin, k).
+- Cells start at the lowest bin − 1, because a match also votes for the
+  pair starting one bin below its own. That pair can tie with the next one
+  and win the lowest-bin tie-break.
+- Above `MAX_COUNT_CELLS` (a 32 MB memory cap) a speed is counted exactly
+  over every pair instead.
+- `tests/voting_oracle.py` keeps the unpruned counting; tests check the two
+  agree on 500 seeded random match sets.
 
 ## Fusion
 

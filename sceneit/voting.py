@@ -10,6 +10,11 @@ clip starts at an arbitrary time and its true offset splits between two
 neighbouring bins. The winning pair's matches are then fitted by least
 squares to refine speed and start, and refitted on the matches near that
 line. See docs/notes.md (Line-fit voting).
+
+Counting distinct voters needs a sort, so only bin pairs that could still
+win are counted exactly: a pair's raw match count is never below its
+distinct-voter count, so a pair whose raw count is below the best exact
+count found so far can neither win nor tie, and is skipped.
 """
 
 from __future__ import annotations
@@ -57,6 +62,12 @@ MIN_FIT_TIMES = 2
 
 # Combined integer keys must stay well inside int64.
 _KEY_LIMIT = 2**62
+
+# Most (film, bin) cells one raw-count array may have: 2**22 int64 cells are
+# 32 MB, a memory cap for the 8 GB machine, not tuned. A speed whose cells
+# exceed it is counted exactly over every pair instead (slower, same result).
+# Today's dev index needs about 10 films × 36 000 bins = 360 000 cells.
+MAX_COUNT_CELLS = 2**22
 
 
 @dataclass(frozen=True)
@@ -147,28 +158,106 @@ def offset_bins(matches: Matches, speed: float) -> np.ndarray:
     return np.rint(offsets / OFFSET_BIN_S).astype(np.int64)
 
 
-def _vote_at_speed(matches: Matches, speed: float) -> tuple[int, int, int]:
-    """(votes, film index, first bin) of the best bin pair at one speed.
+def _speed_order() -> list[int]:
+    """Grid steps by (|k|, k): 0, −1, 1, −2, 2, … Speed 1.0 first, because
+    it usually holds the winner and so raises the best count early. The
+    order only affects speed, never the result."""
+    return sorted(grid_steps(), key=lambda k: (abs(k), k))
 
-    Each match votes for the pair starting at its own bin and for the pair
-    starting one bin lower; a pair's score is its number of distinct voters.
-    Ties go to the lowest (film index, bin).
+
+def _cell_layout(bins: np.ndarray) -> tuple[int, int]:
+    """(shift, width) for cells film × width + (bin − shift).
+
+    shift = lowest bin − 1, so the lowest pair start (a match's bin − 1) is
+    cell 0. The top cell of each film row stays empty, so pair (k, k + 1)
+    never reaches into the next film.
     """
-    bins = offset_bins(matches, speed)
-    pair_start = np.concatenate([bins, bins - 1])
-    films = np.concatenate([matches.film_index, matches.film_index])
-    voters = np.concatenate([matches.voter_id, matches.voter_id])
+    shift = int(bins.min()) - 1
+    width = int(bins.max()) - shift + 2
+    return shift, width
 
-    shift = int(pair_start.min())
-    width = int(pair_start.max()) - shift + 1
-    voter_span = int(voters.max()) + 1
-    assert len(matches.film_ids) * width * voter_span < _KEY_LIMIT
-    pair_key = films * width + (pair_start - shift)
-    distinct = np.unique(pair_key * voter_span + voters)
+
+def _raw_pair_counts(film_index: np.ndarray, cells_in_film: np.ndarray,
+                     n_films: int, width: int) -> np.ndarray:
+    """Raw matches per bin pair, shape (n_films, width).
+
+    [f, p] counts film f's matches in cells p and p + 1; the last column is
+    always 0. Every distinct voter has at least one match, so this is never
+    below the pair's distinct-voter count.
+    """
+    assert cells_in_film.min() >= 1 and cells_in_film.max() <= width - 2
+    raw = np.bincount(film_index * width + cells_in_film, minlength=n_films * width)
+    raw = raw.reshape(n_films, width)
+    pairs = np.zeros_like(raw)
+    pairs[:, :-1] = raw[:, :-1] + raw[:, 1:]
+    return pairs
+
+
+def _exact_best_pair(film_index: np.ndarray, cells_in_film: np.ndarray, voters: np.ndarray,
+                     n_films: int, width: int,
+                     candidates: np.ndarray | None = None) -> tuple[int, int, int] | None:
+    """(distinct voters, film, cell) of the best pair among candidates.
+
+    Each match votes for the pair starting at its own cell and for the one
+    starting a cell lower; a pair's score is its number of distinct voters.
+    candidates is a boolean (n_films, width) mask; None means every pair.
+    Ties go to the lowest (film, cell). None when no candidate has a vote.
+    """
+    pair_cell = np.concatenate([cells_in_film, cells_in_film - 1])
+    films = np.concatenate([film_index, film_index])
+    pair_voters = np.concatenate([voters, voters])
+    if candidates is not None:
+        keep = candidates[films, pair_cell]
+        pair_cell, films, pair_voters = pair_cell[keep], films[keep], pair_voters[keep]
+    if len(pair_cell) == 0:
+        return None
+    voter_span = int(pair_voters.max()) + 1
+    assert n_films * width * voter_span < _KEY_LIMIT
+    pair_key = films * width + pair_cell
+    distinct = np.unique(pair_key * voter_span + pair_voters)
     keys, counts = np.unique(distinct // voter_span, return_counts=True)
-    best = int(np.argmax(counts))  # first maximum = lowest key = lowest (film, bin)
-    film, bin_offset = divmod(int(keys[best]), width)
-    return int(counts[best]), film, bin_offset + shift
+    best = int(np.argmax(counts))  # first maximum = lowest key = lowest (film, cell)
+    film, cell = divmod(int(keys[best]), width)
+    return int(counts[best]), film, cell
+
+
+def _pruned_best_pair(film_index: np.ndarray, cells_in_film: np.ndarray, voters: np.ndarray,
+                      n_films: int, width: int, best_votes: int) -> tuple[int, int, int] | None:
+    """_exact_best_pair over only the pairs whose raw count reaches the bar.
+
+    The bar is best_votes, lifted to the exact count of the pair with the
+    most raw matches. >=, not >: tied pairs need exact counts for the
+    tie-break.
+    """
+    pairs = _raw_pair_counts(film_index, cells_in_film, n_films, width)
+    if pairs.max() < best_votes:
+        return None
+    args = (film_index, cells_in_film, voters, n_films, width)
+    top = np.zeros(pairs.shape, dtype=bool)
+    top[np.unravel_index(int(np.argmax(pairs)), pairs.shape)] = True
+    top_votes = _exact_best_pair(*args, top)[0]
+    return _exact_best_pair(*args, pairs >= max(best_votes, top_votes))
+
+
+def _best_at_speed(matches: Matches, k: int, best_votes: int) -> tuple[int, int, int] | None:
+    """(votes, film index, first bin) of the best pair at grid step k.
+
+    Exact whenever this speed holds a pair with at least best_votes distinct
+    voters (best_votes must be a real pair's exact count, or 0). Otherwise it
+    may return a lower pair or None: such a speed cannot win.
+    """
+    bins = offset_bins(matches, SPEED_STEP_RATIO**k)
+    shift, width = _cell_layout(bins)
+    n_films = len(matches.film_ids)
+    args = (matches.film_index, bins - shift, matches.voter_id, n_films, width)
+    if n_films * width > MAX_COUNT_CELLS:
+        best = _exact_best_pair(*args)
+    else:
+        best = _pruned_best_pair(*args, best_votes)
+    if best is None:
+        return None
+    votes, film, cell = best
+    return votes, film, cell + shift
 
 
 def _winner(matches: Matches) -> tuple[int, int, int, int]:
@@ -176,10 +265,17 @@ def _winner(matches: Matches) -> tuple[int, int, int, int]:
 
     Tie-break: most votes, then lowest film_id, then speed nearest 1.0
     (smallest |k|), then lowest bin, then lower speed. Never row order.
+    The best count so far is shared across speeds to skip pairs that cannot
+    win; the choice is the min of the same key, whatever the speed order.
     """
     candidates = []
-    for k in grid_steps():
-        votes, film, first_bin = _vote_at_speed(matches, SPEED_STEP_RATIO**k)
+    best_votes = 0
+    for k in _speed_order():
+        best = _best_at_speed(matches, k, best_votes)
+        if best is None:
+            continue
+        votes, film, first_bin = best
+        best_votes = max(best_votes, votes)
         candidates.append(((-votes, film, abs(k), first_bin, k), (votes, film, k, first_bin)))
     return min(candidates)[1]
 
