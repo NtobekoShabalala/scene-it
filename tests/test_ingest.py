@@ -107,6 +107,20 @@ def test_clip_specs_for_positive_film_alternates_dev_test():
         )
 
 
+def test_negative_segment_starts_keeps_the_original_four_then_fills():
+    starts = ingest.negative_segment_starts(568.0)
+    first = ingest.segment_starts(568.0, ingest.N_SEGMENTS_NEGATIVE)
+    assert set(first) <= set(starts)
+    assert starts == sorted(first + ingest.fill_segment_starts(first, 568.0, 20))
+    assert len(starts) == ingest.N_SEGMENTS_NEGATIVE_MAX
+
+
+def test_clip_specs_for_negative_film_use_the_negative_rule():
+    specs = ingest.clip_specs_for_film("neg_film", 568.0, in_catalogue=False,
+                                       forced_split="dev")
+    assert [spec.start_s for spec in specs] == ingest.negative_segment_starts(568.0)
+
+
 def test_clip_specs_for_negative_film_all_one_split():
     specs = ingest.clip_specs_for_film(
         film_id="neg_film", duration=200.0, in_catalogue=False, forced_split="dev"

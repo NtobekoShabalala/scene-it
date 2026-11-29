@@ -75,6 +75,11 @@ CATALOGUE = (
     CatalogueFilm("gertie_the_dinosaur", False, "dev"),
     CatalogueFilm("elephants_dream", False, "test"),
     CatalogueFilm("le_squelette_joyeux", False, "test"),
+    # Added 2026-11-29 (user decision, before any result on these films):
+    # more negative films, so the fusion thresholds rest on more than two.
+    CatalogueFilm("night_of_the_living_dead", False, "dev"),
+    CatalogueFilm("mclintock", False, "dev"),
+    CatalogueFilm("his_girl_friday", False, "test"),
 )
 
 # The films that go into the audio and video indexes, in catalogue order.
@@ -245,6 +250,19 @@ def fill_segment_starts(
     return sorted(new_starts)
 
 
+def negative_segment_starts(story_end: float) -> list[float]:
+    """Every segment start of a negative film, sorted: the one rule for negatives.
+
+    First the N_SEGMENTS_NEGATIVE evenly spaced starts of the original rule,
+    then fill_segment_starts around them up to N_SEGMENTS_NEGATIVE_MAX. A
+    fresh build and the incremental route (scripts/build_clips.py
+    --add-negative-segments) both come down to this, so they give the same
+    starts.
+    """
+    first = segment_starts(story_end, N_SEGMENTS_NEGATIVE)
+    return sorted(first + fill_segment_starts(first, story_end, N_SEGMENTS_NEGATIVE_MAX))
+
+
 def clip_specs_for_film(
     film_id: str,
     duration: float,
@@ -255,11 +273,11 @@ def clip_specs_for_film(
 
     Positive films (in_catalogue=True, forced_split=None): segments alternate
     dev, test, dev, test … so both splits span the full film timeline.
-    Negative films (forced_split='dev' or 'test'): all segments share that split.
+    Negative films (forced_split='dev' or 'test'): all segments share that
+    split, placed by negative_segment_starts.
     """
-    n = N_SEGMENTS_POSITIVE if in_catalogue else N_SEGMENTS_NEGATIVE
-    starts = segment_starts(duration, n)
     if forced_split is not None:
+        starts = negative_segment_starts(duration)
         return [
             ClipSpec(
                 film_id=film_id,
@@ -269,6 +287,7 @@ def clip_specs_for_film(
             )
             for s in starts
         ]
+    starts = segment_starts(duration, N_SEGMENTS_POSITIVE)
     # Alternate dev/test so both splits span the full timeline of the film,
     # not just one half each.
     return [

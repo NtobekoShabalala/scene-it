@@ -373,8 +373,12 @@ before any fusion result.
 - **Thresholds** are 1.5 × the highest dev noise for each path and signal. Noise is
   negatives' best answer plus in-catalogue runner-ups, with invalid lines rejected.
   - They are written by `scripts/set_fusion_thresholds.py` into
-    `sceneit/fusion_thresholds.py`, a generated file that records the source CSV and
+    `sceneit/fusion_thresholds.py`, a generated file that records the source CSVs and
     the sample that set each value.
+  - Since experiment 6b, the negatives come from an evaluate CSV: each negative's
+    own result, scored by `evaluate.judged_score`, the same score fusion judges.
+    The runner-ups still come from the F0c CSV, because evaluate runs no P1 pass.
+    On experiment 6's rows the two routes give identical values.
   - The 1.5 margin is a decision, not a fit. Its purpose is that noise has to be 50%
     stronger than anything seen on dev before it is accepted.
 - **Decision:**

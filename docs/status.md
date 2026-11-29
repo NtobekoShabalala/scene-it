@@ -79,6 +79,9 @@
   felix_busts_a_bubble, one_week, the_immigrant, the_skeleton_dance.
 - Negatives (4, in_catalogue=false): dev = caminandes_llamigos,
   gertie_the_dinosaur; test = elephants_dream, le_squelette_joyeux.
+- Added 2026-11-29 (your decision, before any result on these films): negatives
+  night_of_the_living_dead and mclintock (dev), his_girl_friday (test). All are
+  public domain (US); see docs/sources.md.
 - Positive queries are split by source segment into dev and test.
 
 - Experiment 4 — line-fit voting with a speed search (`sceneit/voting.py`), shared by both paths:
@@ -331,8 +334,39 @@
   - **Run:** `reports/2026-11-29_1447_dev_queries.csv`. Entry in docs/experiments.md.
 - Proposed from experiment 6 (not built):
   - a fused answer in `sceneit query`, which prints both paths today;
-  - more negative films, beyond gertie and caminandes, before the test-split
-    milestone: the thresholds sit on dev noise from two films.
+  - more negative films, beyond gertie and caminandes: done (data change and
+    experiment 6b below).
+- Data change: three more negative films (2026-11-29, not committed).
+  - **Code:**
+    - `ingest.negative_segment_starts`, the one rule for negatives: 4 evenly spaced
+      starts, then `fill_segment_starts` up to 20. The fresh build and
+      `build_clips.py --add-negative-segments` both use it, and a test checks that
+      they give identical starts;
+    - `build_clips.LICENCES`;
+    - `CREDITS_START_SECONDS` for the three films (5649.0 / 7586.0 / 5480.0);
+    - `CATALOGUE` gains the three films.
+  - **Clips:** 60 segments, 540 clips; the manifest has 1 611 rows. The old manifest
+    is a byte-exact prefix, all 1 071 old clips are unchanged, and the old 558 dev
+    rows are identical (`reports/2026-11-29_1805_dev_queries.csv`).
+  - **Notes:** night_of_the_living_dead has pillarbox bars (kept). One segment per
+    film (30.0 s) is in the opening titles (kept; hard noise).
+  - docs/sources.md filled for the three films. Entry in docs/experiments.md.
+- Experiment 6b (2026-11-29, not committed): thresholds reset by the same rule on
+  the wider noise.
+  - **Code:**
+    - `set_fusion_thresholds.py --queries-csv` (negatives from an evaluate CSV) plus
+      `--f0c-csv` (runner-ups); on experiment 6's rows it reproduces experiment 6
+      exactly;
+    - `evaluate.judged_score`;
+    - `negative_breakdown.py` `max_score`.
+  - **Thresholds:** audio 0.0019695 → 0.0021525 and landscape 0.06 → 0.075, both set
+    by mclintock speed125 clips; portrait 0.225, unchanged.
+  - **Dev:** every recall cell is unchanged (fused 0.987 [0.968–0.995]); 0 wrong-film;
+    0/603 false accepts on every path and fused.
+  - Entry in docs/experiments.md.
+- Unexplained: one run of `set_fusion_thresholds.py` (and one ad-hoc script reading
+  the same CSV) took about 30 min at 4% CPU, waiting on ffprobe subprocesses. A
+  re-run took 75 s and gave an identical module. Not investigated.
 - Proposed from experiment 4 (not built), each to be measured on dev:
   - audio voting latency.
 - Portrait video queries are still ~800 ms (they fetch all window rows); profile before changing anything.

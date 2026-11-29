@@ -1179,3 +1179,182 @@ Failures:
   accepts are guaranteed by construction, not evidence of generalisation; only the
   test split can say how well they generalise.
 - Portrait-only recall on crop916o+grade+resound is 0.886.
+
+---
+
+### 2026-11-29 — Data change: three more negative films (no algorithm change)
+
+Change: three public-domain (US) features added to the catalogue as negatives
+(`in_catalogue = false`); nothing is indexed. This is your decision, made before
+any result on these films. Sources and PD reasons are in docs/sources.md.
+
+| film | split | duration (s) | story end (end credits) | segments | clips (9 per segment) |
+|---|---|---|---|---|---|
+| night_of_the_living_dead (1968) | dev | 5753.4 | 5649.0 | 20 | 180 |
+| mclintock (1963) | dev | 7602.0 | 7586.0 | 20 | 180 |
+| his_girl_friday (1940) | test | 5516.5 | 5480.0 | 20 | 180 (cut, not queried) |
+
+- **One segment rule for every negative film** (`ingest.negative_segment_starts`):
+  - first, the 4 evenly spaced starts of the original rule;
+  - then `fill_segment_starts` up to `N_SEGMENTS_NEGATIVE_MAX = 20`;
+  - the same 30 s margins, credits rule and 1.0 s guard band.
+
+  A fresh build (`build_clips.py` on an empty manifest) and the incremental route
+  (`--add-negative-segments`) now give the same starts. A test checks this, and on
+  the real data the rule reproduces the manifest's starts for all 7 negative films.
+  `--add-negative-segments` asserts that a film's existing starts follow the rule.
+- **Distortions:** the unchanged `apply_distortions.py --seed 1234` gives the 8
+  distorted versions per segment.
+- **Manifest licence:** "public domain (US)" for the three films (`build_clips.LICENCES`).
+  Every other film stays "unverified".
+- **End credits:** read off frames sampled every 4 s before any result. The value is
+  the last sampled frame before end-credit text or "The End".
+- **Opening titles:** kept under the existing rule (30 s margin only); they are hard
+  noise. One segment per film lands in them, the one at 30.0 s:
+  - Night of the Living Dead: titles over driving footage to 160 s. Its 30–40 s
+    segment is the title shot of the road with no text on screen.
+  - McLintock: animated titles to 112 s.
+  - His Girl Friday: title cards and foreword to 56 s.
+
+  Their dev scores are low: audio ≤ 0.0004, video ≤ 0.04 (landscape confidence /
+  portrait `other_films`).
+- **Odd but kept:** Night of the Living Dead is a 4:3 picture in a 16:9 frame, with
+  about 106 px of black bars each side (ffmpeg cropdetect). The bars were not removed.
+  Its pixel shape is 1280:1281, negligible. McLintock is 1920×784 (2.45:1).
+
+Command:
+`.venv/bin/python scripts/build_clips.py --add-negative-segments`;
+`.venv/bin/python scripts/apply_distortions.py --seed 1234`;
+`caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`;
+`.venv/bin/python scripts/compare_query_csvs.py --common-rows reports/2026-11-29_1447_dev_queries.csv reports/2026-11-29_1805_dev_queries.csv`
+Seed: 1234
+Data: real. Manifest 1 071 → 1 611 rows. Dev queries 558 → 918: 315 positives and
+603 negatives (243 before).
+
+Identity:
+- **Manifest:** the old manifest is a byte-exact prefix of the new one (sha256 of the
+  first 1 071 rows' bytes is unchanged).
+- **Clips:** all 1 071 old clip files have the same sha256. No old negative film got
+  a new segment.
+- **Results:** `identical: 558/558`, `only_in_after: 360`.
+
+At experiment 6's thresholds (audio 0.0019695, landscape 0.06, portrait 0.225), the
+360 new negatives give 0 false accepts on every path and fused. Positive results
+are unchanged.
+
+Index: unchanged (audio 236.0 MB, video 91.7 MB). Latency medians on this run:
+audio 1243 ms, video 465 ms (experiment 6: 1179 / 511).
+
+Verdict: a data change only. Every old result is the same, clip for clip, and the
+dev negatives are now 4 films and 603 clips.
+- **Audio** is now tested on 463 negatives (was 103). Two films' own soundtracks
+  (180 + 180 clips, all with hashes) are added, and all 11 replacement tracks are now
+  used (ZISO - dont go: 5 clips).
+
+---
+
+### 2026-11-29 — Thresholds reset with the new negatives (experiment 6b)
+
+Change: the same rule as experiment 6 (1.5 × the highest dev noise per path and
+signal, invalid lines rejected), applied to the wider noise. The matcher is unchanged.
+- **`scripts/set_fusion_thresholds.py`** now takes the noise from two sources:
+  - each dev negative's own result, read from an evaluate CSV (`--queries-csv`).
+    It is scored by `evaluate.judged_score`, the score fusion judges: audio
+    confidence; video confidence or `other_films`, by orientation; 0 for no film or
+    an invalid line. A path that never saw the clip (no hashes) gives no sample.
+  - in-catalogue runner-ups (P1) from `reports/2026-11-29_1318_f0c_signals.csv`. These
+    are unchanged, since the catalogue is unchanged.
+- **Check of the new route:** run on experiment 6's CSV (`--csv-rows-only`, 558 rows),
+  it reproduces experiment 6's values exactly: the same setting clips and n (103 /
+  135 / 108 negatives).
+- **`scripts/negative_breakdown.py`** gains `max_score`, the highest judged score.
+  `max_confidence` stays the raw confidence.
+
+Command:
+`.venv/bin/python scripts/set_fusion_thresholds.py --queries-csv reports/2026-11-29_1805_dev_queries.csv --f0c-csv reports/2026-11-29_1318_f0c_signals.csv`;
+`.venv/bin/python scripts/rescore_queries.py --csv reports/2026-11-29_1805_dev_queries.csv`;
+`.venv/bin/python scripts/negative_breakdown.py reports/2026-11-29_1805_dev_queries.csv --before reports/2026-11-29_1447_dev_queries.csv`
+Seed: 1234
+Data: real, split == dev, 918 queries (315 positive, 603 negative), re-scored
+without re-querying.
+
+Thresholds, old → new:
+
+| path | signal | experiment 6 (set by) | 6b highest noise (set by) | n (negatives) | threshold |
+|---|---|---|---|---|---|
+| audio | confidence | 0.001313 (gertie_410.7s_resound → the_skeleton_dance) | **0.001435** (mclintock_7128.4s_speed125 → tears_of_steel) | 733 (463) | 0.0019695 → **0.0021525** |
+| landscape video | confidence | 0.040 (runner-up of the_immigrant_944.0s_clean → cosmos_laundromat) | **0.050** (mclintock_1819.5s_speed125 → the_immigrant) | 510 (335) | 0.06 → **0.075** |
+| portrait video | other_films | 0.150 (gertie_749.2s_crop916c+speed125p → one_week) | 0.150, same clip | 408 (268) | 0.225, unchanged |
+
+- **Ties:** at landscape 0.050, mclintock_1819.5s_speed125 and _speed125p tie; the
+  tie goes to the first by path. Every other version of that segment scores 0.04
+  against the_immigrant. It is a scene that resembles the_immigrant on every
+  version.
+- **Next-highest new noise:**
+  - audio: mclintock_6293.3s_speed125 0.001341;
+  - portrait: mclintock_4623.1s_crop916o 0.14 → felix.
+- **Old thresholds still held:** every new noise value was below experiment 6's
+  threshold (audio 0.73×, landscape 0.83×, portrait 0.62×). The new noise used part
+  of the 1.5 margin, never all of it.
+
+Highest score per negative film (judged score; 0 false accepts in every cell at the
+new thresholds):
+
+| film | audio n | audio max | landscape n | landscape max | portrait n | portrait max (other_films) |
+|---|---|---|---|---|---|---|
+| caminandes_llamigos | 63 | 0.0012 | 35 | 0.025 | 28 | 0.06 |
+| gertie_the_dinosaur | 40 | 0.0013 | 100 | 0.020 | 80 | 0.15 |
+| mclintock | 180 | 0.0014 | 100 | 0.050 | 80 | 0.14 |
+| night_of_the_living_dead | 180 | 0.0012 | 100 | 0.025 | 80 | 0.05 |
+| all | 463 | 0.0014 | 335 | 0.050 | 268 | 0.15 |
+
+Recall at the new thresholds (film; located is identical in every cell): every
+cell is unchanged from experiment 6.
+
+| distortion | audio n | audio | video n | video | fused n | fused |
+|---|---|---|---|---|---|---|
+| clean | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | 35 | 1.000 [0.901–1.000] |
+| crop916c | 30 | 1.000 | 35 | 0.886 [0.740–0.955] | 35 | 1.000 [0.901–1.000] |
+| crop916o | 30 | 1.000 | 35 | 0.943 [0.814–0.984] | 35 | 1.000 [0.901–1.000] |
+| grade | 30 | 1.000 | 35 | 1.000 | 35 | 1.000 |
+| resound | 30 | 0.000 [0.000–0.114] | 35 | 1.000 | 35 | 1.000 |
+| speed125 | 30 | 1.000 | 35 | 1.000 | 35 | 1.000 |
+| speed125p | 30 | 1.000 | 35 | 1.000 | 35 | 1.000 |
+| crop916c+speed125p | 30 | 1.000 | 35 | 0.829 [0.673–0.919] | 35 | 1.000 [0.901–1.000] |
+| crop916o+grade+resound | 30 | 0.000 [0.000–0.114] | 35 | 0.886 [0.740–0.955] | 35 | 0.886 [0.740–0.955] |
+| all | 270 | 0.778 [0.724–0.823] | 315 | 0.949 [0.919–0.968] | 315 | 0.987 [0.968–0.995] |
+
+Failures:
+
+| | audio | video | fused |
+|---|---|---|---|
+| wrong-film | 0/270 [0.000–0.014] | 0/315 [0.000–0.012] | 0/315 [0.000–0.012] |
+| false-accept | 0/463 [0.000–0.008] | 0/603 [0.000–0.006] | 0/603 [0.000–0.006] |
+| false-accept, landscape / portrait | 0/255 / 0/208 | 0/335 / 0/268 | 0/335 / 0/268 |
+| mean start error (s) | 0.007 | 0.137 | 0.038 |
+
+- **Named lists:** `false_accepts`, `wrong_films` and `fused_disagreements` are empty.
+- **Branches:** agree 198, video only 101, audio only 12, disagree 0 / 0, none 607
+  (all 603 negatives plus the same 4 positives).
+- **Margin left to correct matches:** the weakest correct accepts are audio 0.0208
+  and landscape 0.275 (experiment 6). They sit 9.7× and 3.7× above the new
+  thresholds.
+
+What changed against experiment 6:
+- audio and landscape thresholds rose (×1.09, ×1.25); portrait is unchanged;
+- no query changed branch or outcome;
+- false-accept n: audio 103 → 463, video 243 → 603.
+
+Verdict:
+- **The rule holds on twice as many negative films:** 0/603 false accepts, and no
+  positive lost.
+- **This is still not evidence of generalisation.** As in experiment 6, the
+  thresholds are set on the noise they are judged on, so 0 false accepts is by
+  construction. What is new is that two unseen films (night_of_the_living_dead,
+  mclintock) stayed below experiment 6's thresholds before the reset.
+- **The rule raised the audio and landscape thresholds** because of mclintock, a
+  sound film whose speed125 clips scored the highest audio noise.
+
+Failures: the 4 portrait-only crop916o+grade+resound misses (other_films 0.16–0.22)
+are unchanged. Test-split negatives (elephants_dream, le_squelette_joyeux,
+his_girl_friday) are cut, not queried.

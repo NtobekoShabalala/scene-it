@@ -16,3 +16,6 @@ page the file was actually downloaded from; do not guess a URL or a licence.
 | gertie_the_dinosaur | | | | | |
 | elephants_dream | | | | | |
 | le_squelette_joyeux | | | | | |
+| night_of_the_living_dead | not recorded | https://archive.org/details/Night.Of.The.Living.Dead_1080p | public domain (US): published in 1968 without a copyright notice | 2026-11-29 | Negative (dev). Downloaded by the user; PD reason as given by the user. US only; status elsewhere not checked. |
+| mclintock | not recorded | https://archive.org/details/mclintock-1963-by-andrew-v.-mclaglen | public domain (US) since 1991: copyright registration not renewed | 2026-11-29 | Negative (dev). Downloaded by the user; PD reason as given by the user. US only; status elsewhere not checked. |
+| his_girl_friday | not recorded | https://archive.org/details/HisGirlFriday-1940 | public domain (US): copyright not renewed; the underlying play's copyright expired in 2024 | 2026-11-29 | Negative (test). Downloaded by the user; PD reason as given by the user. US only; status elsewhere not checked. |

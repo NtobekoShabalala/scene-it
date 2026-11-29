@@ -453,6 +453,17 @@ def path_answer(record: QueryRecord, path: str,
                                thresholds)
 
 
+def judged_score(record: QueryRecord, path: str, thresholds: fusion.Thresholds) -> float | None:
+    """The score fusion judges on one path, as noise: 0 without a film or for an
+    invalid line (fusion rejects both), None when the path never saw the clip."""
+    if not record.path(path).eligible:
+        return None
+    answer = path_answer(record, path, thresholds)
+    if answer.film is None or answer.line_valid is False or answer.score is None:
+        return 0.0
+    return answer.score
+
+
 def fused_answer(record: QueryRecord, thresholds: fusion.Thresholds) -> fusion.Fused:
     return fusion.fuse(path_answer(record, AUDIO, thresholds),
                        path_answer(record, VIDEO, thresholds))

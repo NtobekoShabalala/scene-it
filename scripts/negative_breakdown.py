@@ -9,7 +9,9 @@ Run from the project root:
 of its split (in_catalogue = false), and for all of them combined, per path
 (audio; video landscape; video portrait): n, false-accept rate with its
 Wilson 95% interval under the fusion rule's per-path acceptance (sceneit.fusion,
-default thresholds), and the highest confidence.
+default thresholds), the highest raw confidence, and the highest score the
+fusion judges (evaluate.judged_score: confidence, or other_films for portrait
+video; 0 for an invalid line).
 
 Then the replacement tracks (data/audio/) used by the negative resound
 clips: one row per track with its clip count. With --before, also how many
@@ -44,13 +46,23 @@ def highest_confidence(records: list[evaluate.QueryRecord], path: str) -> float 
     return max(values) if values else None
 
 
+def highest_score(records: list[evaluate.QueryRecord], path: str) -> float | None:
+    values = [evaluate.judged_score(r, path, THRESHOLDS) for r in records]
+    values = [v for v in values if v is not None]
+    return max(values) if values else None
+
+
+def _value_text(value: float | None) -> str:
+    return evaluate.NOT_AVAILABLE if value is None else f"{value:.4f}"
+
+
 def group_row(film: str, name: str, records: list[evaluate.QueryRecord], path: str) -> str:
-    """'film,path,n,false_accept[lo-hi],max_confidence' for one group."""
+    """'film,path,n,false_accept[lo-hi],max_confidence,max_score' for one group."""
     summary = evaluate.summarise_group(name, records, path, THRESHOLDS)
-    top = highest_confidence(records, path)
-    top_text = evaluate.NOT_AVAILABLE if top is None else f"{top:.4f}"
     fa = summary.false_accept
-    return f"  {film},{name},{fa.n},{evaluate.format_proportion(fa)},{top_text}"
+    return (f"  {film},{name},{fa.n},{evaluate.format_proportion(fa)},"
+            f"{_value_text(highest_confidence(records, path))},"
+            f"{_value_text(highest_score(records, path))}")
 
 
 def film_rows(records: list[evaluate.QueryRecord]) -> list[str]:
@@ -104,7 +116,7 @@ def report(queries_csv: Path, manifest: Path, before_csv: Path | None) -> str:
         f"negatives: {len(negatives)} split={split}",
         f"thresholds: audio={THRESHOLDS.audio} video={THRESHOLDS.landscape} "
         f"portrait={THRESHOLDS.portrait}",
-        f"false_accept_by_film[{len(per_film)}]{{film,path,n,false_accept,max_confidence}}:",
+        f"false_accept_by_film[{len(per_film)}]{{film,path,n,false_accept,max_confidence,max_score}}:",
         *per_film,
         f"resound_clips: {resound_clips}",
         f"distinct_tracks: {len(tracks)} of {len(track_stems())} in {AUDIO_DIR.as_posix()}",

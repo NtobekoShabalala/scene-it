@@ -11,10 +11,12 @@ rebuild.
 
     .venv/bin/python scripts/build_clips.py --add-negative-segments
 
-adds segments to each negative film (in_catalogue = false) up to
-N_SEGMENTS_NEGATIVE_MAX, between and around its existing ones
-(ingest.fill_segment_starts). Existing clips and manifest rows are never
-touched: new clean rows are appended. Run scripts/apply_distortions.py
+brings each negative film (in_catalogue = false) up to the segments of
+ingest.negative_segment_starts, the one rule for negatives, which a fresh
+build uses too: the 4 evenly spaced starts first, then fill_segment_starts up
+to N_SEGMENTS_NEGATIVE_MAX. A film with no rows yet gets all of them.
+Existing clips and manifest rows are never touched: new clean rows are
+appended. Run scripts/apply_distortions.py
 afterwards for their distorted versions. A re-run adds nothing.
 """
 from __future__ import annotations
@@ -26,17 +28,23 @@ from pathlib import Path
 
 from sceneit.ingest import (
     CLIP_DURATION_SECONDS,
-    N_SEGMENTS_NEGATIVE_MAX,
     clip_specs_for_film,
-    fill_segment_starts,
+    negative_segment_starts,
     cut_clip,
     CATALOGUE,
     film_duration,
     raw_film_path,
 )
 
-# Every film's licence is still to be confirmed; see docs/sources.md.
+# A film's licence until it is confirmed in docs/sources.md.
 DEFAULT_LICENCE = "unverified"
+
+# Licences confirmed by the user, written to the manifest. See docs/sources.md.
+LICENCES = {
+    "night_of_the_living_dead": "public domain (US)",
+    "mclintock": "public domain (US)",
+    "his_girl_friday": "public domain (US)",
+}
 
 # Where the story ends and end credits begin, in seconds of the raw file.
 # Why: credits are text on a plain background and look alike across films, so
@@ -50,6 +58,11 @@ CREDITS_START_SECONDS = {
     "tears_of_steel": 588.0,
     "elephants_dream": 568.0,
     "caminandes_llamigos": 136.0,
+    # Read off frames sampled every 4 s on 2026-11-29, before any results on
+    # these films: the last frame before end-credit text or "The End".
+    "night_of_the_living_dead": 5649.0,
+    "mclintock": 7586.0,
+    "his_girl_friday": 5480.0,
 }
 
 OUT_DIR = Path("data/distorted")
@@ -87,13 +100,18 @@ def _clean_row(film_id: str, start_s: float, in_catalogue: bool, split: str,
     }
 
 
-def new_negative_rows(manifest_rows: list[dict], story_ends: dict[str, float],
-                      max_total: int = N_SEGMENTS_NEGATIVE_MAX) -> list[dict]:
-    """Clean manifest rows for the new segments of every negative film.
+def film_licence(film_id: str) -> str:
+    return LICENCES.get(film_id, DEFAULT_LICENCE)
 
-    story_ends maps film_id to its story end. Split and licence are copied
-    from the film's existing clean rows. Rows come in catalogue order, then
-    start order.
+
+def new_negative_rows(manifest_rows: list[dict], story_ends: dict[str, float]) -> list[dict]:
+    """Clean manifest rows for the missing segments of every negative film.
+
+    story_ends maps film_id to its story end. A film's starts are those of
+    ingest.negative_segment_starts; its existing ones must be among them.
+    Split and licence are copied from the film's existing clean rows, or come
+    from the catalogue and LICENCES for a film with none. Rows come in
+    catalogue order, then start order.
     """
     rows = []
     for film in CATALOGUE:
@@ -101,11 +119,14 @@ def new_negative_rows(manifest_rows: list[dict], story_ends: dict[str, float],
             continue
         existing = [r for r in manifest_rows
                     if r["film_id"] == film.film_id and r["distortion_type"] == "clean"]
-        assert existing, f"{film.film_id} has no clean rows in the manifest"
-        starts = [float(r["true_start_seconds"]) for r in existing]
-        for start in fill_segment_starts(starts, story_ends[film.film_id], max_total):
-            rows.append(_clean_row(film.film_id, start, False, existing[0]["split"],
-                                   existing[0]["licence"]))
+        split = existing[0]["split"] if existing else film.negative_split
+        licence = existing[0]["licence"] if existing else film_licence(film.film_id)
+        have = {float(r["true_start_seconds"]) for r in existing}
+        wanted = negative_segment_starts(story_ends[film.film_id])
+        assert have <= set(wanted), f"{film.film_id}: {sorted(have - set(wanted))} off the rule"
+        for start in wanted:
+            if start not in have:
+                rows.append(_clean_row(film.film_id, start, False, split, licence))
     paths = [r["path"] for r in manifest_rows] + [r["path"] for r in rows]
     assert len(paths) == len(set(paths)), "a new clip path repeats an existing one"
     return rows
@@ -159,7 +180,7 @@ def main() -> None:
 
     for film in CATALOGUE:
         film_id, in_catalogue = film.film_id, film.in_catalogue
-        forced_split, licence = film.negative_split, DEFAULT_LICENCE
+        forced_split, licence = film.negative_split, film_licence(film_id)
         raw_path = raw_film_path(film_id)
         duration = film_duration(raw_path)
         film_end = story_end(film_id, duration)

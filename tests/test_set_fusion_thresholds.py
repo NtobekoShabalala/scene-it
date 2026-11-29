@@ -1,10 +1,12 @@
-"""scripts/set_fusion_thresholds.py: highest valid noise × margin, written with its source."""
+"""scripts/set_fusion_thresholds.py: highest valid noise × margin, written with its sources."""
 
 import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
+
+from sceneit.evaluate import ManifestRow, PathResult, QueryRecord
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -15,58 +17,104 @@ _spec.loader.exec_module(st)
 f0c = st.f0c
 LP = f0c.LinePass
 EMPTY = f0c.EMPTY_LINE_PASS
+AUDIO, LANDSCAPE, PORTRAIT = f0c.f0.AUDIO_GROUP, f0c.f0.LANDSCAPE_GROUP, f0c.f0.PORTRAIT_GROUP
 
 
 def _p(conf, valid=True, other=None):
     return LP("x", 1.0, 1.0, conf, 10.0, 100.0, valid, 50, 0.0, other, other)
 
 
-def _rows():
-    a, p = f0c.f0.AUDIO_GROUP, f0c.f0.PORTRAIT_GROUP
+def _f0c_rows():
     return [
-        f0c.LineRow("neg.mp4", "n", "clean", False, a, "negative", (_p(0.001), EMPTY, EMPTY)),
-        f0c.LineRow("pos.mp4", "f", "clean", True, a, "correct", (_p(0.5), _p(0.0012), EMPTY)),
-        # an invalid line is rejected (counts as 0), even though it scores highest
-        f0c.LineRow("bad.mp4", "n", "crop916o", False, p, "negative",
-                    (_p(0.36, valid=False, other=0.9), EMPTY, EMPTY)),
-        f0c.LineRow("ok.mp4", "n", "crop916o", False, p, "negative",
-                    (_p(0.2, other=0.15), EMPTY, EMPTY)),
+        f0c.LineRow("pos.mp4", "f", "clean", True, AUDIO, "correct", (_p(0.5), _p(0.0012), EMPTY)),
+        f0c.LineRow("pos2.mp4", "f", "crop916o", True, PORTRAIT, "correct",
+                    (_p(0.5, other=0.9), _p(0.2, other=0.1), EMPTY)),
+        # an F0c negative is ignored: negatives come from the evaluate CSV
+        f0c.LineRow("neg.mp4", "n", "clean", False, AUDIO, "negative", (_p(0.9), EMPTY, EMPTY)),
     ]
 
 
-def test_highest_noise_uses_runner_ups_and_rejects_invalid_lines():
-    audio = st.highest_noise(_rows(), "AUDIO", f0c.f0.AUDIO_GROUP, "conf", "CONFIDENCE")
-    assert (audio.value, audio.clip, audio.sample, audio.n) == (0.0012, "pos.mp4", "runner-up P1", 2)
-    assert audio.threshold == pytest.approx(0.0018)
-    portrait = st.highest_noise(_rows(), "PORTRAIT", f0c.f0.PORTRAIT_GROUP, "other_films",
-                                "OTHER_FILMS")
-    assert (portrait.value, portrait.clip) == (0.15, "ok.mp4")
-    assert portrait.threshold == 0.225
+def _result(eligible=True, film="f", conf=None, valid=True, other=None):
+    return PathResult(eligible, film, 1.0 if film else None, conf, 5.0,
+                      line_valid=valid if film else None, other_films=other)
 
 
-def test_module_text_records_source_and_values(tmp_path):
-    found = [st.highest_noise(_rows(), "AUDIO", f0c.f0.AUDIO_GROUP, "conf", "CONFIDENCE")]
-    text = st.module_text(found, Path("reports/x_f0c_signals.csv"), "2026-11-29")
+def _negative(name, audio, video, portrait):
+    row = ManifestRow(Path(name), "n", 30.0, "crop916o" if portrait else "clean", False, "dev")
+    return QueryRecord(row, audio, video, portrait)
+
+
+def _records():
+    return [
+        _negative("a.mp4", _result(conf=0.001), _result(conf=0.03), False),
+        # audio never saw this clip (no hashes): no audio sample
+        _negative("b.mp4", _result(eligible=False, film=None), _result(conf=0.05), False),
+        # an invalid line counts as 0 even though it scores highest
+        _negative("c.mp4", _result(conf=0.002), _result(conf=0.9, valid=False, other=0.9), True),
+        # portrait is judged by other_films, not confidence
+        _negative("d.mp4", _result(film=None), _result(conf=0.8, other=0.15), True),
+    ]
+
+
+def test_negatives_scored_as_fusion_scores_them():
+    audio = st.negative_samples(_records(), AUDIO)
+    assert [(s.path, s.value) for s in audio] == [("a.mp4", 0.001), ("c.mp4", 0.002),
+                                                  ("d.mp4", 0.0)]
+    landscape = st.negative_samples(_records(), LANDSCAPE)
+    assert [(s.path, s.value) for s in landscape] == [("a.mp4", 0.03), ("b.mp4", 0.05)]
+    portrait = st.negative_samples(_records(), PORTRAIT)
+    assert [(s.path, s.value) for s in portrait] == [("c.mp4", 0.0), ("d.mp4", 0.15)]
+
+
+def test_runner_ups_only_from_in_catalogue_rows():
+    samples = st.runner_up_samples(_f0c_rows(), AUDIO, "conf")
+    assert [(s.path, s.value, s.sample) for s in samples] == [("pos.mp4", 0.0012, st.RUNNER_UP)]
+
+
+def test_highest_noise_over_both_sources():
+    found = {f.prefix: f for f in st.all_noise_max(_records(), _f0c_rows())}
+    assert (found["AUDIO"].value, found["AUDIO"].clip, found["AUDIO"].sample) == (
+        0.002, "c.mp4", st.NEGATIVE)
+    assert found["AUDIO"].threshold == pytest.approx(0.003)
+    assert (found["AUDIO"].n, found["AUDIO"].n_negative) == (4, 3)
+    assert (found["PORTRAIT"].value, found["PORTRAIT"].threshold) == (0.15, 0.225)
+    assert (found["LANDSCAPE"].value, found["LANDSCAPE"].n) == (0.05, 2)
+
+
+def test_tie_goes_to_first_path():
+    samples = [st.NoiseSample(0.1, "b.mp4", st.NEGATIVE, "x"),
+               st.NoiseSample(0.1, "a.mp4", st.RUNNER_UP, "y")]
+    assert st.highest_noise(samples, "AUDIO", AUDIO, "conf", "CONFIDENCE").clip == "a.mp4"
+
+
+def test_module_text_records_both_sources_and_values():
+    found = st.all_noise_max(_records(), _f0c_rows())
+    text = st.module_text(found, Path("reports/q.csv"), Path("reports/x_f0c_signals.csv"),
+                          "2026-11-29")
     namespace = {}
     exec(text, namespace)
-    assert namespace["SOURCE_CSV"] == "reports/x_f0c_signals.csv"
-    assert namespace["AUDIO_CONFIDENCE_THRESHOLD"] == 0.0018
-    assert "runner-up P1 of pos.mp4" in text
+    assert namespace["QUERIES_CSV"] == "reports/q.csv"
+    assert namespace["RUNNER_UP_CSV"] == "reports/x_f0c_signals.csv"
+    assert namespace["PORTRAIT_OTHER_FILMS_THRESHOLD"] == 0.225
+    assert "negative P0 of c.mp4" in text and "of which 3 negatives" in text
 
 
-def test_refuses_without_the_csv(tmp_path, capsys):
-    assert st.main(["--f0c-csv", str(tmp_path / "missing.csv"),
+def test_refuses_without_the_csvs(tmp_path, capsys):
+    assert st.main(["--queries-csv", str(tmp_path / "missing.csv"),
+                    "--f0c-csv", str(tmp_path / "missing_f0c.csv"),
                     "--module", str(tmp_path / "m.py")]) == 1
     assert capsys.readouterr().out.startswith("error: ")
     assert not (tmp_path / "m.py").exists()
 
 
-def test_committed_module_matches_its_source_csv():
+def test_committed_module_matches_its_source_csvs():
+    """Slow (about a minute): re-reads the evaluate CSV, probing every clip."""
     from sceneit import fusion_thresholds as ft
-    source = Path(ft.SOURCE_CSV)
-    if not source.exists():
-        pytest.skip(f"{source} not present (reports/ is git-ignored); "
-                    "run scripts/measure_line_signals.py to recreate it")
-    for found in st.all_noise_max(f0c.read_rows(source)):
+    sources = [Path(ft.QUERIES_CSV), Path(ft.RUNNER_UP_CSV)]
+    for source in sources:
+        if not source.exists():
+            pytest.skip(f"{source} not present (reports/ is git-ignored)")
+    records, _ = st.read_records(sources[0], st.evaluate.MANIFEST_PATH, csv_rows_only=False)
+    for found in st.all_noise_max(records, f0c.read_rows(sources[1])):
         assert getattr(ft, f"{found.prefix}_NOISE_MAX") == found.value
         assert getattr(ft, f"{found.prefix}_{found.suffix}_THRESHOLD") == found.threshold

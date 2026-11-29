@@ -61,10 +61,10 @@ def test_film_rows_false_accept_and_max_per_orientation():
         _record("g", "gertie", "clean", _result(None, None, eligible=False), _result("x", 0.0)),
     ]
     lines = nb.film_rows(records)
-    assert lines[0] == "  cam,audio,2,0.000[0.000-0.658],0.0015"
+    assert lines[0] == "  cam,audio,2,0.000[0.000-0.658],0.0015,0.0015"
     assert lines[2].startswith("  cam,video_portrait,1,1.000[")
-    assert lines[2].endswith(",0.3000")
-    assert lines[3] == "  gertie,audio,0,n/a,n/a"
+    assert lines[2].endswith(f",0.3000,{portrait:.4f}")      # confidence, then other_films
+    assert lines[3] == "  gertie,audio,0,n/a,n/a,n/a"
     assert lines[6].startswith("  all,audio,2,")
     assert len(lines) == 9
 
@@ -73,3 +73,11 @@ def test_split_of_reads_the_csv_name():
     assert nb._split_of(Path("reports/2026-11-29_0938_dev_queries.csv")) == "dev"
     with pytest.raises(AssertionError):
         nb._split_of(Path("reports/other.csv"))
+
+
+def test_max_score_counts_an_invalid_line_as_zero():
+    invalid = evaluate.PathResult(eligible=True, film="x", start_s=0.0, confidence=0.9,
+                                  latency_ms=1.0, line_valid=False)
+    records = [_record("i", "cam", "clean", _result("x", 0.001), invalid)]
+    assert nb.highest_confidence(records, evaluate.VIDEO) == 0.9
+    assert nb.highest_score(records, evaluate.VIDEO) == 0.0

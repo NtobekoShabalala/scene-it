@@ -617,3 +617,18 @@ def test_report_lists_branches_failures_and_disagreements(tmp_path):
     d = lines.index("fused_disagreements[1]{clip,branch,audio,video,right}:")
     assert lines[d + 1] == ("  film_a_10.0_clean.mp4,disagree_audio,film_a@10.0/0.5000,"
                             "film_b@50.0/0.2000,audio")
+
+
+def test_judged_score_is_the_fused_score_with_rejections_as_zero():
+    t = fusion.Thresholds(audio=0.005, landscape=0.1, portrait=0.2)
+    def rec(video, portrait):
+        return QueryRecord(row=_row(in_catalogue=False), audio=_result(returned=None, eligible=False),
+                           video=video, portrait=portrait)
+    ok = PathResult(True, "f", 1.0, 0.4, 5.0, line_valid=True, other_films=0.15)
+    assert evaluate.judged_score(rec(ok, False), VIDEO, t) == 0.4          # landscape: confidence
+    assert evaluate.judged_score(rec(ok, True), VIDEO, t) == 0.15          # portrait: other_films
+    bad = PathResult(True, "f", 1.0, 0.4, 5.0, line_valid=False, other_films=0.15)
+    assert evaluate.judged_score(rec(bad, True), VIDEO, t) == 0.0          # invalid line
+    none = PathResult(True, None, None, 0.0, 5.0)
+    assert evaluate.judged_score(rec(none, False), VIDEO, t) == 0.0        # no film
+    assert evaluate.judged_score(rec(ok, False), AUDIO, t) is None         # never saw the clip
