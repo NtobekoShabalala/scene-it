@@ -135,6 +135,16 @@ def audio_pass(conn, audio, exclude: frozenset[str]) -> PassResult:
     return PassResult(result.film_id, result.start_s, result.confidence)
 
 
+def voting_matches(lookup) -> list[int]:
+    """Indexes of the lookup's matches that vote for the winning line: the
+    winning film's matches within voting.REFIT_RESIDUAL_S of it. [] without a line."""
+    line = voting.best_line(lookup.matches)
+    if line is None:
+        return []
+    near = voting.near_line_mask(lookup.matches, line, voting.REFIT_RESIDUAL_S)
+    return [int(i) for i in near.nonzero()[0]]
+
+
 def video_pass(conn, clip: Path, exclude: frozenset[str], portrait: bool) -> PassResult:
     lookup = video_lookup(conn, clip, exclude)
     result = result_from_lookup(lookup)
@@ -143,10 +153,8 @@ def video_pass(conn, clip: Path, exclude: frozenset[str], portrait: bool) -> Pas
     found = PassResult(result.film_id, result.start_s, result.confidence, lookup.hashable)
     if not portrait:
         return found
-    line = voting.best_line(lookup.matches)
-    near = voting.near_line_mask(lookup.matches, line, voting.REFIT_RESIDUAL_S)
-    frame_windows = [(int(v), lookup.windows[i])
-                     for i, v in enumerate(lookup.matches.voter_id) if near[i]]
+    frame_windows = [(int(lookup.matches.voter_id[i]), lookup.windows[i])
+                     for i in voting_matches(lookup)]
     mode, voting_frames, consistent = window_consistency(frame_windows)
     return PassResult(found.film, found.start_s, found.confidence, lookup.hashable,
                       voting_frames, mode, consistent)
@@ -264,12 +272,21 @@ class SignalSummary:
     recall: evaluate.Proportion      # correct values above threshold / positives
 
 
-def summarise_signal(rows: list[GroupRow], group: str, name: str) -> SignalSummary:
+def summarise_signal(rows: list[GroupRow], group: str, name: str,
+                     correct_fn=None, noise_fn=None) -> SignalSummary:
+    """Lowest correct, highest noise per kind, and recall with no noise through.
+
+    correct_fn(row) -> value and noise_fn(row) -> (kind, value) default to
+    F0's signal `name` (correct_value, noise_value); F0b passes its own.
+    rows only need .group, .outcome and .in_catalogue.
+    """
+    correct_fn = correct_fn or (lambda r: correct_value(name, r))
+    noise_fn = noise_fn or (lambda r: noise_value(name, r))
     in_group = [r for r in rows if r.group == group]
-    correct = [correct_value(name, r) for r in in_group if r.outcome == OUTCOME_CORRECT]
+    correct = [correct_fn(r) for r in in_group if r.outcome == OUTCOME_CORRECT]
     noise: dict[str, list[float]] = {NOISE_NEGATIVE: [], NOISE_RUNNER_UP: []}
     for r in in_group:
-        kind, value = noise_value(name, r)
+        kind, value = noise_fn(r)
         noise[kind].append(value)
     all_noise = noise[NOISE_NEGATIVE] + noise[NOISE_RUNNER_UP]
     threshold = max(all_noise) if all_noise else None

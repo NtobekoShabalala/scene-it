@@ -371,6 +371,19 @@ Not built yet. Signals measured in step F0 (`scripts/measure_fusion_signals.py`)
   scatter. F0 found that chance matches near the fitted line are just as consistent
   (median share 1.0 for both), so it does not separate them.
 
+Frame-level signals measured in step F0b (`scripts/measure_frame_signals.py`):
+- **Distinctiveness:** `distinct_films` and `distinct_frames`, Σ 1/(films or index
+  frames a voting frame matched) ÷ hashable frames. This is inverse document frequency
+  weighting, as in Sivic and Zisserman (2003), *Video Google: A Text Retrieval
+  Approach to Object Matching in Videos*, ICCV: a visual word found in many documents
+  carries little evidence.
+- **Variety:** single-linkage clustering of the voting frames' query hashes, using
+  Hamming distance ≤ `HAMMING_MAX` and union-find. This is the standard method and
+  comes from no particular paper.
+- **Detail:** the standard deviation of the 32×32 hash grid, the same quantity as the
+  flatness check (Zauner, 2010, see Video fingerprint). F0b found that it measures
+  contrast, not structure: a white sky with one dark corner scores 81.
+
 ## Evaluation
 
 ### Wilson score interval

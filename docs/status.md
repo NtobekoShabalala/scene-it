@@ -207,6 +207,42 @@
     audio below threshold), 1 where audio was right (felix_402.7s
     crop916c+speed125p, video 84 s off at 0.30, the only one with both above
     threshold), and 52 negatives.
+- Step F0b measured (2026-11-29, not committed; no experiments.md entry yet): frame-level video signals.
+  - **Code:**
+    - `scripts/measure_frame_signals.py` (new), with tests.
+    - `scripts/measure_fusion_signals.py`: `summarise_signal` takes
+      `correct_fn` / `noise_fn`, and the new `voting_matches` is shared. F0's
+      `--from-csv` output is unchanged (diff).
+    - Nothing in `sceneit/` changed.
+  - **Run:** `caffeinate -i .venv/bin/python scripts/measure_frame_signals.py --split dev --f0-csv reports/2026-11-29_1113_fusion_signals.csv`
+    (about 25 min). Outputs: `reports/2026-11-29_1251_f0b_signals.csv` and
+    `reports/2026-11-29_1251_f0b_frames/` (10 cases, each with `montage.png`).
+    P0 equals F0 on 558/558.
+  - **Portrait, single signals, recall with no noise through (n = 140), all without
+    a gap:**
+    - `distinct_frames` 0.943 [0.891–0.971];
+    - `distinct_films` 0.914;
+    - `clusters_frac` 0.829;
+    - `clusters` 0.807;
+    - `conf` 0.793;
+    - `detail` 0.000.
+  - **Best portrait pair:** `distinct_films` > 0.15 and `distinct_frames` > 0.024,
+    0.957 [0.910–0.980]. Still no gap: 5 of 139 correct matches are lost
+    (tears_of_steel_490.4s ×3, weak; felix_309.6s and felix_402.7s, whose frames
+    match many frames within felix itself).
+  - **Cross-film:**
+    - fitted on gertie, caminandes lets 0/28 negatives through;
+    - fitted on caminandes, gertie lets 2/80 through.
+
+    So the pair does not hold on both films.
+  - **Landscape:** `conf` alone already has a gap (recall 175/175).
+  - **Ratio with a floor:** audio and landscape have a gap at every floor.
+    Portrait has none at any floor (best 0.871 at a floor of 0.20).
+  - **Worst portrait noise (5/5):** a single repeated image (`clusters = 1`) that
+    matches 10–55 index frames in 2–5 films. Examples: a gertie intertitle card
+    against tears_of_steel's dark opening; felix's white sky against cosmos's dark sky.
+  - **`detail` (grid std)** measures contrast, not structure, and runs the wrong way
+    (noise up to 97.6).
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0013 since step N (0.0012 before), wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;
