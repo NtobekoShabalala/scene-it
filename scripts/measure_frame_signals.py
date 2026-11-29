@@ -101,6 +101,11 @@ def grid_detail(frame_rgb: np.ndarray) -> float:
 
 def cluster_count(hashes: list[int], max_distance: int = HAMMING_MAX) -> int:
     """Single-linkage clusters: hashes within max_distance are joined (union-find)."""
+    return len(set(cluster_labels(hashes, max_distance)))
+
+
+def cluster_labels(hashes: list[int], max_distance: int = HAMMING_MAX) -> list[int]:
+    """Cluster label per hash (single linkage, union-find); equal labels = one cluster."""
     parent = list(range(len(hashes)))
 
     def root(i: int) -> int:
@@ -112,7 +117,7 @@ def cluster_count(hashes: list[int], max_distance: int = HAMMING_MAX) -> int:
     for i, j in combinations(range(len(hashes)), 2):
         if hamming(hashes[i], hashes[j]) <= max_distance:
             parent[root(i)] = root(j)
-    return len({root(i) for i in range(len(hashes))})
+    return [root(i) for i in range(len(hashes))]
 
 
 def distinct_score(counts: list[int], hashable: int) -> float:
@@ -173,6 +178,7 @@ class VotingFrame:
     index_frames: int                     # distinct (film, frame) matched
     films: int                            # distinct films matched
     matched: tuple[tuple[int, tuple[int, ...]], ...]  # (film frame, windows) on the line
+    other_frames: int = 0                 # index frames matched in films other than the winner
 
 
 def voting_frames(lookup) -> tuple[str | None, list[VotingFrame]]:
@@ -181,14 +187,16 @@ def voting_frames(lookup) -> tuple[str | None, list[VotingFrame]]:
     if not chosen:
         return None, []
     m = lookup.matches
-    film = m.film_ids[int(m.film_index[chosen[0]])]
+    winner = int(m.film_index[chosen[0]])
+    film = m.film_ids[winner]
     out = []
     for frame in sorted({int(m.voter_id[i]) for i in chosen}):
         mine = m.voter_id == frame
         on_line = tuple((int(round(m.film_time_s[i] * media.VIDEO_FPS)), lookup.windows[i])
                         for i in chosen if int(m.voter_id[i]) == frame)
         out.append(VotingFrame(frame, int(mine.sum()),
-                               len(np.unique(m.film_index[mine])), on_line))
+                               len(np.unique(m.film_index[mine])), on_line,
+                               int((mine & (m.film_index != winner)).sum())))
     return film, out
 
 
@@ -340,17 +348,21 @@ def _label(r, kind: str) -> str:
     return f"{Path(r.path).name}:{'P0' if kind == f0.NOISE_NEGATIVE else 'P1'}"
 
 
-def pair_inputs(rows: list[FrameRow], group: str, a: str, b: str, keep=lambda r: True):
-    """(correct (a, b) values, noise samples, positives) for one group."""
+def pair_inputs(rows, group: str, a: str, b: str, keep=lambda r: True, value=None):
+    """(correct (a, b) values, noise samples, positives) for one group.
+
+    value(name, pass) -> float; frame_value by default (F0c passes its own).
+    """
+    value = value or frame_value
     in_group = [r for r in rows if r.group == group]
-    correct = [(frame_value(a, r.passes[0]), frame_value(b, r.passes[0]))
+    correct = [(value(a, r.passes[0]), value(b, r.passes[0]))
                for r in in_group if r.outcome == f0.OUTCOME_CORRECT]
     noise = []
     for r in in_group:
         if not keep(r):
             continue
         kind, p = noise_pass(r)
-        noise.append(NoiseSample(_label(r, kind), p.film, frame_value(a, p), frame_value(b, p)))
+        noise.append(NoiseSample(_label(r, kind), p.film, value(a, p), value(b, p)))
     return correct, noise, sum(r.in_catalogue for r in in_group)
 
 
@@ -360,18 +372,25 @@ def best_pair(rows: list[FrameRow], group: str) -> tuple[PairResult, list[PairRe
     return max(results, key=lambda p: p.recalled), results
 
 
-def cross_film(rows: list[FrameRow], group: str, pair: PairResult) -> list[str]:
-    """Fit the pair on one negative film's noise plus all runner-ups; test on the other."""
+def cross_film(rows, group: str, pair: PairResult, value=None,
+               name: str | None = None) -> list[str]:
+    """Fit the pair on one negative film's noise plus all runner-ups; test on the other.
+
+    value as in pair_inputs; name labels the pair (default 'a+b').
+    """
+    value = value or frame_value
+    name = name or f"{pair.a}+{pair.b}"
     lines = []
     for fit_film, test_film in (NEGATIVE_FILMS, NEGATIVE_FILMS[::-1]):
         keep = lambda r, f=fit_film: r.in_catalogue or r.film_id == f
-        fitted = pair_gap(pair.a, pair.b, *pair_inputs(rows, group, pair.a, pair.b, keep))
+        fitted = pair_gap(pair.a, pair.b,
+                          *pair_inputs(rows, group, pair.a, pair.b, keep, value))
         tested = [r for r in rows if r.group == group and r.film_id == test_film]
         through = [r for r in tested
-                   if frame_value(pair.a, r.passes[0]) > fitted.t_a
-                   and frame_value(pair.b, r.passes[0]) > fitted.t_b]
+                   if value(pair.a, r.passes[0]) > fitted.t_a
+                   and value(pair.b, r.passes[0]) > fitted.t_b]
         recall = evaluate.Proportion(fitted.recalled, fitted.positives)
-        lines.append(f"  {group},{pair.a}+{pair.b},{fit_film},{_threshold(fitted.t_a)},"
+        lines.append(f"  {group},{name},{fit_film},{_threshold(fitted.t_a)},"
                      f"{_threshold(fitted.t_b)},{f0._proportion(recall)},{test_film},"
                      f"{f0._proportion(evaluate.Proportion(len(through), len(tested)))}")
     return lines

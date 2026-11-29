@@ -100,6 +100,7 @@ class PassResult:
     voting: int | None = None
     mode: int | None = None
     consistent: tuple[int, ...] | None = None   # one per WINDOW_TOLERANCES
+    speed: float | None = None                  # fitted speed (audio_pass; not in the CSV)
 
 
 EMPTY_PASS = PassResult(film=None, start_s=None, confidence=0.0)
@@ -132,7 +133,7 @@ def audio_pass(conn, audio, exclude: frozenset[str]) -> PassResult:
     result = query_decoded_with_speed(conn, audio, exclude_films=exclude)
     if result is None or result.film_id is None:
         return EMPTY_PASS
-    return PassResult(result.film_id, result.start_s, result.confidence)
+    return PassResult(result.film_id, result.start_s, result.confidence, speed=result.speed)
 
 
 def voting_matches(lookup) -> list[int]:

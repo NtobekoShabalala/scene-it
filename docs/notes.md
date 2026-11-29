@@ -384,6 +384,19 @@ Frame-level signals measured in step F0b (`scripts/measure_frame_signals.py`):
   flatness check (Zauner, 2010, see Video fingerprint). F0b found that it measures
   contrast, not structure: a white sky with one dark corner scores 81.
 
+Signals measured in step F0c (`scripts/measure_line_signals.py`):
+- **`other_films`:** Σ 1/(1 + index frames matched in films other than the one named)
+  ÷ hashable frames. This is IDF weighting again (Sivic and Zisserman, 2003), with
+  the named film's own repeats left out.
+- **`other_films_clustered`:** each held-still cluster of voting frames counts once.
+  This follows the burstiness idea of Jégou, Douze and Schmid (2009), *On the
+  burstiness of visual elements*, CVPR: repeated elements are down-weighted so that
+  one repeated pattern does not dominate the vote. F0c found that it also punishes
+  correct matches on static shots (felix).
+- **`line_valid`:** the fitted line must keep the clip inside the named film,
+  within one offset bin (`OFFSET_BIN_S`). This is our own consistency check, not
+  from a paper.
+
 ## Evaluation
 
 ### Wilson score interval

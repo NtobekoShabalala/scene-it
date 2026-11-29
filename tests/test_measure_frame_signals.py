@@ -167,3 +167,10 @@ def test_montage_stacks_query_over_index():
 def test_no_limit_threshold_prints_none():
     assert mf._threshold(mf.NO_LIMIT) == "none"
     assert mf._threshold(0.25) == "0.2500"
+
+
+def test_cluster_labels_match_cluster_count():
+    a, b, far = 0, 0b1111111111, (1 << 64) - 1
+    labels = mf.cluster_labels([a, b, far], max_distance=10)
+    assert labels[0] == labels[1] != labels[2]
+    assert mf.cluster_count([a, b, far], max_distance=10) == len(set(labels)) == 2

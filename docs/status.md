@@ -243,6 +243,46 @@
     against tears_of_steel's dark opening; felix's white sky against cosmos's dark sky.
   - **`detail` (grid std)** measures contrast, not structure, and runs the wrong way
     (noise up to 97.6).
+- Step F0c measured (2026-11-29, not committed; no experiments.md entry yet): other-film distinctiveness and line validity.
+  - **Code:**
+    - `scripts/measure_line_signals.py` (new), with tests.
+    - Small additions, with F0 and F0b `--from-csv` output unchanged (diff):
+      `PassResult.speed`, `VotingFrame.other_frames`, `cluster_labels`, and a
+      `value` parameter on `pair_inputs` / `cross_film`.
+    - Nothing in `sceneit/` changed.
+  - **Run:** `caffeinate -i .venv/bin/python scripts/measure_line_signals.py --split dev --f0-csv reports/2026-11-29_1113_fusion_signals.csv`
+    (about 45 min). Output: `reports/2026-11-29_1318_f0c_signals.csv`. P0
+    equals F0 on 931/931.
+  - **line_valid:**
+    - 0 correct fail it in any group (audio 210, landscape 175, portrait 139).
+    - Noise rejected: portrait only, 2 samples. One is gertie_706.9s →
+      tears_of_steel at 0.36 (start −2.38 s); the other a 0.02 runner-up.
+    - Audio and landscape noise: 0 invalid.
+  - **Portrait, single signals, recall with no noise through (n = 140), all
+    without a gap:**
+    - `other_films` 0.964 [0.919–0.985] in both modes;
+    - `distinct_frames` 0.943;
+    - `other_films_clustered` 0.850;
+    - `conf` 0.793 raw, 0.821 with invalid lines rejected.
+
+    The best pair (conf + other_films) is the same as other_films alone.
+  - **`other_films` misses:** tears_of_steel_490.4s ×3 (weak matches, 0.10–0.13)
+    and felix_402.7s crop916c (0.135).
+    - Highest noise: gertie_749.2s crop916c+speed125p → one_week at 0.15, and the
+      felix_402.7s crop916o runner-up → one_week at 0.14.
+  - **Cross-film:**
+    - fitted on gertie (0.15), caminandes lets 0/28 negatives through;
+    - fitted on caminandes (0.14), gertie lets 1/80 through (749.2s).
+
+    `portrait_gap_holds_across_films: false`.
+  - **Fallback** (portrait recall at 1.5 × the highest noise):
+
+    | | raw conf (threshold 0.54) | other_films, valid lines (threshold 0.225) |
+    |---|---|---|
+    | all | 0.693 | 0.886 [0.822–0.928] |
+    | crop916o+grade+resound | 0.686 | 0.886 [0.740–0.955] |
+  - **Landscape:** conf alone has a gap and holds across films (175/175, 0
+    through either way).
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0013 since step N (0.0012 before), wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;
