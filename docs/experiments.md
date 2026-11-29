@@ -1588,3 +1588,104 @@ Verdict:
 Unchanged rule, new consequence: the audio query now depends on the audio
 threshold. Re-scoring this CSV at another audio threshold is not the same as
 re-querying; a threshold change needs a fresh evaluate (docs/notes.md, Cascade).
+
+---
+
+### 2026-11-29 — Milestone 1: test split, pre-registered
+
+Written and committed before the test split is queried for the first time. The
+run happens once. Nothing is tuned, changed or re-run because of its results;
+problems it shows go under Next in docs/status.md, and the numbers are reported
+as they come.
+
+Code under test:
+- `sceneit/` as of commit `14112fe` (experiment 6c), on branch `milestone-1`.
+- This entry is committed together with `scripts/milestone_report.py` and
+  `tests/test_milestone_report.py`, the analysis below.
+- **Pre-run check**, done just before the run and recorded with the results:
+  - `git status --short` is empty;
+  - `git diff 14112fe HEAD -- sceneit` is empty;
+  - `git diff --name-only 14112fe HEAD -- scripts tests` lists only
+    `scripts/milestone_report.py` and `tests/test_milestone_report.py`.
+
+Settings (unchanged from experiments 6b and 6c):
+- thresholds, `sceneit/fusion_thresholds.py`: audio confidence 0.0021525,
+  landscape video confidence 0.075, portrait video `other_films` 0.225
+  (1.5 × the highest dev noise);
+- fusion rule as in docs/notes.md (Fusion); line validity required on both paths;
+- audio cascade on (step B skipped when step A clears the audio threshold);
+- indexes: `data/audio_index.db`, `data/video_index_stride4.db`, as used for
+  experiment 6c.
+
+Command:
+- `caffeinate -i .venv/bin/sceneit evaluate --split test --milestone --seed 1234`
+- then, reading the CSV only:
+  `.venv/bin/python scripts/milestone_report.py <test_csv> --split test --compare reports/2026-11-29_2234_dev_queries.csv`
+  and `.venv/bin/python scripts/negative_breakdown.py <test_csv>`.
+
+Seed: 1234
+
+Data: real, split == test, 693 queries, never queried before (no test report
+exists in `reports/`).
+
+| | films | segments | clips |
+|---|---|---|---|
+| positives (in catalogue) | big_buck_bunny, cosmos_laundromat, felix_busts_a_bubble, one_week, tears_of_steel, the_immigrant, the_skeleton_dance | 5 per film, 35 | 315 |
+| negatives | elephants_dream | 20 | 180 |
+| | his_girl_friday | 20 | 180 |
+| | le_squelette_joyeux | 2 | 18 |
+| | all negatives | 42 | 378 |
+
+- Every segment has 9 versions: clean, crop916c, crop916o, grade, resound,
+  speed125, speed125p, crop916c+speed125p, crop916o+grade+resound. So each
+  distortion has n = 35 positives and 42 negatives.
+- the_immigrant has no audio track: audio positives n ≤ 270 (35 per distortion
+  less 5), fewer if any clip gives no hashes. All three negative films have audio.
+- None of the three negative films was ever queried or seen in tuning.
+
+**Effective sample size of the negatives.** The 378 negative clips are 42
+source segments from 3 films, 9 versions each. Versions of one segment share
+its picture or sound, so they are not independent, and a Wilson interval over
+378 clips is optimistic: 0/378 gives an upper bound of 0.010, while 0/42
+segments gives 0.084. False accepts are therefore reported both per clip and
+per segment (a segment counts once if any of its versions is accepted), per
+path and per negative film. The per-segment interval is the one to read. Three
+films is also a small sample of "unseen film" behaviour; le_squelette_joyeux
+adds only 2 segments.
+
+Expectations, stated from dev (experiments 6, 6b, 6c):
+- fused recall about 0.98 (dev 0.987 [0.968–0.995], n = 315);
+- misses mainly crop916o+grade+resound (portrait video with no audio support;
+  dev 31/35);
+- audio-only and video-only recall near dev (0.778 and 0.949), with resound and
+  crop916o+grade+resound at audio 0 by design;
+- 0 wrong films hoped for, on every path;
+- 0 false accepts hoped for, but the thresholds were set on dev noise and all
+  three test negatives are unseen films, so some false accepts are possible;
+- median audio latency near dev (1085 ms), video near 462 ms.
+
+Counted as a failure worth a note (each one gets a line under Next, no fix now):
+- any wrong film, on any path or fused;
+- any false accept, on any path or fused;
+- fused recall below 0.95;
+- median audio latency above 2 s.
+
+Reported:
+- everything `sceneit evaluate` prints;
+- every false accept and wrong film by clip, with both paths' film, start,
+  judged score and line validity;
+- per negative film and path (audio, landscape video, portrait video, fused):
+  false accepts per clip and per segment with Wilson 95% intervals, and the
+  highest judged score;
+- fused branch counts, positives and negatives apart;
+- latency median and p90 per path, and audio by route (cascade, step B ran,
+  not queried);
+- dev and test recall side by side per distortion, audio / video / fused.
+
+Analysis check on dev: `milestone_report.py` run on
+`reports/2026-11-29_2234_dev_queries.csv --split dev --compare` the same CSV
+reproduces experiments 6b and 6c: 0 failures; false accepts 0/463 audio,
+0/603 fused, 0/67 segments; branches agree 198, video only 101, audio only 12,
+disagree 0 / 0, none 4 + 603; audio latency median 1085.0 ms (p90 1544.5),
+video 462.0 ms (p90 860.0); every recall cell as in experiment 6b. Output
+saved to `reports/2026-11-29_milestone_report_dev.txt`.
