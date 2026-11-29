@@ -240,13 +240,23 @@ def _pruned_best_pair(film_index: np.ndarray, cells_in_film: np.ndarray, voters:
 
 
 def _best_at_speed(matches: Matches, k: int, best_votes: int) -> tuple[int, int, int] | None:
-    """(votes, film index, first bin) of the best pair at grid step k.
+    """best_pair_at_slope at grid step k."""
+    return best_pair_at_slope(matches, SPEED_STEP_RATIO**k, best_votes)
 
+
+def best_pair_at_slope(matches: Matches, speed: float,
+                       best_votes: int = 0) -> tuple[int, int, int] | None:
+    """(votes, film index, first bin) of the best bin pair at one fixed slope.
+
+    Ties go to the lowest (film, bin). None when there are no matches.
     Exact whenever this speed holds a pair with at least best_votes distinct
     voters (best_votes must be a real pair's exact count, or 0). Otherwise it
-    may return a lower pair or None: such a speed cannot win.
+    may return a lower pair or None: such a speed cannot win. best_votes = 0
+    is always exact.
     """
-    bins = offset_bins(matches, SPEED_STEP_RATIO**k)
+    if len(matches) == 0:
+        return None
+    bins = offset_bins(matches, speed)
     shift, width = _cell_layout(bins)
     n_films = len(matches.film_ids)
     args = (matches.film_index, bins - shift, matches.voter_id, n_films, width)

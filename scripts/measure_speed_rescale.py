@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import math
 import sys
 import time
 from dataclasses import dataclass, field
@@ -50,13 +49,13 @@ import numpy as np
 from scipy.signal import resample_poly
 
 from sceneit import evaluate, fingerprint, index, ingest, media, voting
+from sceneit.speed_search import (STRETCH, TAPE, anchor_mask, clip_peaks, clip_samples,
+                                  peak_hashes, speed_grid)
 from sceneit.config import DEFAULT_SEED
 from sceneit.distort import SPEED_FACTOR
 
 REPORTS_DIR = Path("reports")
 
-TAPE = "tape"
-STRETCH = "stretch"
 PEAK = "peak"
 RESAMPLE = "resample"
 # Search-pass rows (family "both"): peak method at each family's chosen step.
@@ -104,38 +103,6 @@ HIGH_QUANTILE = 0.75
 # ---------------------------------------------------------------------------
 # Hashing at a candidate speed
 # ---------------------------------------------------------------------------
-
-
-def clip_samples(path: Path) -> np.ndarray:
-    """The whole clip's canonical audio as one float32 array (clips are ≤ 30 s)."""
-    chunks = list(media.audio_chunks(path))
-    if not chunks:
-        return np.empty(0, dtype=np.float32)
-    return np.concatenate(chunks).astype(np.float32)
-
-
-def clip_peaks(samples: np.ndarray) -> np.ndarray:
-    """(n, 2) [frame, bin] peaks of the whole clip, with the package's functions."""
-    return fingerprint.find_peaks(fingerprint.stft_magnitude(samples))
-
-
-def rescale_peaks(peaks: np.ndarray, speed: float, family: str) -> np.ndarray:
-    """Undo a speed-up: frame → round(frame × s); tape also bin → round(bin / s).
-
-    Peaks whose bin leaves [0, MAX_FREQ_BIN) are dropped. Row order is kept.
-    """
-    assert family in (TAPE, STRETCH), family
-    frames = np.rint(peaks[:, 0] * speed).astype(np.int64)
-    bins = peaks[:, 1].astype(np.int64)
-    if family == TAPE:
-        bins = np.rint(bins / speed).astype(np.int64)
-    keep = (bins >= 0) & (bins < fingerprint.MAX_FREQ_BIN) & (frames >= 0)
-    return np.column_stack([frames[keep], bins[keep]]).astype(np.int32)
-
-
-def peak_hashes(peaks: np.ndarray, speed: float, family: str) -> list[tuple[int, int]]:
-    """(hash, anchor frame in rescaled frames) via fingerprint.compute_hashes."""
-    return fingerprint.compute_hashes(rescale_peaks(peaks, speed, family))
 
 
 def resample_ratio(speed: float) -> tuple[int, int]:
@@ -299,14 +266,6 @@ def step_from_curve(magnitudes: list[float], worst: list[float],
     return StepResult(2 * magnitudes[-1], capped=True, recovers=False)
 
 
-def speed_grid(step_pct: float) -> list[float]:
-    """(1 + r)^k for every k with values in [SPEED_MIN, SPEED_MAX]; contains 1.0."""
-    ratio = 1 + step_pct / 100
-    k_low = math.ceil(math.log(voting.SPEED_MIN) / math.log(ratio))
-    k_high = math.floor(math.log(voting.SPEED_MAX) / math.log(ratio))
-    return [ratio**k for k in range(k_low, k_high + 1)]
-
-
 def around(grid: list[float], speed: float) -> tuple[float, float]:
     """(highest grid speed <= speed, lowest grid speed > speed)."""
     below = max(g for g in grid if g <= speed)
@@ -319,24 +278,6 @@ def around(grid: list[float], speed: float) -> tuple[float, float]:
 # ---------------------------------------------------------------------------
 
 
-def anchor_frames(peaks: np.ndarray, every: int) -> np.ndarray:
-    """Every N-th distinct original (unscaled) peak frame: the search anchors."""
-    return np.unique(peaks[:, 0])[::every]
-
-
-def subset_hashes(hashes: list[tuple[int, int]], frames: np.ndarray, speed: float) -> np.ndarray:
-    """Hash values whose rescaled anchor frame is one of the anchor frames × s.
-
-    Below s = 1 two original frames can round to one rescaled frame, so a
-    non-anchor may slip in: a slight overcount (conservative for the budget).
-    """
-    if not hashes:
-        return np.empty(0, dtype=np.int64)
-    values, anchors = np.asarray(hashes, dtype=np.int64).T
-    wanted = np.rint(frames * speed).astype(np.int64)
-    return values[np.isin(anchors, wanted)]
-
-
 @dataclass
 class GridCost:
     """Hash entries and distinct values over a whole grid, per anchor subset."""
@@ -347,13 +288,14 @@ class GridCost:
 
 def peak_grid_cost(peaks: np.ndarray, family: str, step_pct: float,
                    every: tuple[int, ...] = SEARCH_ANCHOR_EVERY) -> GridCost:
+    """Anchors are identity-tracked (sceneit.speed_search.anchor_mask)."""
     grid = speed_grid(step_pct)
-    frames = {n: anchor_frames(peaks, n) for n in every}
+    masks = {n: anchor_mask(peaks, n) for n in every}
     parts: dict[int, list[np.ndarray]] = {n: [] for n in every}
     for speed in grid:
-        hashes = peak_hashes(peaks, speed, family)
         for n in every:
-            parts[n].append(subset_hashes(hashes, frames[n], speed))
+            hashes = peak_hashes(peaks, speed, family, masks[n])
+            parts[n].append(np.asarray([h for h, _ in hashes], dtype=np.int64))
     cost = GridCost(grid_speeds=len(grid))
     for n in every:
         joined = np.concatenate(parts[n]) if parts[n] else np.empty(0, dtype=np.int64)

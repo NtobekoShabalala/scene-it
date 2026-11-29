@@ -1,4 +1,4 @@
-"""scripts/measure_speed_rescale.py: rescale, survival, step rule, identity."""
+"""scripts/measure_speed_rescale.py: survival, step rule, grid cost, identity."""
 
 import importlib.util
 import shutil
@@ -20,29 +20,6 @@ _SKIP_FFMPEG = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
     reason="ffmpeg/ffprobe not installed",
 )
-
-PEAKS = np.array([[10, 100], [20, 200], [40, 255]], dtype=np.int32)
-
-
-def test_stretch_rescales_frames_only():
-    out = ms.rescale_peaks(PEAKS, 1.25, ms.STRETCH)
-    assert out.tolist() == [[12, 100], [25, 200], [50, 255]]
-
-
-def test_tape_also_divides_bins():
-    out = ms.rescale_peaks(PEAKS, 1.25, ms.TAPE)
-    assert out.tolist() == [[12, 80], [25, 160], [50, 204]]
-
-
-def test_bins_leaving_the_range_are_dropped():
-    out = ms.rescale_peaks(PEAKS, 0.8, ms.TAPE)   # bin 255 / 0.8 ≈ 319 ≥ MAX_FREQ_BIN
-    assert out[:, 1].max() < fingerprint.MAX_FREQ_BIN
-    assert len(out) == 2
-
-
-@pytest.mark.parametrize("family", [ms.TAPE, ms.STRETCH])
-def test_speed_one_is_identity(family):
-    assert ms.rescale_peaks(PEAKS, 1.0, family).tolist() == PEAKS.tolist()
 
 
 def test_survival_counts_distinct_voters_on_true_film_within_window():
@@ -95,14 +72,6 @@ def test_speed_grid_contains_one_and_stays_in_range():
 
 def test_resample_ratio():
     assert ms.resample_ratio(1.25) == (5, 4)
-
-
-def test_anchor_subset_keeps_every_nth_original_frame():
-    peaks = np.array([[0, 5], [0, 9], [3, 7], [6, 1], [9, 2]], dtype=np.int32)
-    frames = ms.anchor_frames(peaks, 2)
-    assert frames.tolist() == [0, 6]
-    hashes = [(11, 0), (12, 0), (13, 4), (14, 8), (15, 12)]
-    assert ms.subset_hashes(hashes, frames, 4 / 3).tolist() == [11, 12, 14]
 
 
 @_SKIP_FFMPEG

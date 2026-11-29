@@ -14,6 +14,7 @@ reimplemented from the paper or text, never copied from a reference repository.
 | DCT perceptual frame hash (luma → 32×32 → DCT → 8×8 → median bits) | `sceneit/video_fingerprint.py` | Zauner, C. (2010). *Implementation and Benchmarking of Perceptual Image Hash Functions*. Master's thesis, Upper Austria University of Applied Sciences, Hagenberg. | Claude / Ntobeko |
 | Multi-index hashing (split hash into bands, probe each band within ⌊r/m⌋ bits) | `sceneit/video_index.py` | Norouzi, M., Punjani, A., Fleet, D. J. (2012). Fast Search in Hamming Space with Multi-Index Hashing. *Proc. CVPR 2012*, pp. 3108–3115. | Claude / Ntobeko |
 | Line-fit voting: offset vote (Wang 2003) extended with a slope search over a log-spaced speed grid, then a least-squares line fit | `sceneit/voting.py` | Offset vote: Wang (2003), as above. Slope search and grid step: our extension (derivation in "Line-fit voting"). Least squares: standard linear regression (`numpy.polyfit`). Pruned counting (raw count as an upper bound on distinct voters, a branch-and-bound cut): our own derivation, no paper. | Claude / Ntobeko |
+| Speed search (step B1a): undo a tape speed-up by rescaling peaks (frame × s, bin / s) at every grid speed, hash a fixed anchor subset, look each distinct hash up once, vote each speed only at its own slope | `sceneit/speed_search.py`, `sceneit/index.py` (`lookup_hash_rows`) | Hashing and offset vote: Wang (2003), as above. Peak rescaling, anchor subset and slope lock: our own extension, no paper; measured in step B0 (`scripts/measure_speed_rescale.py`). | Claude / Ntobeko |
 | Wilson score interval | `sceneit/evaluate.py` | Wilson, E. B. (1927). *JASA* 22(158):209–212. | Claude / Ntobeko |
 
 Fill a row before or with the code that implements the idea. An empty row means
@@ -271,6 +272,48 @@ voter has at least one match. So:
   over every pair instead.
 - `tests/voting_oracle.py` keeps the unpruned counting; tests check the two
   agree on 500 seeded random match sets.
+
+## Speed search (`sceneit/speed_search.py`, step B1a)
+
+**Problem.** A tape speed-up by s (ffmpeg `asetrate`) plays the film s times
+faster and raises every frequency by s. A peak at film (frame, bin) appears
+in the clip at about (frame / s, bin × s), so Wang's hash (f1, f2, Δt) changes
+and step A's offset vote finds nothing (audio speed125: 0/30).
+
+**Idea.** Undo each candidate speed before lookup. At grid speed s the
+clip's peaks become (round(frame × s), round(bin / s)), and peaks whose bin
+leaves [0, `MAX_FREQ_BIN`) are dropped. They are then hashed with the
+package's own `compute_hashes`. At s = 1.0 this reproduces
+`hashes_for_audio` exactly (B0: 90/90 clips).
+
+**Grid.** The speeds are (1 + r)^k inside [`SPEED_MIN`, `SPEED_MAX`],
+anchored at 1.0. r comes from B0's fixed rule: median relative survival
+≥ 0.80 at ±r/2. For tape with the peak method that gives r = 0.4213 %, so 150
+speeds. The step is recomputed from the B0 survival CSV and passed in; it is
+not stored as a constant yet.
+
+**Anchor subset.** The anchors are every `ANCHOR_EVERY` = 64th distinct
+original peak frame, chosen once before rescaling (B0: 2.55 distinct lookups
+per query hash at N = 64). Every peak is still a target.
+- The mask is carried with each peak row through rescaling: "identity
+  tracking". B0 instead matched rescaled frames, which let a few non-anchors
+  in below s = 1.
+- `compute_hashes(anchor_mask=…)` reorders the mask with the same frame
+  argsort as the peaks, because `find_peaks` returns peaks in frequency-major
+  order.
+
+**Lookup.** Each distinct hash over all speeds is looked up once, by
+`index.lookup_hash_rows`. That function uses `WHERE hash IN (…)` in batches
+of `LOOKUP_BATCH` = 999 (SQLite's oldest default variable limit) and sorts
+the rows, so the result never depends on batch size or row order.
+
+**Slope lock.** Hashes from speed s vote only at slope s
+(film_time = start + s × clip_time), with clip time = rescaled frame × hop / s.
+Every speed is scored exactly by `voting.best_pair_at_slope(…, best_votes=0)`,
+the same cell layout, pruning and exact distinct-voter count as `_winner`.
+No best-so-far is shared across speeds, because a shared bar would make the
+losing speeds' scores inexact. Candidates are sorted by score, then film_id,
+then speed nearest 1.0 (|k|), then lower speed.
 
 ## Fusion
 

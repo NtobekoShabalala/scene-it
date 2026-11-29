@@ -142,9 +142,23 @@ def find_peaks(mag: np.ndarray) -> np.ndarray:
     return np.column_stack([frames, freq_bins]).astype(np.int32)
 
 
+def _anchor_rows(order: np.ndarray, anchor_mask: np.ndarray | None) -> Iterable[int]:
+    """Rows of the frame-sorted peaks that are anchors: all, or the masked ones.
+
+    anchor_mask is indexed like the unsorted input, so it is reordered with
+    the same argsort as the peaks.
+    """
+    if anchor_mask is None:
+        return range(len(order))
+    mask = np.asarray(anchor_mask, dtype=bool)
+    assert mask.shape == order.shape, (mask.shape, order.shape)
+    return np.flatnonzero(mask[order]).tolist()
+
+
 def _compute_hashes_global(
     all_peaks: np.ndarray,
     anchor_cutoff: int,
+    anchor_mask: np.ndarray | None = None,
 ) -> list[tuple[int, int]]:
     """Emit (hash_val, global_anchor_frame) for anchors with frame ≤ anchor_cutoff.
 
@@ -153,6 +167,9 @@ def _compute_hashes_global(
     potential targets; only anchors with frame ≤ anchor_cutoff are emitted so
     that every anchor's full target zone [f+TARGET_T_MIN, f+TARGET_T_MAX] is
     guaranteed to lie within the accumulated peak buffer.
+
+    anchor_mask: optional (n,) bool, one entry per row of all_peaks; only
+    those rows are anchors (every peak is still a target). None: all rows.
     """
     if len(all_peaks) == 0:
         return []
@@ -162,7 +179,7 @@ def _compute_hashes_global(
     n = len(peaks)
 
     result: list[tuple[int, int]] = []
-    for i in range(n):
+    for i in _anchor_rows(order, anchor_mask):
         t1 = int(peaks[i, 0])
         if t1 > anchor_cutoff:
             break  # sorted; no further anchor in range
@@ -277,6 +294,7 @@ def _hashes_from_chunks(
 def compute_hashes(
     peaks: np.ndarray,
     global_frame_offset: int = 0,
+    anchor_mask: np.ndarray | None = None,
 ) -> list[tuple[int, int]]:
     """Return (hash_value, global_anchor_frame) pairs from a peaks array.
 
@@ -291,13 +309,16 @@ def compute_hashes(
         f1 * MAX_FREQ_BIN * MAX_DELTA_T + f2 * MAX_DELTA_T + (dt − TARGET_T_MIN)
     where dt = t2 − t1 in hop units, TARGET_T_MIN ≤ dt ≤ TARGET_T_MAX.
     At most FAN_OUT hashes per anchor; targets taken nearest-in-time first.
+
+    anchor_mask: optional (n_peaks,) bool in the order of peaks; only those
+    rows are anchors, every peak is still a target (speed search, step B).
     """
     if len(peaks) == 0:
         return []
     global_peaks = np.array(peaks, dtype=np.int32)
     global_peaks[:, 0] += global_frame_offset
     # No cutoff: emit every anchor in the array.
-    return _compute_hashes_global(global_peaks, int(global_peaks[:, 0].max()))
+    return _compute_hashes_global(global_peaks, int(global_peaks[:, 0].max()), anchor_mask)
 
 
 def hashes_for_audio(path: Path | str) -> list[tuple[int, int]]:

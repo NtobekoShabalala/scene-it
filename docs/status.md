@@ -102,6 +102,40 @@
     - `--anchor-subsets 32 64` → `reports/2026-11-29_0838_speed_rescale_anchor_subsets.csv`. Distinct per query hash, median / p90: N = 32 gives 4.31 / 6.09, N = 64 gives 2.55 / 4.10, at the rule's exact step of 0.4213%.
     - `--info-checks` → `reports/2026-11-29_0839_speed_rescale_info_checks.csv`. No-undo net survival: tape 0.0002 against 0.1024 undone; stretch 0.0456 against 0.0974. Step A's speed error (film-correct clips): speed125 median 17.9% (n = 12), speed125p median 0.034% (n = 30).
   - The budget figures above use the dev median query hashes (12 755, `reports/2026-11-29_0451_audio_profile.csv`). The per-clip ms in the anchor-subsets CSV use each sped clip's own, smaller hash count.
+- Speed step B1a built and measured (2026-11-29). Search pass only; `query_index` is unchanged. No experiments.md entry yet.
+  - **Code:**
+    - `sceneit/speed_search.py`: peak rescaling, the identity-tracked anchor subset (`ANCHOR_EVERY = 64`), `search_speeds(conn, clip, step_pct)`.
+    - `voting.best_pair_at_slope`: `_best_at_speed` now calls it, so there is one copy of the counting.
+    - `index.lookup_hash_rows`: de-duplicated lookup, `WHERE hash IN (…)` in batches of 999.
+    - `fingerprint.compute_hashes(anchor_mask=…)`.
+    - `scripts/measure_speed_rescale.py` imports the moved functions. Its grid cost below s = 1 now uses identity-tracked anchors, so it no longer counts colliding non-anchors.
+  - **Run:** `caffeinate -i .venv/bin/python scripts/measure_speed_search.py --split dev`. Step 0.42130 % (150 speeds), recomputed from `reports/2026-11-29_0827_speed_rescale.csv`. Output: `reports/2026-11-29_0901_speed_search.csv` (per clip) and `_speeds.csv` (per clip × speed). 324 dev clips with peaks. Excluded: the_immigrant (no audio stream) and gertie_the_dinosaur's own track (digital silence, 28 clips); its resound clips are included.
+  - **speed125 (n = 30), true film within one grid step of 1.25:**
+    - top 1: 28/30, 0.933 [0.787–0.982];
+    - top 2: 28/30, same;
+    - top 5: 29/30, 0.967 [0.833–0.994].
+  - Ranking by votes ÷ hashes gives exactly the same ranks. The per-speed hash count barely varies within a clip, so raw votes do not favour speeds with more hashes.
+  - **Scores:** speed125 median rank-1 score 21, rank-3 7.5. Correct top-1 scores range from 10 to 40.
+  - **The two misses:**
+    - `felix_busts_a_bubble_309.6s`: right film at rank 1, but at 1.2444, which is 0.45 % low, just over one step. The true speed is at rank 7.
+    - `big_buck_bunny_124.2s`: a weak clip. The true entry (score 6) is at rank 3, behind other films at 7, which is noise level.
+  - **Noise (top score):**
+    - negatives: median 6, max 9 (n = 44);
+    - resound: median 6, max 11 (n = 70);
+    - clean clips: rank speed 1.0 first, 30/30 (median score 122).
+
+    The search score alone does not separate the weakest true speed125 match (10) from noise (up to 11). B1b's confirmation has to do that.
+  - **Latency (n = 324):**
+    - search median 437 ms, p90 600 ms. Stages: decode 91, peaks 16, hash 25, lookup 244, vote 45.
+    - median 28 657 lookups per clip; 2.3 (p90 3.6) distinct per query hash, against B0's 2.55 / 4.10.
+    - batched lookup median 239 ms against 328 ms per hash.
+
+    B0's estimate was about 692 ms. With step A (about 435 ms), that totals about 870 ms, leaving about 1.1 s of the 2 s median budget for B1b.
+  - **Identity:** a fresh evaluate (`reports/2026-11-29_0901_dev_queries.csv`) against `reports/2026-11-29_0439_dev_queries.csv` gives `identical: 387/387`.
+  - **Next (B1b):** confirm the top 2 by resampling the audio and hashing it in full. Open questions:
+    - Should the step become a package constant?
+    - Does felix-type near-miss speed (±2 steps) survive resample confirmation (B0: resample step 0.137 %)? Maybe confirm at the top speeds' neighbours too.
+    - Proposed, not built: switch `query_index`'s `_lookup_matches` to `lookup_hash_rows` (batched, 27 % faster lookup here), as a performance change checked with 387/387.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0012, wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;

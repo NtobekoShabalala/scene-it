@@ -16,6 +16,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from sceneit.fingerprint import (
     FFT_HOP_SAMPLES,
     hashes_for_audio,
@@ -38,6 +40,10 @@ DB_PATH = Path("data/audio_index.db")
 # results during the evaluate step and recorded in docs/experiments.md.  Do
 # not set this from intuition; set it from data.
 CONFIDENCE_THRESHOLD = 0.005
+
+# Most hash values per batched lookup SELECT: 999 is SQLite's oldest default
+# limit on bound variables, so it works on any SQLite build. Not tuned.
+LOOKUP_BATCH = 999
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS hashes (
@@ -149,6 +155,48 @@ def _lookup_matches(conn: sqlite3.Connection, query_hashes: list[tuple[int, int]
             film_times.append(t_index * HOP_S)
             voters.append(hash_no)
     return build_matches(films, query_times, film_times, voters)
+
+
+@dataclass(frozen=True)
+class HashRows:
+    """Index rows as columns, sorted by (hash, film_id, t_anchor)."""
+
+    hash: np.ndarray      # int64
+    film_id: np.ndarray   # str
+    t_anchor: np.ndarray  # int64, in hops
+
+    def __post_init__(self) -> None:
+        assert len(self.hash) == len(self.film_id) == len(self.t_anchor)
+
+    def __len__(self) -> int:
+        return len(self.hash)
+
+
+def lookup_hash_rows(conn: sqlite3.Connection, hash_values,
+                     batch_size: int = LOOKUP_BATCH) -> HashRows:
+    """Every index row whose hash is one of hash_values, each distinct hash
+    looked up once.
+
+    Batched as WHERE hash IN (…) with at most batch_size values per SELECT;
+    batch_size = 1 is the per-hash SELECT. Rows are sorted, so the result
+    never depends on SQLite's row order or on the batch size.
+    """
+    assert batch_size >= 1, batch_size
+    distinct = np.unique(np.asarray(hash_values, dtype=np.int64)).tolist()
+    rows: list[tuple[int, str, int]] = []
+    for begin in range(0, len(distinct), batch_size):
+        chunk = distinct[begin:begin + batch_size]
+        placeholders = ",".join("?" * len(chunk))
+        rows += conn.execute(
+            f"SELECT hash, film_id, t_anchor FROM hashes WHERE hash IN ({placeholders})",
+            chunk,
+        ).fetchall()
+    rows.sort()
+    return HashRows(
+        hash=np.array([r[0] for r in rows], dtype=np.int64),
+        film_id=np.array([r[1] for r in rows], dtype=str),
+        t_anchor=np.array([r[2] for r in rows], dtype=np.int64),
+    )
 
 
 def query_index(
