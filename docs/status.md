@@ -64,6 +64,20 @@
 - Known limitations (no fix now):
   - Video speed estimates are biased low on sped-up clips (median 1.204 on 1.25×, experiment 4b). Unchecked guess: the 0.2 s refit window cuts the near-duplicate neighbouring frames off unevenly at the clip ends. This only matters if video's speed is later fed to audio.
   - Near-static footage fits any speed, so video reports about 1.0 there (7 segments in experiment 4b). Fusion should handle it.
+- Audio query profile (2026-11-29, `scripts/profile_audio_query.py`, `reports/2026-11-29_0020_audio_profile.csv`, 386 dev clips). Median ms per query and share of time:
+
+  | stage | median ms | share |
+  |---|---|---|
+  | vote | 678 | 67% |
+  | lookup | 187 | 20% |
+  | decode (about 70 ms of it is an ffprobe in `has_audio`) | 88 | 9% |
+  | hash | 19 | 2% |
+  | build | 19 | 2% |
+  | fit | 1 | <1% |
+
+  - Voting is ~90% `np.unique` sorts (2 per speed × 71). It costs about 10 ms per 1 000 matched rows.
+  - Proposed order, not built: (1) exact vote with `np.bincount` raw counts plus distinct confirmation of the top candidates; (2) skip the extra ffprobe; (3) batched lookup (only ~19% faster in a probe).
+  - Every proposal must match `reports/2026-11-28_2306_dev_queries.csv` per clip.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0012, wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;
