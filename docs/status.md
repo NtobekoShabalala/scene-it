@@ -156,8 +156,36 @@
   - **felix↔cosmos on dev:** never above rank-1 on video (P1 max 0.054); audio P0 on
     6 resound clips, all below threshold.
   - **Proposed, not built:** a frame-level dump for the 24 dev felix↔cosmos video
-    clips listed in the report; a near-miss (P1 ÷ P0) rule, which needs a P1 pass in
-    the matcher. No value chosen.
+    clips listed in the report (done, Task 1a-frames below); a near-miss (P1 ÷ P0)
+    rule, which needs a P1 pass in the matcher. No value chosen.
+- Task 1a-frames (2026-11-30; dev only, measure only, no
+  experiments.md entry): what in the picture makes a wrong film collect portrait votes.
+  Nothing in `sceneit/` or the index changed.
+  - **Code:** `scripts/measure_frame_confusion.py` (new; imports run_passes,
+    voting_frames, other_weights and the 1a clip list, so no logic is copied; refuses
+    `*test*` inputs), `tests/test_measure_frame_confusion.py` (15 tests). Suite: 490 passed.
+  - **Run:** `caffeinate -i .venv/bin/python scripts/measure_frame_confusion.py --f0c-csv reports/2026-11-29_1318_f0c_signals.csv --queries-csv reports/2026-11-29_2234_dev_queries.csv`
+    (about 2 min) → `reports/2026-11-30_0048_frame_confusion.txt`, `.csv` (per frame) and
+    `_frame_confusion/` (13 montages, ×4 enlargement, frames 40×72).
+  - **Clips:** 32 dev portrait clips: the 24 felix↔cosmos clips, plus the top 6
+    wrong-film other_films in F0c (7 with the tie at 0.08), felix_309.6s_crop916o_x416
+    and mclintock_4623.1s_crop916o_x17 (run live).
+  - **Checks:** identity 86/86 (passes with a film in the CSVs; 4 F0c passes are empty);
+    extraction max Hamming 0 over 863 film windows (sequential decode, no seeking).
+  - **Finding:**
+    - Wrong votes come from held-still pictures. 30/33 wrong passes land on one
+      near-identical film image; right P0 lands on 2–31.
+    - Title cards are the commonest source (6/13 montages).
+    - Low detail does not explain it: no voting frame is flat, and detail overlaps the
+      right side.
+    - Brightness usually differs a lot: median |query − film| gap 88.6 against 3.8 for
+      right votes. Not always: dark card against dark title.
+    - Wrong votes sit at the match radius edge: 32/33 wrong passes have no vote below
+      Hamming 8 (HAMMING_MAX 10); right 3/27.
+    - On dev, 16/24 felix↔cosmos wrong passes rest on a single voting frame.
+    - Descriptive only: no value chosen, and the test case was not opened.
+  - **Next (proposal, not built):** measure on all dev clips whether the closest-vote
+    distance or the brightness gap separates right from wrong, before any rule.
 
 ## Next
 - From the milestone 1 test run (future work, nothing changed because of it):
