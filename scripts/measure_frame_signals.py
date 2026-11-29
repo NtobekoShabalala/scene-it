@@ -581,15 +581,23 @@ def wanted_film_frames(conn, cases: list[DumpCase]):
     return found, needed
 
 
-def decode_film_frames(film_id: str, numbers: set[int]) -> dict[int, np.ndarray]:
-    """The wanted frames of a film, decoded sequentially (no seeking)."""
-    kept, last = {}, max(numbers)
+def iter_film_frames(film_id: str, numbers: set[int]):
+    """Yield (number, frame) for the wanted frames of a film, in decode order.
+
+    Decoded sequentially through the ffmpeg pipe (no seeking); stops after the
+    last wanted frame. Frames are not kept, so the caller decides what to hold.
+    """
+    last = max(numbers)
     for number, frame in enumerate(media.video_frames(raw_film_path(film_id))):
         if number in numbers:
-            kept[number] = frame
+            yield number, frame
         if number >= last:
             break
-    return kept
+
+
+def decode_film_frames(film_id: str, numbers: set[int]) -> dict[int, np.ndarray]:
+    """The wanted frames of a film, decoded sequentially (no seeking)."""
+    return dict(iter_film_frames(film_id, numbers))
 
 
 def window_crop(frame: np.ndarray, window_no: int) -> np.ndarray:

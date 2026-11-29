@@ -271,6 +271,7 @@ class PassLook:
     confidence: float
     other_films: float | None
     lookup: object = None
+    line_valid: bool | None = None   # None without a film
 
 
 def run_pass(conn, clip: Path, frames: fb.ClipFrames, exclude: frozenset[str]) -> PassLook:
@@ -280,7 +281,7 @@ def run_pass(conn, clip: Path, frames: fb.ClipFrames, exclude: frozenset[str]) -
     if result is None or result.film_id is None:
         return PassLook(None, None, 0.0, None, lookup)
     return PassLook(result.film_id, result.start_s, result.confidence, result.other_films,
-                    lookup)
+                    lookup, result.line_valid)
 
 
 @dataclass(frozen=True)
@@ -315,20 +316,27 @@ def same_pass(live, film: str | None, confidence: float, other_films: float | No
             and _close(getattr(live, "other_films", None), other_films))
 
 
+def f0c_pass_checks(stem: str, run: ClipRun, f0c_row, passes=(0, 1, 2)) -> list[tuple]:
+    """(clip, pass, ok) for each of the given passes that names a film in the F0c row."""
+    return [(stem, number, same_pass(run.passes[number], p.film, p.confidence, p.other_films))
+            for number, p in enumerate(f0c_row.passes) if number in passes and p.film]
+
+
+def queries_p0_check(stem: str, run: ClipRun, q: dict[str, str]) -> tuple:
+    """(clip, 0, ok): the live P0 against the clip's row in a dev queries CSV."""
+    return (stem, 0, same_pass(run.passes[0], q["video_film"] or None,
+                               float(q["video_confidence"] or 0.0),
+                               float(q["video_other_films"]) if q["video_other_films"] else None))
+
+
 def identity_checks(runs: dict[str, ClipRun], f0c_by_stem, queries_by_stem) -> list[tuple]:
     """(clip, pass, ok) for every pass present in a CSV (a film named there)."""
     out = []
     for stem, run in sorted(runs.items()):
         if stem in f0c_by_stem:
-            for number, p in enumerate(f0c_by_stem[stem].passes):
-                if p.film:
-                    out.append((stem, number, same_pass(run.passes[number], p.film,
-                                                        p.confidence, p.other_films)))
+            out += f0c_pass_checks(stem, run, f0c_by_stem[stem])
         else:
-            q = queries_by_stem[stem]
-            out.append((stem, 0, same_pass(run.passes[0], q["video_film"] or None,
-                                           float(q["video_confidence"] or 0.0),
-                                           float(q["video_other_films"]) if q["video_other_films"] else None)))
+            out.append(queries_p0_check(stem, run, queries_by_stem[stem]))
     return out
 
 
@@ -427,15 +435,16 @@ class FilmWindow:
 def film_windows(film: str, wanted: dict[int, set[int]], stored: dict, keep: set[int]):
     """Decode a film sequentially once; per (frame, window) its brightness and
     extraction check. Returns (stats, full frames kept for montages)."""
-    decoded = fb.decode_film_frames(film, set(wanted))
-    assert set(decoded) == set(wanted), f"{film}: frames missing from the decode"
-    stats = {}
-    for frame, windows in wanted.items():
-        for w in windows:
-            stats[(frame, w)] = FilmWindow(window_brightness(decoded[frame], w),
-                                           extraction_hamming(decoded[frame], w,
-                                                              stored[(frame, w)]))
-    return stats, {f: decoded[f] for f in keep}
+    stats, kept, seen = {}, {}, set()
+    for frame, picture in fb.iter_film_frames(film, set(wanted)):
+        seen.add(frame)
+        for w in wanted[frame]:
+            stats[(frame, w)] = FilmWindow(window_brightness(picture, w),
+                                           extraction_hamming(picture, w, stored[(frame, w)]))
+        if frame in keep:
+            kept[frame] = picture
+    assert seen == set(wanted), f"{film}: frames missing from the decode"
+    return stats, kept
 
 
 # ---------------------------------------------------------------------------

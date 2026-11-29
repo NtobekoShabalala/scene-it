@@ -185,7 +185,65 @@
     - On dev, 16/24 felix↔cosmos wrong passes rest on a single voting frame.
     - Descriptive only: no value chosen, and the test case was not opened.
   - **Next (proposal, not built):** measure on all dev clips whether the closest-vote
-    distance or the brightness gap separates right from wrong, before any rule.
+    distance or the brightness gap separates right from wrong, before any rule
+    (done for portrait, Task 1b-measure below).
+- Task 1b-measure (2026-11-30; dev only, measure only, no experiments.md entry):
+  frame-level signals on every dev portrait pass. Nothing in `sceneit/` or
+  the index changed.
+  - **Code:**
+    - `scripts/measure_portrait_signals.py` (new): reuses run_passes, run_clip, pass_frames,
+      landing, summarise, film_windows and the Q3 list, and refuses `*test*` inputs.
+    - `tests/test_measure_portrait_signals.py` (11 tests). Suite: 501 passed.
+  - **Splits so the code could be reused:**
+    - `measure_frame_signals.iter_film_frames`, a streaming decode; `decode_film_frames`
+      now wraps it.
+    - `measure_frame_confusion.film_windows` streams its frames.
+    - `PassLook.line_valid`.
+    - `identity_checks` is split into `f0c_pass_checks` and `queries_p0_check`.
+    - Check: Task 1a-frames re-run gives identical per-frame CSV rows, 2890/2890 against
+      `reports/2026-11-30_0048_frame_confusion.csv`, and identity 86/86. The re-run's
+      duplicate outputs (`reports/2026-11-30_0109_frame_confusion*`) were deleted.
+  - **Run:** `caffeinate -i .venv/bin/python scripts/measure_portrait_signals.py --queries-csv reports/2026-11-29_2234_dev_queries.csv --f0c-csv reports/2026-11-29_1318_f0c_signals.csv`
+    (971 s) → `reports/2026-11-30_0128_portrait_signals.txt` and `.csv` (one row per clip × pass).
+  - **Checks:** identity 666/666 (every P0 against 6c, including line validity; P1/P2 against
+    F0c). Extraction max Hamming 0 over 3983 windows.
+  - **Sample:** 408 clips, 868 passes. Judged (film and valid line): right P0 139
+    (35 segments), wrong 547 (96 segments).
+  - **Finding:**
+    - **Closest vote:** overlaps at the edge. A right P0 reaches min Hamming 10, so 0/547
+      wrong lie beyond it and 472/547 sit at it. 16/139 right P0 have no vote below 8,
+      mostly weak centre crops.
+    - **Variety:** overlaps. A right P0 has 1 cluster, so 0/547 wrong lie beyond it.
+      - 8/139 right P0 have ≤ 2 clusters, from 4 segments: the 30.0 s openings of one_week
+        and big_buck_bunny, and two from skeleton_dance.
+      - 7 of the 8 are held-still query shots.
+      - Felix is not one of them on dev: its right P0 have ≥ 3 clusters. Its 2-cluster
+        case is the wrong-place P0.
+      - These right P0 have 33–50 votes. Single-cluster wrong passes have ≤ 16.
+    - **Brightness gap:** separates most, not all. 419/547 [0.729–0.800] wrong lie beyond
+      the right maximum of 18.67, which comes from grade (crop916o+grade+resound). The
+      ungraded maxima are 5.1–6.4. 128 wrong lie inside the right range, in every group.
+    - **Stacking:** no wrong sample is beyond the right side on 2 or 3 signals; only the
+      brightness gap ever counts.
+    - **The 46 video-only (Q3) clips:** they sit well clear of the wrong side. 351/547
+      wrong lie beyond them on all 3 signals and 0/547 on none. The closest is
+      the_skeleton_dance_30.0s ogr: 12 votes, 2 clusters, min Hamming 8.
+    - **Vote count and top_frame_share:** almost apart (527/547 and 539/547 beyond), but
+      both are close relatives of confidence and other_films.
+    - **Caveat:** these are stand-ins (true film removed, or negatives). Dev has no real
+      wrong winner, and the test case beat the true film, so it may look stronger.
+  - **Next (proposal, not built):** none chosen.
+    - A combination worth measuring is votes with clusters. Held-still right shots have
+      many votes, while held-still wrong passes have few.
+    - Any rule would have to be checked against the felix↔cosmos ogr P1 passes
+      (11–16 votes, 1 cluster).
+  - **Rule check (chat review, same CSV):** "votes land on one film image"
+    (film_frame_clusters ≤ 1) catches 531/547 wrong samples and loses 1/139 right P0
+    (one_week_30.0s crop916o, held-still; audio covers it) and 0/46 video-only. With the
+    brightness gap (> right max 18.67) as well: 544/547 caught, same loss. It catches
+    felix_30.0s crop916o+grade+resound → cosmos (gap 9.2), which the gap misses. The 3
+    uncaught have 2 votes at Hamming 10 and other_films ≤ 0.04. Candidate for 1b-design:
+    a portrait answer must rest on at least two distinct film images. No value tuned.
 
 ## Next
 - From the milestone 1 test run (future work, nothing changed because of it):
