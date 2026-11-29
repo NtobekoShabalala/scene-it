@@ -85,6 +85,23 @@
   - Still to do: (2) skip the extra ffprobe in `has_audio` (about 70 ms); (3) batched lookup, to be designed with step B.
   - Every proposal must match `reports/2026-11-28_2306_dev_queries.csv` per clip: `.venv/bin/python scripts/compare_query_csvs.py <before_csv> <after_csv>` must print `identical: 387/387`.
   - Unchecked: evaluate's audio median (435 ms) is about 100 ms above the profiler's (338 ms). Guess: cold, interleaved queries in evaluate.
+- Speed step B0 measured (2026-11-29, `scripts/measure_speed_rescale.py`, 90 dev clips; `reports/2026-11-29_0827_speed_rescale.csv` and `_grid.csv`). No experiments.md entry yet.
+  - **s = 1.0 identity** holds on 90/90 clips.
+  - **Step rule** (median relative survival ≥ 0.80 at ±r/2):
+    - tape, peak method: r = 0.421%, 150 speeds, 1.2496 / 1.2549 around 1.25;
+    - tape, resample method: r = 0.137%, 458 speeds;
+    - stretch, peak method: never below 0.80 within ±2%, so r ≥ 4% (16 speeds).
+  - **Who needs step B:** tape. With no undo, tape survival is at chance (net 0.0002); undone at the true speed it is 0.102. Step A already estimates stretch speed within 0.16% (speed125p), but gets speed125 wrong by a median 18%.
+  - **Peak vs resample:** resampling keeps 4× more true hashes at δ = 0 (net 0.407 vs 0.102). It falls off faster, and still keeps 2.3× more at the peak grid's worst point. It costs 19 ms per speed against 3 ms.
+  - **Proposed B1, not built** (estimates at 21.28 ms per 1 000 hashes):
+    - search: peak method, tape grid 0.421%, anchors from every 64th original peak frame, about 32 k distinct lookups, about 690 ms;
+    - confirm: resample at the top 2 speeds, about 690 ms;
+    - total median about 1.8 s with step A.
+  - **Not yet measured:** whether the true speed is in the search's top 2. B1 must measure it on dev.
+  - On-request checks (same script):
+    - `--anchor-subsets 32 64` → `reports/2026-11-29_0838_speed_rescale_anchor_subsets.csv`. Distinct per query hash, median / p90: N = 32 gives 4.31 / 6.09, N = 64 gives 2.55 / 4.10, at the rule's exact step of 0.4213%.
+    - `--info-checks` → `reports/2026-11-29_0839_speed_rescale_info_checks.csv`. No-undo net survival: tape 0.0002 against 0.1024 undone; stretch 0.0456 against 0.0974. Step A's speed error (film-correct clips): speed125 median 17.9% (n = 12), speed125p median 0.034% (n = 30).
+  - The budget figures above use the dev median query hashes (12 755, `reports/2026-11-29_0451_audio_profile.csv`). The per-clip ms in the anchor-subsets CSV use each sped clip's own, smaller hash count.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0012, wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;
