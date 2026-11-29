@@ -130,7 +130,8 @@ def window_consistency(frame_windows: list[tuple[int, tuple[int, ...]]],
 
 
 def audio_pass(conn, audio, exclude: frozenset[str]) -> PassResult:
-    result = query_decoded_with_speed(conn, audio, exclude_films=exclude)
+    # No cascade: F0's signals are measured on the full query (experiment 6b's).
+    result = query_decoded_with_speed(conn, audio, exclude_films=exclude, accept_threshold=None)
     if result is None or result.film_id is None:
         return EMPTY_PASS
     return PassResult(result.film_id, result.start_s, result.confidence, speed=result.speed)

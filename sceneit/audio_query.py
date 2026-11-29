@@ -1,6 +1,11 @@
 """The audio query: step A, then the tape speed search and its confirm pass (B1b).
 
 1. Step A: the clip's hashes as they are, offset/line vote (index.query_decoded).
+   Cascade (step F3c, experiment 6c): if step A already clears the audio
+   acceptance rule (fusion.PathAnswer.clears: a film, a valid line and
+   confidence >= accept_threshold), it is returned as it is, with route
+   ROUTE_CASCADE, and steps 2-6 are skipped. accept_threshold=None turns the
+   cascade off (the full query, as in experiment 6b).
 2. Search (B1a): rescaled anchor-subset peaks at every tape grid speed
    (speed_search.search_peaks). The search is fast but only ranks speeds.
 3. Pick CONFIRM_COUNT candidates from the ranked list, skipping any with the
@@ -34,6 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
+from sceneit import fusion
 from sceneit.fingerprint import ClipAudio, decode_clip_audio
 from sceneit.film_durations import film_seconds
 from sceneit.media import SAMPLE_RATE_HZ
@@ -59,6 +65,12 @@ REFINE_SLOPE_TOLERANCE = RESAMPLE_STEP_PCT / 2 / 100
 
 ROUTE_A = "A"
 ROUTE_B = "B"
+ROUTE_CASCADE = "cascade"  # step A cleared the audio threshold; step B skipped (F3c)
+
+# The cascade's default threshold: the one fusion judges audio by, so a
+# cascaded answer is one fusion would accept. Callers pass their own when the
+# run uses another audio threshold (sceneit evaluate/query --threshold).
+DEFAULT_ACCEPT_THRESHOLD = fusion.DEFAULT_THRESHOLDS.audio
 REFINE_NONE = "none"
 REFINE_RAN = "ran"    # refine ran, the first confirm was kept
 REFINE_KEPT = "kept"  # refine ran and its confirm was kept
@@ -168,19 +180,37 @@ def choose(a: QueryResult, confirmed: list[Confirmed], conn, samples,
     return replace(winner, confirm=info)
 
 
+def step_a_accepted(a: QueryResult, threshold: float) -> bool:
+    """Does step A (with line_valid set) clear the audio rule fusion applies?"""
+    return fusion.PathAnswer(a.film_id, a.start_s, a.confidence, threshold,
+                             a.line_valid).clears()
+
+
 def query_decoded_with_speed(conn: sqlite3.Connection, audio: ClipAudio,
                              confirm_count: int = CONFIRM_COUNT,
-                             exclude_films: frozenset[str] = NO_EXCLUSION) -> QueryResult | None:
-    """Steps A, search, confirm, refine and the final choice on a decoded clip."""
+                             exclude_films: frozenset[str] = NO_EXCLUSION,
+                             accept_threshold: float | None = DEFAULT_ACCEPT_THRESHOLD,
+                             ) -> QueryResult | None:
+    """Steps A, search, confirm, refine and the final choice on a decoded clip.
+
+    With accept_threshold set, a step A that already clears it is returned
+    without steps 2-6 (the cascade); None always runs them.
+    """
     a = query_decoded(conn, audio, exclude_films)
     if a is None:
         return None
+    clip_s = len(audio.samples) / SAMPLE_RATE_HZ
+    if accept_threshold is not None:
+        checked = with_line_validity(conn, a, clip_s)
+        if step_a_accepted(checked, accept_threshold):
+            return replace(checked, confirm=_confirm_info(a, None, None, ROUTE_CASCADE,
+                                                          REFINE_NONE))
     search = search_peaks(conn, audio.peaks, TAPE_STEP_PCT, exclude_films)
     picks = [] if search is None else pick_candidates(
         search.candidates, confirm_count, CANDIDATE_EXCLUSION_STEPS)
     confirmed = confirm_candidates(conn, audio, picks, exclude_films)
     return with_line_validity(conn, choose(a, confirmed, conn, audio.samples, exclude_films),
-                              len(audio.samples) / SAMPLE_RATE_HZ)
+                              clip_s)
 
 
 def with_line_validity(conn: sqlite3.Connection, result: QueryResult,
@@ -197,10 +227,13 @@ def with_line_validity(conn: sqlite3.Connection, result: QueryResult,
 
 
 def query_index(conn: sqlite3.Connection, clip_path: Path | str,
-                exclude_films: frozenset[str] = NO_EXCLUSION) -> QueryResult | None:
+                exclude_films: frozenset[str] = NO_EXCLUSION,
+                accept_threshold: float | None = DEFAULT_ACCEPT_THRESHOLD) -> QueryResult | None:
     """The audio query on a clip file (decoded once). None when the clip has
-    no audio or no hashes; otherwise always a result, whatever its confidence."""
+    no audio or no hashes; otherwise always a result, whatever its confidence.
+    accept_threshold: the cascade's threshold (query_decoded_with_speed)."""
     audio = decode_clip_audio(clip_path)
     if audio is None:
         return None
-    return query_decoded_with_speed(conn, audio, exclude_films=exclude_films)
+    return query_decoded_with_speed(conn, audio, exclude_films=exclude_films,
+                                    accept_threshold=accept_threshold)

@@ -10,6 +10,7 @@ from sceneit import distort, index, synthetic
 from sceneit.config import DEFAULT_SEED
 from sceneit.film_durations import MissingDurationError
 from sceneit.index import QueryResult
+from sceneit.media import SAMPLE_RATE_HZ
 from sceneit.ingest import cut_clip
 from sceneit.speed_search import (RESAMPLE_STEP_PCT, TAPE_STEP_PCT, SpeedCandidate,
                                   resample_ratio)
@@ -204,7 +205,8 @@ def test_exclusion_reaches_step_a_the_search_and_every_confirm(monkeypatch, film
     monkeypatch.setattr(aq, "confirm_candidates",
                         lambda conn, audio, picks, ex: seen.setdefault("confirm", ex) and [])
     audio = type("Audio", (), {"peaks": np.zeros((0, 2)), "samples": np.zeros(4, np.float32)})()
-    aq.query_decoded_with_speed(films_conn({"a": 600.0}), audio, exclude_films=excluded)
+    aq.query_decoded_with_speed(films_conn({"a": 600.0}), audio, exclude_films=excluded,
+                                accept_threshold=None)
     assert seen == {"a": excluded, "search": excluded, "confirm": excluded}
 
 
@@ -230,3 +232,57 @@ def test_line_validity_is_set_from_start_speed_and_clip_length(films_conn):
 def test_line_validity_fails_loudly_without_a_stored_duration(films_conn):
     with pytest.raises(MissingDurationError):
         aq.with_line_validity(films_conn({}), _result(0.3, film="unknown"), clip_s=10.0)
+
+
+# --- cascade (step F3c) ------------------------------------------------------------
+
+CASCADE_THRESHOLD = 0.01
+CLIP_SAMPLES = 10 * SAMPLE_RATE_HZ   # a 10 s clip
+
+
+def _fake_audio():
+    return type("Audio", (), {"peaks": np.zeros((0, 2)),
+                              "samples": np.zeros(CLIP_SAMPLES, np.float32)})()
+
+
+def _cascade_run(monkeypatch, conn, step_a, threshold=CASCADE_THRESHOLD):
+    """Run the query with step A faked; returns (result, did step B run)."""
+    ran = []
+    monkeypatch.setattr(aq, "query_decoded", lambda conn, audio, ex: step_a)
+    monkeypatch.setattr(aq, "search_peaks", lambda *a: ran.append("search") or None)
+    result = aq.query_decoded_with_speed(conn, _fake_audio(), accept_threshold=threshold)
+    return result, bool(ran)
+
+
+def test_cascade_returns_an_accepted_step_a_without_step_b(monkeypatch, films_conn):
+    result, step_b = _cascade_run(monkeypatch, films_conn({"a": 600.0}), _result(0.3))
+    assert not step_b
+    assert result.confirm.route == aq.ROUTE_CASCADE and result.confirm.refine == aq.REFINE_NONE
+    assert result.confirm.b_film is None and result.confirm.a_confidence == 0.3
+    assert result.line_valid is True and result.confidence == 0.3
+
+
+def test_cascade_runs_step_b_below_the_threshold(monkeypatch, films_conn):
+    result, step_b = _cascade_run(monkeypatch, films_conn({"a": 600.0}), _result(0.005))
+    assert step_b and result.confirm.route == aq.ROUTE_A
+
+
+def test_cascade_accepts_a_score_equal_to_the_threshold(monkeypatch, films_conn):
+    _, step_b = _cascade_run(monkeypatch, films_conn({"a": 600.0}), _result(CASCADE_THRESHOLD))
+    assert not step_b
+
+
+def test_cascade_runs_step_b_on_an_invalid_line(monkeypatch, films_conn):
+    # start 5.0 s + 10 s clip runs past a 12 s film: the line is invalid.
+    result, step_b = _cascade_run(monkeypatch, films_conn({"a": 12.0}), _result(0.3))
+    assert step_b and result.line_valid is False
+
+
+def test_no_threshold_always_runs_step_b(monkeypatch, films_conn):
+    _, step_b = _cascade_run(monkeypatch, films_conn({"a": 600.0}), _result(0.3), threshold=None)
+    assert step_b
+
+
+def test_cascade_default_is_the_fusion_audio_threshold():
+    from sceneit import fusion
+    assert aq.DEFAULT_ACCEPT_THRESHOLD == fusion.DEFAULT_THRESHOLDS.audio

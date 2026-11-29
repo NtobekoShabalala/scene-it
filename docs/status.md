@@ -114,12 +114,23 @@
   - Dev: identical 918/918; audio median 1233.0 → 1197.8 ms; no-audio clips
     34.6 → 71.7 ms.
   - Entry in docs/experiments.md.
+- Experiment 6c / step F3c (2026-11-29, not committed): audio cascade.
+  - Step A is returned without step B when it already clears the audio rule
+    (`fusion.PathAnswer.clears`, the run's `--threshold`).
+  - **Dev decisions:** identical 918/918 (`scripts/compare_decisions.py`); 4 audio
+    value changes, all one cosmos_laundromat_383.3s case.
+  - **Skips:** 180/743 audio queries skip step B.
+  - **Latency:** audio median 1242.6 → 1085.0 ms; on skipped clips 1251 → 284 ms.
+  - Run: `reports/2026-11-29_2234_dev_queries.csv`. Entry in docs/experiments.md.
+  - **Backups:** keep `data/backup/` until after the milestone run (user's call,
+    2026-11-29).
 
 ## In progress
 - Step F3 (speed-ups that keep every decision):
   - F3a committed (b53d9ad);
-  - F3b done (below), awaiting commit;
-  - next F3c: the cascade, experiment 6c.
+  - F3b committed (834afc7);
+  - F3c done (experiment 6c, below), awaiting commit.
+  - Next: the milestone run on the test split (one-off, no tuning).
 - Milestone 1: the pipeline on the real films.
 
 ## Next
@@ -191,7 +202,7 @@
   - **Identity:** a fresh evaluate (`reports/2026-11-29_0901_dev_queries.csv`) against `reports/2026-11-29_0439_dev_queries.csv` gives `identical: 387/387`.
   - **B1b** is done (experiment 5, see Done).
 - Proposed from experiment 5 (not built, each to be measured on dev):
-  - skip the search when step A is already confident;
+  - skip the search when step A is already confident: done (experiment 6c, cascade);
   - do not refine a confirm that cannot beat A. On clean clips the refine ran 33/34 times on noise.
 - `scripts/profile_audio_query.py` profiles step A only (`index.query_step_a`). Its stages still copy the old per-hash lookup; update it before profiling B1b.
 - Definition change (2026-11-29): audio with no hashes counts as audio n = 0 (`evaluate.count_untested_audio`). Dev audio false-accept n goes from 243 to 103 (140 gertie clips with a silent track); 0 positives move. `rescore_queries.py --csv-rows-only` re-scores pre-N CSVs. Entry in docs/experiments.md.

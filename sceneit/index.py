@@ -68,7 +68,8 @@ CREATE INDEX IF NOT EXISTS idx_hash ON hashes (hash);
 class ConfirmInfo:
     """How the audio query (sceneit.audio_query, step B1b) chose its result.
 
-    route: "A" (step A won) or "B" (a confirmed speed candidate won).
+    route: "A" (step A won), "B" (a confirmed speed candidate won) or
+    "cascade" (step A cleared the audio threshold, so step B never ran; F3c).
     a_*: step A's pass. b_*: the best confirmed candidate (after any
     refine), None when nothing was confirmed. unrefined_*: that candidate
     before the refine, set only when the refine ran.

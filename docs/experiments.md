@@ -1480,3 +1480,111 @@ Verdict:
   profile's 70 ms estimate, from single runs; part of the gap may be noise.
 - **The 35 no-audio clips are 37 ms slower.** They now pay for a failed ffmpeg start
   and then the probe. That trade was chosen in the plan: it is the rare case.
+
+### 2026-11-29 — Experiment 6c: audio cascade, skip step B when step A is accepted (step F3c)
+
+Change: in `audio_query.query_decoded_with_speed`, step A gets its line validity
+first.
+- **Cascade:** if step A clears the audio rule fusion applies
+  (`fusion.PathAnswer.clears`: a film, a valid line, confidence ≥ the run's audio
+  threshold, 0.0021525), it is returned at once. The route is `cascade`, and the
+  search, confirms and refine are skipped.
+- **Plumbing:** the threshold is passed from `--threshold` through
+  `evaluate.run_queries` and `sceneit query`.
+- **Turning it off:** `accept_threshold=None`. `measure_fusion_signals.py` uses it,
+  so F0's signals stay those of the full query.
+- **New `scripts/compare_decisions.py`:**
+  - per clip and path (audio, video, fused): eligible, accepted, film, outcome and
+    fused branch;
+  - every audio start, speed or confidence change;
+  - cascade skips per distortion;
+  - latency median and p90.
+
+  It re-judges both CSVs with the same thresholds.
+- See docs/notes.md (Speed confirm, Cascade).
+
+Commands:
+- `caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`
+- `caffeinate -i .venv/bin/python scripts/compare_decisions.py reports/2026-11-29_1805_dev_queries.csv reports/2026-11-29_2234_dev_queries.csv`
+
+Seed: 1234
+
+Data: split == dev, 918 queries.
+- Before: `reports/2026-11-29_1805_dev_queries.csv` (experiment 6b).
+- After: `reports/2026-11-29_2234_dev_queries.csv`. This run also includes F3a and
+  F3b, which changed no result.
+
+**Decisions: identical_decisions 918/918, decision_differences 0** (audio, video and
+fused). Every recall, wrong-film and false-accept cell is unchanged:
+
+| path | recall | wrong-film | false-accept |
+|---|---|---|---|
+| audio | 0.778 [0.724–0.823] n = 270 | 0/270 | 0/463 |
+| video | 0.949 [0.919–0.968] n = 315 | 0/315 | 0/603 |
+| fused | 0.987 [0.968–0.995] n = 315 | 0/315 | 0/603 |
+
+Audio values changed on 4 clips. All 4 were accepted by step A (route `cascade`),
+so changes_outside_cascade is 0:
+
+| clip | route before → after | start_s | speed | confidence |
+|---|---|---|---|---|
+| cosmos_laundromat_383.3s_clean | B → cascade | 383.333 → 383.334 | 1.00002 → 0.99993 | 0.308682 → 0.291768 |
+| cosmos_laundromat_383.3s_crop916c | B → cascade | same | same | same |
+| cosmos_laundromat_383.3s_crop916o_x499 | B → cascade | same | same | same |
+| cosmos_laundromat_383.3s_grade | B → cascade | same | same | same |
+
+The crop and grade variants keep the clean clip's audio, so all four are one case.
+Before, a confirm (refined) scored slightly higher than step A on the right film,
+0.6 ms away. Mean audio start error stays 0.007 s.
+
+How often step B was skipped (audio-queried clips with hashes):
+
+| distortion | n | skipped step B |
+|---|---|---|
+| clean | 77 | 30 |
+| crop916c | 77 | 30 |
+| crop916o | 77 | 30 |
+| grade | 77 | 30 |
+| resound | 102 | 0 |
+| speed125 | 77 | 0 |
+| speed125p | 77 | 30 |
+| crop916c+speed125p | 77 | 30 |
+| crop916o+grade+resound | 102 | 0 |
+| all | 743 | 180 |
+
+All 180 skipped clips are positives. That is every audio-accepted positive except
+speed125: step A cannot fit tape speed, so those 30 still need step B. No negative
+and no resound clip clears step A.
+
+Latency (M1 8 GB, `sceneit evaluate`, one run each, ms):
+
+| audio, clips | n | before median | before p90 | after median | after p90 |
+|---|---|---|---|---|---|
+| all | 918 | 1242.6 | 1584.3 | **1085.0** | **1544.5** |
+| skipped step B | 180 | 1251.0 | 1447.5 | **284.2** | **390.8** |
+| ran step B | 563 | 1323.1 | 1627.5 | 1282.0 | 1605.8 |
+| no hashes or no audio | 175 | 92.6 | 96.5 | 58.7 | 70.6 |
+
+| video | n | before median | before p90 | after median | after p90 |
+|---|---|---|---|---|---|
+| all | 918 | 465.2 | 867.2 | 462.0 | 860.0 |
+
+- The "ran step B" and "no hashes" changes come from F3a/F3b and run noise, not the
+  cascade.
+- Video was not touched.
+
+Verdict:
+- **Kept: decisions are identical on every dev clip.**
+- **The cascade makes accepted audio queries 4.4× faster** (median 1251 → 284 ms).
+- **The overall audio median falls only 13%** (1243 → 1085 ms), and p90 barely
+  moves. On dev, 563 of 743 audio queries (all negatives, resound, speed125 and
+  weak positives) do not clear step A and still pay for step B.
+- **A product query is mostly a positive**, so the overall dev median is a
+  pessimistic number for real use.
+- **Remaining cost:** step B on clips that are not accepted. Proposal, not built:
+  measure the refine on noise (experiment 5 saw it run 33/34 times on clean
+  clips).
+
+Unchanged rule, new consequence: the audio query now depends on the audio
+threshold. Re-scoring this CSV at another audio threshold is not the same as
+re-querying; a threshold change needs a fresh evaluate (docs/notes.md, Cascade).

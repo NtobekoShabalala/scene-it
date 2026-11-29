@@ -364,15 +364,20 @@ def count_untested_audio(result: PathResult) -> PathResult:
 
 
 def run_query(
-    audio_conn, video_conn, row: ManifestRow, audio_eligible: bool
+    audio_conn, video_conn, row: ManifestRow, audio_eligible: bool,
+    audio_threshold: float = fusion.DEFAULT_THRESHOLDS.audio,
 ) -> QueryRecord:
-    """Query one clip on both paths."""
+    """Query one clip on both paths. audio_threshold: the audio cascade's
+    threshold, the same one the run's fusion judges audio by (F3c)."""
     video_eligible = media.has_video(row.path)
+
+    def audio_query(conn, clip):
+        return query_index(conn, clip, accept_threshold=audio_threshold)
     return QueryRecord(
         row=row,
         portrait=clip_is_portrait(row.path) if video_eligible else None,
         audio=count_untested_audio(
-            _timed_query(query_index, audio_conn, row.path, audio_eligible)),
+            _timed_query(audio_query, audio_conn, row.path, audio_eligible)),
         video=_timed_query(
             query_video_index,
             video_conn if video_eligible else None,
@@ -388,12 +393,14 @@ def run_queries(
     rows: list[ManifestRow],
     film_audio: dict[str, bool],
     progress: Callable[[str], None] = lambda line: print(line, file=sys.stderr),
+    audio_threshold: float = fusion.DEFAULT_THRESHOLDS.audio,
 ) -> list[QueryRecord]:
     """Run every row through run_query, reporting progress line by line."""
     records = []
     for number, row in enumerate(rows, start=1):
         progress(f"[{number}/{len(rows)}] {row.path.name}")
-        records.append(run_query(audio_conn, video_conn, row, film_audio[row.film_id]))
+        records.append(run_query(audio_conn, video_conn, row, film_audio[row.film_id],
+                                 audio_threshold))
     return records
 
 

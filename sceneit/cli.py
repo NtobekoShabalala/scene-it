@@ -108,7 +108,8 @@ def _run_both_paths(args, clip: Path) -> tuple[QueryResult | None, QueryResult |
     audio_conn = open_db(args.db, create=False)
     video_conn = open_video_db(args.video_db, create=False)
     try:
-        return query_index(audio_conn, clip), query_video_index(video_conn, clip)
+        return (query_index(audio_conn, clip, accept_threshold=_thresholds(args).audio),
+                query_video_index(video_conn, clip))
     finally:
         audio_conn.close()
         video_conn.close()
@@ -178,7 +179,8 @@ def _run_split(args: argparse.Namespace, rows) -> list[evaluate.QueryRecord]:
     audio_conn = open_db(args.db, create=False)
     video_conn = open_video_db(args.video_db, create=False)
     try:
-        return evaluate.run_queries(audio_conn, video_conn, rows, film_audio)
+        return evaluate.run_queries(audio_conn, video_conn, rows, film_audio,
+                                    audio_threshold=_thresholds(args).audio)
     finally:
         audio_conn.close()
         video_conn.close()

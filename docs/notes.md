@@ -358,6 +358,41 @@ longer, so it has more hashes. Their confidence ratios are therefore not
 like for like, and `scripts/speed_confirm_report.py` lists tight inliers and
 hash counts side by side for close calls.
 
+### Cascade (step F3c, experiment 6c)
+
+Step B costs most of the audio query (search, up to 3 confirms, refine). It
+is skipped when step A is already accepted:
+- **The test** is the rule fusion judges audio by (`fusion.PathAnswer.clears`):
+  a film, a valid line (`voting.line_inside_film`) and confidence ≥ the audio
+  threshold.
+- **The threshold** is the run's own (`--threshold`; default
+  `fusion_thresholds.AUDIO_CONFIDENCE_THRESHOLD`), passed down as
+  `accept_threshold`.
+- **The result** is step A as it is, with route `cascade`.
+- **Turning it off:** `accept_threshold=None` runs the full query.
+  `scripts/measure_fusion_signals.py` uses this, so F0's signals stay those of
+  the full query.
+
+Idea: an early-exit cascade, the cheap stage first and the costly one only
+when the cheap one cannot decide. Adapted from the attentional cascade of
+Viola and Jones (2001), "Rapid object detection using a boosted cascade of
+simple features". Theirs exits early to **reject** (a window failing any
+stage is discarded); ours exits early to **accept**. A step A that already
+clears the audio rule fusion uses is returned, with one rule and no trained
+stages.
+
+Consequences:
+- **The query result depends on the audio threshold.** Re-scoring a cascaded CSV
+  (`rescore_queries.py`) at another audio threshold is not the same as
+  re-querying at it. Below the old threshold, step B might have run and won.
+  A threshold change needs a fresh evaluate.
+- **When the cascade skips step B, the recorded start, speed and confidence are
+  step A's.** Before, step B's could win on confidence, so these values may
+  differ on clips step A already accepted.
+- **Decisions are not guaranteed to stay the same.** Before the cascade, a
+  confirm with higher confidence could win with another film or an invalid
+  line. Experiment 6c measures this on dev.
+
 ## Fusion
 
 Built in experiment 6 (`sceneit/fusion.py`). The rule was decided on 2026-11-29,

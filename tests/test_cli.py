@@ -66,7 +66,7 @@ def workspace(tmp_path, monkeypatch):
         ["n.mp4", "negative", "5.0", "crop916c+speed125p", "false", "dev", "cc"],
     ])
     _fake_databases(tmp_path, monkeypatch)
-    monkeypatch.setattr(evaluate, "query_index", lambda conn, path: AUDIO_HIT)
+    monkeypatch.setattr(evaluate, "query_index", lambda conn, path, **kw: AUDIO_HIT)
     monkeypatch.setattr(evaluate, "query_video_index", lambda conn, path: VIDEO_HIT)
     monkeypatch.setattr(evaluate, "source_has_audio", lambda ids: {i: True for i in ids})
     monkeypatch.setattr(media, "has_video", lambda path: True)
@@ -205,7 +205,7 @@ def query_workspace(tmp_path, monkeypatch):
 
 
 def _query(monkeypatch, capsys, audio, video):
-    monkeypatch.setattr(cli, "query_index", lambda conn, path: audio)
+    monkeypatch.setattr(cli, "query_index", lambda conn, path, **kw: audio)
     monkeypatch.setattr(cli, "query_video_index", lambda conn, path: video)
     return _run(monkeypatch, capsys, "query", "clip.mp4", *DB_ARGS)
 
@@ -268,3 +268,21 @@ def test_query_missing_clip_is_an_error(query_workspace, monkeypatch, capsys):
     code, out = _run(monkeypatch, capsys, "query", "nope.mp4", *DB_ARGS)
     assert code == 1
     assert out.startswith("error: clip not found: nope.mp4\nhelp[1]:")
+
+
+def test_query_passes_the_audio_threshold_to_the_cascade(query_workspace, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(cli, "query_index",
+                        lambda conn, path, accept_threshold: seen.append(accept_threshold) or AUDIO_HIT)
+    monkeypatch.setattr(cli, "query_video_index", lambda conn, path: VIDEO_HIT)
+    _run(monkeypatch, capsys, "query", "clip.mp4", *DB_ARGS, "--threshold", "0.5")
+    assert seen == [0.5]
+
+
+def test_evaluate_passes_the_audio_threshold_to_the_cascade(workspace, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(evaluate, "query_index",
+                        lambda conn, path, accept_threshold: seen.append(accept_threshold) or AUDIO_HIT)
+    _run(monkeypatch, capsys, "evaluate", "--split", "dev", *DB_ARGS,
+         "--manifest", "manifest.csv", "--threshold", "0.25")
+    assert seen == [0.25, 0.25]
