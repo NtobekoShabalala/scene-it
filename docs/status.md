@@ -122,8 +122,8 @@
   - **Skips:** 180/743 audio queries skip step B.
   - **Latency:** audio median 1242.6 → 1085.0 ms; on skipped clips 1251 → 284 ms.
   - Run: `reports/2026-11-29_2234_dev_queries.csv`. Entry in docs/experiments.md.
-  - **Backups:** keep `data/backup/` until after the milestone run (user's call,
-    2026-11-29).
+  - **Backups:** `data/backup/` deleted after the milestone run (user's call,
+    2026-11-30).
 
 ## In progress
 - Step F3 (speed-ups that keep every decision): F3a (b53d9ad), F3b (834afc7) and
@@ -137,6 +137,27 @@
   - Video wrong film 2/315; fused wrong film 0.
   - Audio latency median 1113.5 ms (p90 1457.9); video 399.6 ms.
   - The test split has now been used. Do not re-run it or tune on it.
+- Task 1a (2026-11-30; diagnosis only, no experiments.md entry):
+  portrait video wrong-film risk on dev, from saved CSVs. Nothing in `sceneit/` changed.
+  - **Code:** `scripts/portrait_wrong_film_report.py` (new, refuses `*test*` inputs),
+    `tests/test_portrait_wrong_film_report.py`.
+  - **Run:** `.venv/bin/python scripts/portrait_wrong_film_report.py --queries-csv reports/2026-11-29_2234_dev_queries.csv --f0c-csv reports/2026-11-29_1318_f0c_signals.csv`
+    → `reports/2026-11-30_0024_portrait_diagnosis.txt` (about 1 min, mostly ffprobe).
+  - **F0c still valid:** P0 video identical 558/558. It lacks the 360 clips of
+    mclintock and night_of_the_living_dead (negatives; P0 only, from exp 6c).
+  - **Dev has no portrait wrong-film P0** (0/140). One right-film wrong-place
+    (felix_402.7s crop916c+speed125p, 0.14). Wrong side = P1/P2 runner-ups (true film
+    absent): max other_films 0.14; 0/192 at or above 0.225.
+  - **No signal separates** correct from runner-ups (gap < 0 for conf, other_films,
+    clustered, distinct_frames, margin). Near-miss P1 ÷ P0 on correct clips: max 0.296
+    (median 0.026), so on dev the right film always beat the best wrong film 3.4×.
+  - **At stake:** 46/140 portrait positives are fused via video only (31 of them
+    crop916o+grade+resound), other_films 0.24–1.00.
+  - **felix↔cosmos on dev:** never above rank-1 on video (P1 max 0.054); audio P0 on
+    6 resound clips, all below threshold.
+  - **Proposed, not built:** a frame-level dump for the 24 dev felix↔cosmos video
+    clips listed in the report; a near-miss (P1 ÷ P0) rule, which needs a P1 pass in
+    the matcher. No value chosen.
 
 ## Next
 - From the milestone 1 test run (future work, nothing changed because of it):
