@@ -6,7 +6,7 @@ on data nobody has queried or tuned on. These clips are hand-edited by the user 
 Shotcut or DaVinci Resolve, the way real people re-post film clips: reframed for
 phones, re-soundtracked, filtered, sped up, captioned.
 
-Status: agreed 2026-11-30 (full set, 88 clips). Nothing has been cut yet.
+Status: agreed 2026-11-30 (72 clips: full recipes, 2 negative films). Nothing has been cut yet.
 
 ## Sealing rules (non-negotiable)
 - Nobody runs the matcher (`sceneit query`, `sceneit evaluate`, any measure
@@ -29,18 +29,15 @@ Status: agreed 2026-11-30 (full set, 88 clips). Nothing has been cut yet.
     starts are in data/manifest.csv). A helper script lists the free spans per film.
   - No end credits; the first 30 s are allowed only for the "title card" category.
 - **Negatives:** films never indexed and never queried in any form. The dev and
-  test negatives are excluded (they have been seen). Proposed: 4 new films, chosen
-  to be hard:
-  - another 1920s silent cartoon in felix's style (intertitles, pale skies; felix
-    attracts most wrong votes on dev);
-  - a recent CGI open movie (Blender style, like cosmos and big_buck_bunny);
-  - a black-and-white live-action feature;
-  - a colour live-action feature with night scenes.
-  - Proposed titles (user to confirm and download into data/raw/):
-    another 1920s Felix the Cat cartoon (same series, so the hardest test of the
-    felix pull; it must come back "no match"), Sintel (Blender, 2010), Nosferatu
-    (1922: silent, black and white, intertitles, dark scenes) and Charade (1963:
-    colour, live action, night scenes).
+  test negatives are excluded (they have been seen). 2 new films, chosen to be hard
+  (user to download into data/raw/):
+  - another 1920s Felix the Cat cartoon: same series and style, so the hardest
+    test of the felix pull (felix attracts most wrong votes on dev); it must come
+    back "no match";
+  - Nosferatu (1922): silent, black and white, intertitles and dark scenes, the
+    kinds of picture that produced wrong votes on dev.
+  - Two more (a CGI open movie such as Sintel, a colour live-action film with night
+    scenes) were considered and left for later, to keep the editing to a day.
   - Licences are deferred (user's decision, 2026-11-30): record the source URL and
     `licence = unverified` in docs/sources.md, as for the original films. Nothing from
     this set is published until licences are sorted.
@@ -76,14 +73,14 @@ Status: agreed 2026-11-30 (full set, 88 clips). Nothing has been cut yet.
   cannot test the 1b rule, nor what that rule costs.
 
 ## Size and assignment
-- **Positives:** 7 films × 8 recipes = 56 clips. **Negatives:** 4 films × 8
-  recipes = 32 clips. Total 88.
+- **Positives:** 7 films × 8 recipes = 56 clips. **Negatives:** 2 films × 8
+  recipes = 16 clips. Total 72.
 - Per film: R2 and R8 go to hard content (title_card, held_still, dark or plain,
   whichever the film has), chosen by hand by scrubbing the film. The other 6 clips
   take seeded-random start positions from the free spans (`--seed 1234`), generated
   by the helper script before any cutting, so easy footage is not hand-picked either.
 - Hard-content choices are written into the manifest before any clip is queried.
-- Smaller fallback if time is short: R2, R3, R5, R6, R8 only (5 × 11 = 55 clips).
+- Smaller fallback if time is short: R2, R3, R5, R6, R8 only (5 × 9 = 45 clips).
   It keeps the video-only portrait cases and drops R1, R4, R7.
 
 ## Manifest
@@ -119,6 +116,7 @@ A script `scripts/check_realworld_set.py` (to be built by Claude Code) verifies:
 - Failure criteria and expectations are written before the run, as for Milestone 1.
 
 ## Decisions (user, 2026-11-30)
-1. Full set: 88 clips (56 positives, 32 negatives).
-2. Negative films: proposed above; licences deferred, `unverified`, nothing published.
+1. All 8 recipes, 2 negative films: 72 clips (56 positives, 16 negatives).
+2. Negative films: a 1920s Felix the Cat cartoon and Nosferatu; licences deferred,
+   `unverified`, nothing published.
 3. Replacement music: any track, licence deferred; not the dev/test resound tracks.
