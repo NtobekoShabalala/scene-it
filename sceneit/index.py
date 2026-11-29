@@ -5,7 +5,7 @@ hashes, looks up each in the table, and votes on the most coherent
 (film_id, time_offset) pair.
 
 The database lives at DB_PATH by convention; callers may override via
-open_db(path).  build_film_index and query_index are the two operations the
+open_db(path).  build_film_index and query_step_a are the two operations the
 pipeline uses.
 """
 
@@ -58,9 +58,36 @@ CREATE INDEX IF NOT EXISTS idx_hash ON hashes (hash);
 """
 
 
+@dataclass(frozen=True)
+class ConfirmInfo:
+    """How the audio query (sceneit.audio_query, step B1b) chose its result.
+
+    route: "A" (step A won) or "B" (a confirmed speed candidate won).
+    a_*: step A's pass. b_*: the best confirmed candidate (after any
+    refine), None when nothing was confirmed. unrefined_*: that candidate
+    before the refine, set only when the refine ran.
+    """
+
+    route: str
+    search_rank: int | None       # search rank of the B winner; None when A won
+    refine: str                   # "none", "ran" (not kept) or "kept"
+    a_confidence: float
+    a_tight_inliers: int
+    a_query_hashes: int
+    b_film: str | None = None
+    b_start_s: float | None = None
+    b_speed: float | None = None
+    b_confidence: float | None = None
+    b_tight_inliers: int | None = None
+    b_query_hashes: int | None = None
+    unrefined_start_s: float | None = None
+    unrefined_speed: float | None = None
+    unrefined_confidence: float | None = None
+
+
 @dataclass
 class QueryResult:
-    """Best-candidate result from query_index.
+    """Best-candidate result from an audio query (step A or sceneit.audio_query).
 
     Always returned when query hashes exist; the caller decides whether the
     confidence is high enough to call it a match.
@@ -77,6 +104,7 @@ class QueryResult:
     tight_inliers: int | None = None  # audio: hashes within one hop of the line
     query_hashes: int | None = None   # audio: hashes extracted from the clip
     pair_votes: int | None = None     # audio: distinct hashes in the winning bin pair
+    confirm: ConfirmInfo | None = None  # audio: set by sceneit.audio_query (step B1b)
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +251,7 @@ def join_rows(values: np.ndarray, anchor_frames: np.ndarray, rows: HashRows,
     )
 
 
-def query_index(
+def query_step_a(
     conn: sqlite3.Connection,
     clip_path: Path | str,
 ) -> QueryResult | None:

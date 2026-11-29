@@ -7,8 +7,8 @@ Run from the project root:
     .venv/bin/python scripts/profile_audio_query.py --cprofile <clip> [<clip> ...]
 
 Each clip is timed on its first run, as `sceneit evaluate` does: first the
-staged run (package functions called one by one, in query_index's order),
-then query_index end-to-end. The end-to-end run comes second, so its SQLite
+staged run (package functions called one by one, in step A's order (index.query_step_a)),
+then index.query_step_a end-to-end. The end-to-end run comes second, so its SQLite
 pages are slightly warm. One untimed warm-up on the first manifest row of
 the split loads Python, numpy and ffmpeg; that clip is not profiled.
 
@@ -127,7 +127,7 @@ def _lookup_columns(conn, query_hashes):
 
 
 def _vote_and_fit(timer: _Timer, matches):
-    """Stages vote, fit and tight, as best_line and query_index do them."""
+    """Stages vote, fit and tight, as best_line and index.query_step_a do them."""
     votes, film, k, first_bin = timer.run("vote", voting._winner, matches)
     grid_speed = voting.SPEED_STEP_RATIO**k
 
@@ -172,7 +172,7 @@ def _result_key(result) -> tuple | None:
 def profile_clip(conn, row: evaluate.ManifestRow) -> ClipProfile:
     stage_ms, staged, sizes = staged_query(conn, row.path)
     started = time.perf_counter()
-    end_to_end = index.query_index(conn, row.path)
+    end_to_end = index.query_step_a(conn, row.path)
     query_index_ms = (time.perf_counter() - started) * MS_PER_S
     return ClipProfile(
         path=row.path.as_posix(),
@@ -310,7 +310,7 @@ def _sample(rows, limit: int | None, seed: int):
 def run_cprofile(conn, clips: list[Path]) -> None:
     for clip in clips:
         profiler = cProfile.Profile()
-        profiler.runcall(index.query_index, conn, clip)
+        profiler.runcall(index.query_step_a, conn, clip)
         out = io.StringIO()
         pstats.Stats(profiler, stream=out).sort_stats("cumulative").print_stats(CPROFILE_TOP)
         print(f"cprofile: {clip}")
@@ -333,7 +333,7 @@ def main() -> None:
         return
     rows = evaluate.load_manifest(args.manifest, args.split)
     warm_up, rows = rows[0], rows[1:]
-    index.query_index(conn, warm_up.path)  # loads Python, numpy, ffmpeg; not profiled
+    index.query_step_a(conn, warm_up.path)  # loads Python, numpy, ffmpeg; not profiled
     rows = _sample(rows, args.limit_per_distortion, args.seed)
     profiles = []
     for number, row in enumerate(rows, start=1):

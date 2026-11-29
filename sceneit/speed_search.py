@@ -21,9 +21,11 @@ import math
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
+from scipy.signal import resample_poly
 
 from sceneit import fingerprint, voting
 from sceneit.index import HashRows, join_rows, lookup_hash_rows
@@ -31,6 +33,20 @@ from sceneit.index import HashRows, join_rows, lookup_hash_rows
 # Speed families (B0). Tape undoes frame × s and bin / s; stretch frames only.
 TAPE = "tape"
 STRETCH = "stretch"
+
+# Grid steps (percent) from step B0's fixed rule: the step r is twice the
+# speed error at which the median relative survival (net true-start
+# survival ÷ its value at the true speed) first drops below 0.80, on the
+# worse side. Computed by scripts/measure_speed_rescale.py (steps, median)
+# from reports/2026-11-29_0827_speed_rescale.csv (90 dev clips):
+# tape + peak method 0.4212993 % → 150 speeds; tape + resample 0.1372272 %.
+# scripts/measure_speed_search.py checks the first against the CSV.
+TAPE_STEP_PCT = 0.42130
+RESAMPLE_STEP_PCT = 0.13723
+
+# resample_poly up/down: Fraction(s).limit_denominator(this). The ratio
+# error is below 1e-6, far under RESAMPLE_STEP_PCT. Set in B0.
+RESAMPLE_MAX_DENOMINATOR = 1000
 
 # Every N-th distinct original peak frame is an anchor frame. Chosen in B0
 # (reports/2026-11-29_0838_speed_rescale_anchor_subsets.csv): 2.55 distinct
@@ -82,6 +98,22 @@ def peak_hashes(peaks: np.ndarray, speed: float, family: str,
     rescaled, keep = _rescale(peaks, speed, family)
     mask = None if anchors is None else np.asarray(anchors, dtype=bool)[keep]
     return fingerprint.compute_hashes(rescaled, anchor_mask=mask)
+
+
+def resample_ratio(speed: float) -> tuple[int, int]:
+    """(up, down) for resample_poly: the clip becomes about `speed` times longer.
+
+    The actual factor is up / down, not speed.
+    """
+    ratio = Fraction(speed).limit_denominator(RESAMPLE_MAX_DENOMINATOR)
+    return ratio.numerator, ratio.denominator
+
+
+def resample_hashes(samples: np.ndarray, speed: float) -> list[tuple[int, int]]:
+    """Tape undo: resample the audio by s (undoes asetrate), then hash in full."""
+    up, down = resample_ratio(speed)
+    resampled = resample_poly(samples, up, down).astype(np.float32)
+    return fingerprint._hashes_from_chunks([resampled])
 
 
 # ---------------------------------------------------------------------------

@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from sceneit import index, ingest, synthetic, video_index
+from sceneit import audio_query, index, ingest, synthetic, video_index
 from sceneit.config import DEFAULT_SEED
 
 _FFMPEG_MISSING = shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None
@@ -62,7 +62,7 @@ def test_audio_index_and_query_decode_identically(film_and_clip, monkeypatch):
     inputs = {str(film), str(clip)}
     conn = index.open_db(tmp / "audio.db", create=True)
     built = _decodes_during(monkeypatch, inputs, lambda: index.build_film_index(conn, "f", film))
-    queried = _decodes_during(monkeypatch, inputs, lambda: index.query_index(conn, clip))
+    queried = _decodes_during(monkeypatch, inputs, lambda: audio_query.query_index(conn, clip))
     conn.close()
     assert len(built) == len(queried) == 1
     assert built == queried

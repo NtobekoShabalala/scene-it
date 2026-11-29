@@ -16,13 +16,14 @@ import math
 import statistics
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Callable, Iterable
 
 from sceneit import media
 from sceneit.distort import SPEED_FACTOR
-from sceneit.index import query_index
+from sceneit.audio_query import query_index
+from sceneit.index import ConfirmInfo
 from sceneit.ingest import raw_film_path
 from sceneit.video_index import query_video_index
 from sceneit.voting import FIT_REJECTED, MAX_REFITS
@@ -53,6 +54,20 @@ PATH_CSV_FIELDS = ("film", "start_s", "speed", "fit", "refits", "confidence", "l
 # Audio-only fields, after the per-path ones: raw counts for threshold work.
 AUDIO_EXTRA_CSV_COLUMNS = ("audio_tight_inliers", "audio_query_hashes", "audio_pair_votes")
 
+# Audio step-B1b fields (index.ConfirmInfo), after the extras: how the audio
+# query chose between step A and the confirmed speed candidates.
+# (field, parse, format)
+CONFIRM_FIELDS = (
+    ("route", str, ""), ("search_rank", int, ""), ("refine", str, ""),
+    ("a_confidence", float, ".6f"), ("a_tight_inliers", int, ""), ("a_query_hashes", int, ""),
+    ("b_film", str, ""), ("b_start_s", float, ".3f"), ("b_speed", float, ".5f"),
+    ("b_confidence", float, ".6f"), ("b_tight_inliers", int, ""), ("b_query_hashes", int, ""),
+    ("unrefined_start_s", float, ".3f"), ("unrefined_speed", float, ".5f"),
+    ("unrefined_confidence", float, ".6f"),
+)
+CONFIRM_CSV_COLUMNS = tuple(f"audio_{name}" for name, _, _ in CONFIRM_FIELDS)
+assert tuple(name for name, _, _ in CONFIRM_FIELDS) == tuple(f.name for f in fields(ConfirmInfo))
+
 _CLIP_CSV_COLUMNS = ("path", "film_id", "true_start", "distortion_type", "in_catalogue")
 
 
@@ -63,13 +78,17 @@ def _path_columns(fields: tuple[str, ...]) -> tuple[str, ...]:
 # One row per query in reports/<date>_<HHMM>_<split>_queries.csv.
 QUERY_CSV_COLUMNS = (
     _CLIP_CSV_COLUMNS + ("portrait",) + _path_columns(PATH_CSV_FIELDS) + AUDIO_EXTRA_CSV_COLUMNS
+    + CONFIRM_CSV_COLUMNS
 )
 
 # Older layouts read_queries_csv still accepts: experiment 4b (no pair
 # votes; audio confidence was pair votes / hashes), experiment 4 (no refits),
 # experiment 3 and the performance run (no speed, fit or audio counts), and
 # experiment 2 (also no portrait column). Missing fields are read as None,
-# never as a default.
+# never as a default. Experiment 4c up to B1b-prep: no step-B1b columns.
+EXP4C_QUERY_CSV_COLUMNS = (
+    _CLIP_CSV_COLUMNS + ("portrait",) + _path_columns(PATH_CSV_FIELDS) + AUDIO_EXTRA_CSV_COLUMNS
+)
 _EXP4_AUDIO_EXTRA = ("audio_tight_inliers", "audio_query_hashes")
 EXP4B_QUERY_CSV_COLUMNS = (
     _CLIP_CSV_COLUMNS + ("portrait",) + _path_columns(PATH_CSV_FIELDS) + _EXP4_AUDIO_EXTRA
@@ -166,6 +185,7 @@ class PathResult:
     tight_inliers: int | None = None    # audio only
     query_hashes: int | None = None     # audio only
     pair_votes: int | None = None       # audio only, from experiment 4c
+    confirm: ConfirmInfo | None = None  # audio only, from experiment 5 (step B1b)
 
 
 @dataclass(frozen=True)
@@ -304,6 +324,7 @@ def _timed_query(query_fn, conn, clip: Path, eligible: bool) -> PathResult:
         tight_inliers=result.tight_inliers if result is not None else None,
         query_hashes=result.query_hashes if result is not None else None,
         pair_votes=result.pair_votes if result is not None else None,
+        confirm=getattr(result, "confirm", None) if result is not None else None,
     )
 
 
@@ -494,6 +515,20 @@ def _path_csv_fields(result: PathResult) -> list[str]:
     ]
 
 
+def _confirm_csv_fields(info: ConfirmInfo | None) -> list[str]:
+    if info is None:
+        return [""] * len(CONFIRM_FIELDS)
+    return [_blank_if_none(getattr(info, name), fmt) for name, _, fmt in CONFIRM_FIELDS]
+
+
+def _confirm_from_csv(record: dict[str, str]) -> ConfirmInfo | None:
+    """ConfirmInfo back from a CSV row; None in older layouts or blank rows."""
+    if record.get("audio_route", "") == "":
+        return None
+    return ConfirmInfo(**{name: _optional(record[f"audio_{name}"], parse)
+                          for name, parse, _ in CONFIRM_FIELDS})
+
+
 def write_queries_csv(records: list[QueryRecord], path: Path) -> None:
     """One row per query, columns QUERY_CSV_COLUMNS, in manifest order.
 
@@ -516,6 +551,7 @@ def write_queries_csv(records: list[QueryRecord], path: Path) -> None:
                 _blank_if_none(r.audio.tight_inliers),
                 _blank_if_none(r.audio.query_hashes),
                 _blank_if_none(r.audio.pair_votes),
+                *_confirm_csv_fields(r.audio.confirm),
             ])
 
 
@@ -541,6 +577,7 @@ def _path_result_from_csv(record: dict[str, str], path: str, eligible: bool) -> 
         tight_inliers=_optional_field(record, f"{path}_tight_inliers", int),
         query_hashes=_optional_field(record, f"{path}_query_hashes", int),
         pair_votes=_optional_field(record, f"{path}_pair_votes", int),
+        confirm=_confirm_from_csv(record) if path == AUDIO else None,
     )
 
 
@@ -553,7 +590,7 @@ def read_queries_csv(
     orientation are re-derived exactly as run_query derives them (source-film
     audio, ffprobe of the clip), so a saved run can be re-scored under a new
     counting rule. Accepts the current columns and the older layouts
-    (EXP4B_, EXP4_, PRE_SPEED_ and LEGACY_QUERY_CSV_COLUMNS).
+    (EXP4C_, EXP4B_, EXP4_, PRE_SPEED_ and LEGACY_QUERY_CSV_COLUMNS).
     """
     by_path = {row.path.as_posix(): row for row in rows}
     records = []
@@ -562,6 +599,7 @@ def read_queries_csv(
         columns = tuple(reader.fieldnames or ())
         assert columns in (
             QUERY_CSV_COLUMNS,
+            EXP4C_QUERY_CSV_COLUMNS,
             EXP4B_QUERY_CSV_COLUMNS,
             EXP4_QUERY_CSV_COLUMNS,
             PRE_SPEED_QUERY_CSV_COLUMNS,

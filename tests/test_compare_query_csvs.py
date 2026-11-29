@@ -49,3 +49,15 @@ def test_different_columns_or_clips_are_errors(tmp_path):
         cq.differences(before, other_columns)
     with pytest.raises(cq.CompareError, match="clips differ"):
         cq.differences(before, other_clips)
+
+
+def test_common_columns_compares_shared_columns_and_lists_the_rest(tmp_path):
+    before = _write(tmp_path / "b.csv", [("a.mp4", "x", "10.0", "0.5")])
+    after = _write(tmp_path / "a.csv", [("a.mp4", "z", "10.0", "0.5", "B")],
+                   columns=COLUMNS + ("audio_route",))
+    with pytest.raises(cq.CompareError):
+        cq.report(before, after)                     # strict by default
+    lines = cq.report(before, after, common=True).splitlines()
+    assert lines[2] == "columns_not_compared[1]: audio_route"
+    assert lines[3] == "identical: 0/1"
+    assert "  a.mp4,audio_film,x,z" in lines

@@ -70,10 +70,6 @@ def test_speed_grid_contains_one_and_stays_in_range():
     assert below <= 1.25 < above and above / below == pytest.approx(1.01)
 
 
-def test_resample_ratio():
-    assert ms.resample_ratio(1.25) == (5, 4)
-
-
 @_SKIP_FFMPEG
 def test_peak_method_at_speed_one_reproduces_hashes_for_audio(tmp_path):
     film = tmp_path / "film.mp4"

@@ -1,0 +1,178 @@
+"""The audio query: step A, then the tape speed search and its confirm pass (B1b).
+
+1. Step A: the clip's hashes as they are, offset/line vote (index.query_decoded).
+2. Search (B1a): rescaled anchor-subset peaks at every tape grid speed
+   (speed_search.search_peaks). The search is fast but only ranks speeds.
+3. Pick CONFIRM_COUNT candidates from the ranked list, skipping any with the
+   same film within CANDIDATE_EXCLUSION_STEPS grid steps of one already
+   picked. A pick at exactly 1.0 (k = 0) is not confirmed: resampling by 1/1
+   reproduces step A's hashes, so it could only tie with A, and a tie goes
+   to A. It still uses up one pick.
+4. Confirm each pick at speed s: resample the audio by s (undoes asetrate),
+   hash in full, batched lookup, voting.best_line with its guard and refits.
+   After resampling the clip runs at about 1.0, so the fitted slope is near
+   1; overall speed = (actual ratio up/down) × slope. The start is the
+   line's intercept, which is film time at clip time 0 in both time bases.
+   Confidence = tight inliers / that pass's query hashes.
+5. Refine the best confirmed candidate once: if its line is fitted and
+   |slope − 1| > RESAMPLE_STEP_PCT / 2, confirm again at ratio × slope, and
+   keep whichever confirm has the higher confidence (a tie keeps the first).
+6. The final result is the highest confidence among step A and the confirms.
+   A tie goes to step A; among confirms, to the better search rank.
+
+The clip is decoded once (fingerprint.decode_clip_audio) and shared by
+every pass. See docs/notes.md (Speed confirm).
+"""
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import numpy as np
+
+from sceneit.fingerprint import ClipAudio, decode_clip_audio
+from sceneit.index import ConfirmInfo, QueryResult, query_decoded, query_hashes_result
+from sceneit.speed_search import (RESAMPLE_STEP_PCT, TAPE_STEP_PCT, SpeedCandidate,
+                                  resample_hashes, resample_ratio, search_peaks)
+from sceneit.voting import FIT_LINE
+
+# Candidates confirmed per query. Set by the task; the budget rule (median
+# audio query ≤ 2 s on dev) lowers it to 2 if 3 is over budget.
+CONFIRM_COUNT = 3
+
+# A candidate with the same film within this many tape grid steps of an
+# already picked one is skipped: neighbouring speeds of one true speed.
+# Set by the task.
+CANDIDATE_EXCLUSION_STEPS = 2
+
+# The refine runs when the confirm's fitted slope is further from 1.0 than
+# half the resample method's grid step (B0): beyond that, B0's survival at
+# the resampled speed is below the step rule's 0.80.
+REFINE_SLOPE_TOLERANCE = RESAMPLE_STEP_PCT / 2 / 100
+
+ROUTE_A = "A"
+ROUTE_B = "B"
+REFINE_NONE = "none"
+REFINE_RAN = "ran"    # refine ran, the first confirm was kept
+REFINE_KEPT = "kept"  # refine ran and its confirm was kept
+
+
+@dataclass(frozen=True)
+class Confirmed:
+    """One confirm pass: the search rank it came from and its result."""
+
+    search_rank: int       # 1-based rank in the search list
+    ratio: float           # actual resample factor up / down
+    slope: float           # fitted slope in resampled time
+    result: QueryResult    # speed already overall (ratio × slope)
+
+
+def pick_candidates(candidates: list[SpeedCandidate], count: int,
+                    exclusion_steps: int) -> list[tuple[int, SpeedCandidate]]:
+    """(search rank, candidate) for up to count distinct candidates, best first.
+
+    Walks the ranked list; skips score-0 entries and any entry with the same
+    film within exclusion_steps grid steps of one already picked.
+    """
+    picked: list[tuple[int, SpeedCandidate]] = []
+    for rank, candidate in enumerate(candidates, start=1):
+        if len(picked) == count:
+            break
+        if candidate.score == 0:
+            continue
+        if any(p.film_id == candidate.film_id and abs(p.k - candidate.k) <= exclusion_steps
+               for _, p in picked):
+            continue
+        picked.append((rank, candidate))
+    return picked
+
+
+def confirm(conn: sqlite3.Connection, samples: np.ndarray, speed: float,
+            search_rank: int) -> Confirmed | None:
+    """Resample by speed, hash in full, vote as step A. None without a film."""
+    up, down = resample_ratio(speed)
+    ratio = up / down
+    result = query_hashes_result(conn, resample_hashes(samples, speed))
+    if result is None or result.film_id is None:
+        return None
+    return Confirmed(search_rank=search_rank, ratio=ratio, slope=result.speed,
+                     result=replace(result, speed=ratio * result.speed))
+
+
+def _confirm_key(c: Confirmed) -> tuple[float, int]:
+    """Higher confidence first, then the better search rank."""
+    return (-c.result.confidence, c.search_rank)
+
+
+def needs_refine(c: Confirmed) -> bool:
+    return c.result.fit == FIT_LINE and abs(c.slope - 1.0) > REFINE_SLOPE_TOLERANCE
+
+
+def refine(conn, samples, best: Confirmed) -> tuple[Confirmed, str]:
+    """(confirm to keep, REFINE_*): one more confirm at ratio × slope if needed."""
+    if not needs_refine(best):
+        return best, REFINE_NONE
+    again = confirm(conn, samples, best.ratio * best.slope, best.search_rank)
+    if again is not None and again.result.confidence > best.result.confidence:
+        return again, REFINE_KEPT
+    return best, REFINE_RAN
+
+
+def confirm_candidates(conn, audio: ClipAudio, picks) -> list[Confirmed]:
+    """Confirm every pick except one at exactly 1.0 (k = 0)."""
+    confirmed = (confirm(conn, audio.samples, c.speed, rank) for rank, c in picks if c.k != 0)
+    return [c for c in confirmed if c is not None]
+
+
+def _confirm_info(a: QueryResult, best: Confirmed | None, before: Confirmed | None,
+                  route: str, refine_state: str) -> ConfirmInfo:
+    info = ConfirmInfo(
+        route=route,
+        search_rank=best.search_rank if route == ROUTE_B else None,
+        refine=refine_state,
+        a_confidence=a.confidence, a_tight_inliers=a.tight_inliers, a_query_hashes=a.query_hashes,
+    )
+    if best is not None:
+        b = best.result
+        info = replace(info, b_film=b.film_id, b_start_s=b.start_s, b_speed=b.speed,
+                       b_confidence=b.confidence, b_tight_inliers=b.tight_inliers,
+                       b_query_hashes=b.query_hashes)
+    if refine_state != REFINE_NONE:
+        u = before.result
+        info = replace(info, unrefined_start_s=u.start_s, unrefined_speed=u.speed,
+                       unrefined_confidence=u.confidence)
+    return info
+
+
+def choose(a: QueryResult, confirmed: list[Confirmed], conn, samples) -> QueryResult:
+    """Step A or the best (refined) confirm; a tie goes to step A."""
+    if not confirmed:
+        return replace(a, confirm=_confirm_info(a, None, None, ROUTE_A, REFINE_NONE))
+    first = min(confirmed, key=_confirm_key)
+    best, refine_state = refine(conn, samples, first)
+    route = ROUTE_B if best.result.confidence > a.confidence else ROUTE_A
+    info = _confirm_info(a, best, first, route, refine_state)
+    winner = best.result if route == ROUTE_B else a
+    return replace(winner, confirm=info)
+
+
+def query_decoded_with_speed(conn: sqlite3.Connection, audio: ClipAudio,
+                             confirm_count: int = CONFIRM_COUNT) -> QueryResult | None:
+    """Steps A, search, confirm, refine and the final choice on a decoded clip."""
+    a = query_decoded(conn, audio)
+    if a is None:
+        return None
+    search = search_peaks(conn, audio.peaks, TAPE_STEP_PCT)
+    picks = [] if search is None else pick_candidates(
+        search.candidates, confirm_count, CANDIDATE_EXCLUSION_STEPS)
+    return choose(a, confirm_candidates(conn, audio, picks), conn, audio.samples)
+
+
+def query_index(conn: sqlite3.Connection, clip_path: Path | str) -> QueryResult | None:
+    """The audio query on a clip file (decoded once). None when the clip has
+    no audio or no hashes; otherwise always a result, whatever its confidence."""
+    audio = decode_clip_audio(clip_path)
+    if audio is None:
+        return None
+    return query_decoded_with_speed(conn, audio)

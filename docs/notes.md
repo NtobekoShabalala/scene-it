@@ -15,6 +15,7 @@ reimplemented from the paper or text, never copied from a reference repository.
 | Multi-index hashing (split hash into bands, probe each band within ⌊r/m⌋ bits) | `sceneit/video_index.py` | Norouzi, M., Punjani, A., Fleet, D. J. (2012). Fast Search in Hamming Space with Multi-Index Hashing. *Proc. CVPR 2012*, pp. 3108–3115. | Claude / Ntobeko |
 | Line-fit voting: offset vote (Wang 2003) extended with a slope search over a log-spaced speed grid, then a least-squares line fit | `sceneit/voting.py` | Offset vote: Wang (2003), as above. Slope search and grid step: our extension (derivation in "Line-fit voting"). Least squares: standard linear regression (`numpy.polyfit`). Pruned counting (raw count as an upper bound on distinct voters, a branch-and-bound cut): our own derivation, no paper. | Claude / Ntobeko |
 | Speed search (step B1a): undo a tape speed-up by rescaling peaks (frame × s, bin / s) at every grid speed, hash a fixed anchor subset, look each distinct hash up once, vote each speed only at its own slope | `sceneit/speed_search.py`, `sceneit/index.py` (`lookup_hash_rows`) | Hashing and offset vote: Wang (2003), as above. Peak rescaling, anchor subset and slope lock: our own extension, no paper; measured in step B0 (`scripts/measure_speed_rescale.py`). | Claude / Ntobeko |
+| Speed confirm (step B1b): resample the clip's audio at the search's top candidates (undoes a tape speed-up), hash in full, line vote; refine once; keep the highest confidence of step A and the confirms | `sceneit/audio_query.py` | Hashing and vote: Wang (2003), as above. Resampling: polyphase resampling (`scipy.signal.resample_poly`). Candidate picking, refine and choice: our own, no paper. | Claude / Ntobeko |
 | Wilson score interval | `sceneit/evaluate.py` | Wilson, E. B. (1927). *JASA* 22(158):209–212. | Claude / Ntobeko |
 
 Fill a row before or with the code that implements the idea. An empty row means
@@ -314,6 +315,48 @@ the same cell layout, pruning and exact distinct-voter count as `_winner`.
 No best-so-far is shared across speeds, because a shared bar would make the
 losing speeds' scores inexact. Candidates are sorted by score, then film_id,
 then speed nearest 1.0 (|k|), then lower speed.
+
+## Speed confirm (`sceneit/audio_query.py`, step B1b, experiment 5)
+
+The search (above) only ranks speeds: its hashes come from a 1/64 anchor
+subset and rounded peaks. The confirm pass checks its best candidates with
+the method B0 found keeps 4× more true hashes: resampling.
+
+**Order per audio query** (one decode shared by every pass):
+1. Step A, unchanged (`index.query_decoded`).
+2. Search at `TAPE_STEP_PCT` = 0.42130 % (150 speeds). Logged constant from
+   B0's rule, `reports/2026-11-29_0827_speed_rescale.csv`;
+   `scripts/measure_speed_search.py` fails if the CSV disagrees.
+3. **Pick** `CONFIRM_COUNT` = 3 candidates down the ranked list. Score-0
+   entries are skipped, and so is any entry with the same film within
+   `CANDIDATE_EXCLUSION_STEPS` = 2 grid steps of one already picked, because
+   neighbouring speeds of one true speed would waste confirms. A pick at
+   exactly 1.0 (k = 0) is not confirmed: resampling by 1/1 reproduces step
+   A's hashes, so it can only tie with A, and the tie goes to A. It still
+   uses up a pick.
+4. **Confirm** at speed s:
+   - resample by `resample_ratio(s)` (`Fraction.limit_denominator(1000)`),
+     which makes the clip about s times longer and its pitch s times lower,
+     undoing `asetrate`;
+   - hash in full, batched lookup, `voting.best_line` with its guard and
+     refits;
+   - the actual factor is a = up/down, so overall speed = a × fitted slope;
+   - start = the line's intercept: film time at clip time 0, the same in
+     resampled and clip time;
+   - confidence = tight inliers / that pass's query hashes.
+5. **Refine** the best confirm (highest confidence, then better search rank)
+   once, if its line is fitted and |slope − 1| > `RESAMPLE_STEP_PCT` / 2
+   (0.13723 % / 2, the resample step from the same B0 rule). It confirms
+   again at a × slope and keeps the higher confidence; a tie keeps the first.
+   Motivating case: `felix_busts_a_bubble_309.6s_speed125`, where the search
+   found the right film 0.45 % too slow.
+6. **Final:** the highest confidence among step A and the best confirm. A tie
+   goes to step A.
+
+The passes have different hash counts: a resampled clip is about s times
+longer, so it has more hashes. Their confidence ratios are therefore not
+like for like, and `scripts/speed_confirm_report.py` lists tight inliers and
+hash counts side by side for close calls.
 
 ## Fusion
 

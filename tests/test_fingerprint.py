@@ -32,7 +32,7 @@ from sceneit.index import (
     QueryResult,
     build_film_index,
     open_db,
-    query_index,
+    query_step_a,
 )
 from sceneit.ingest import cut_clip
 
@@ -202,7 +202,7 @@ def test_query_returns_correct_film(tmp_path):
     n_hashes = build_film_index(conn, "test_film", film_path)
     assert n_hashes > 0, "synthetic film produced no hashes — check audio generation"
 
-    result = query_index(conn, clip_path)
+    result = query_step_a(conn, clip_path)
     conn.close()
 
     assert result is not None, (
@@ -217,13 +217,13 @@ def test_query_returns_correct_film(tmp_path):
 
 
 @_SKIP_FFMPEG
-def test_query_index_always_returns_result_for_unindexed_film(tmp_path):
-    """query_index returns a QueryResult (not None) even when no film matches.
+def test_query_step_a_always_returns_result_for_unindexed_film(tmp_path):
+    """query_step_a returns a QueryResult (not None) even when no film matches.
 
-    The caller — not query_index — decides whether confidence is good enough.
+    The caller — not query_step_a — decides whether confidence is good enough.
     When no DB rows match any query hash, film_id is None and confidence is 0.
     When some rows match (hash collisions from a different film), confidence
-    is low but film_id is set.  Either way query_index never returns None for
+    is low but film_id is set.  Either way query_step_a never returns None for
     a clip that has audio.
     """
     # Build an index from film A.
@@ -240,12 +240,12 @@ def test_query_index_always_returns_result_for_unindexed_film(tmp_path):
     clip_b = tmp_path / "clip_b.mp4"
     cut_clip(film_b, clip_b, start_s=0.0, duration_s=10.0)
 
-    result = query_index(conn, clip_b)
+    result = query_step_a(conn, clip_b)
     conn.close()
 
     # Must return something (not None) because the clip has audio.
     assert result is not None, (
-        "query_index returned None for a clip with audio — it should always "
+        "query_step_a returned None for a clip with audio — it should always "
         "return a QueryResult so the CLI can report best confidence"
     )
     # The confidence must be low (the clip does not come from any indexed film).
@@ -277,7 +277,7 @@ def test_no_match_output_shape(tmp_path, capsys):
     from sceneit.index import _SCHEMA
     conn.executescript(_SCHEMA)
     build_film_index(conn, "film_a", film_a)
-    result = query_index(conn, clip_b)
+    result = query_step_a(conn, clip_b)
     conn.close()
 
     assert result is not None
@@ -334,4 +334,4 @@ def test_decode_clip_audio_without_audio_is_none(tmp_path):
                     f"color=black:size=128x{media.VIDEO_HEIGHT}:rate={media.VIDEO_FPS}:duration=2",
                     "-an", str(path)], check=True, capture_output=True)
     assert fp.decode_clip_audio(path) is None
-    assert query_index(None, path) is None
+    assert query_step_a(None, path) is None

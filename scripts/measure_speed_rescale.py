@@ -42,15 +42,14 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import resample_poly
 
 from sceneit import evaluate, fingerprint, index, ingest, media, voting
 from sceneit.fingerprint import clip_peaks, clip_samples
-from sceneit.speed_search import STRETCH, TAPE, anchor_mask, peak_hashes, speed_grid
+from sceneit.speed_search import (STRETCH, TAPE, anchor_mask, peak_hashes, resample_hashes,
+                                  speed_grid)
 from sceneit.config import DEFAULT_SEED
 from sceneit.distort import SPEED_FACTOR
 
@@ -84,10 +83,6 @@ STEP_CANDIDATES_PCT = (0.25, 0.5, 1.0, 2.0)
 # Search pass: every N-th distinct original peak frame is an anchor frame.
 SEARCH_ANCHOR_EVERY = (1, 2, 4, 8, 16)
 
-# resample_poly up/down: Fraction(s).limit_denominator(this). Set by the task;
-# the ratio error is below 1e-6, far under the smallest δ measured.
-RESAMPLE_MAX_DENOMINATOR = 1000
-
 # Lookup cost: ms per 1 000 query hashes, the least-squares slope in
 # reports/2026-11-29_0020_audio_profile.csv (scaling, lookup vs query_hashes).
 LOOKUP_MS_PER_1000_HASHES = 21.28
@@ -103,19 +98,6 @@ HIGH_QUANTILE = 0.75
 # ---------------------------------------------------------------------------
 # Hashing at a candidate speed
 # ---------------------------------------------------------------------------
-
-
-def resample_ratio(speed: float) -> tuple[int, int]:
-    """(up, down) for resample_poly: the clip becomes `speed` times longer."""
-    ratio = Fraction(speed).limit_denominator(RESAMPLE_MAX_DENOMINATOR)
-    return ratio.numerator, ratio.denominator
-
-
-def resample_hashes(samples: np.ndarray, speed: float) -> list[tuple[int, int]]:
-    """Tape only: resample the audio by s (undoes asetrate), then hash normally."""
-    up, down = resample_ratio(speed)
-    resampled = resample_poly(samples, up, down).astype(np.float32)
-    return fingerprint._hashes_from_chunks([resampled])
 
 
 def check_identity(path: Path, peaks: np.ndarray) -> None:

@@ -812,3 +812,95 @@ Before / after (M1 8 GB, `sceneit evaluate`, one run each):
 Verdict: audio median −98 ms (−24%), p90 −124 ms; results identical on every clip. Video is unchanged within single-run noise (not touched).
 
 Not changed: `scripts/profile_audio_query.py` still copies the old per-hash lookup loop for its staged timing, so its stages no longer mirror `query_index` (its `same_result` check still works). Proposed: update it later.
+
+### 2026-11-29 — Speed confirm pass in the audio query (experiment 5, step B1b)
+
+Change (`sceneit/audio_query.py`, see docs/notes.md, "Speed confirm"):
+- **Every audio query:** step A, then the B1a tape search (`TAPE_STEP_PCT` = 0.42130 %, 150 speeds), then confirm the top `CONFIRM_COUNT` = 3 distinct candidates.
+- **Pick:** same film within ±2 grid steps of a picked one is skipped; score-0 entries are skipped; a pick at exactly 1.0 (k = 0) is not confirmed.
+- **Confirm:** resample by the candidate speed, hash in full, batched lookup, `best_line`. Overall speed = actual ratio × fitted slope; confidence = tight inliers / that pass's hashes.
+- **Refine:** the best confirm once, if fitted and |slope − 1| > 0.13723 % / 2.
+- **Final:** highest confidence of step A and the best confirm; a tie goes to A.
+- **Thresholds:** unchanged (audio 0.005).
+- **Index:** unchanged (236.0 MB).
+
+Commands:
+- `caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`
+- `.venv/bin/python scripts/negative_confidence.py reports/2026-11-29_0922_dev_queries.csv reports/2026-11-29_0938_dev_queries.csv`
+- `.venv/bin/python scripts/speed_confirm_report.py reports/2026-11-29_0922_dev_queries.csv reports/2026-11-29_0938_dev_queries.csv`
+- `.venv/bin/python scripts/compare_query_csvs.py --common-columns reports/2026-11-29_0922_dev_queries.csv reports/2026-11-29_0938_dev_queries.csv`
+
+Seed: 1234
+
+Data: split == dev, 387 queries. Before: `reports/2026-11-29_0922_dev_queries.csv` (B1b-prep, step A only). After: `reports/2026-11-29_0938_dev_queries.csv`.
+
+Audio film recall and located recall per distortion (n, Wilson 95 %). Video is unchanged and not shown.
+
+| distortion | n | film before | film after | located before | located after |
+|---|---|---|---|---|---|
+| clean | 30 | 1.000 [0.886–1.000] | 1.000 [0.886–1.000] | 1.000 | 1.000 |
+| crop916c | 30 | 1.000 | 1.000 | 1.000 | 1.000 |
+| crop916o | 30 | 1.000 | 1.000 | 1.000 | 1.000 |
+| grade | 30 | 1.000 | 1.000 | 1.000 | 1.000 |
+| resound | 30 | 0.000 [0.000–0.114] | 0.000 [0.000–0.114] | 0.000 | 0.000 |
+| **speed125** | 30 | **0.000 [0.000–0.114]** | **1.000 [0.886–1.000]** | **0.000** | **1.000 [0.886–1.000]** |
+| speed125p | 30 | 1.000 | 1.000 | 1.000 | 1.000 |
+| crop916c+speed125p | 30 | 1.000 | 1.000 | 1.000 | 1.000 |
+| crop916o+grade+resound | 30 | 0.000 | 0.000 | 0.000 | 0.000 |
+| all | 270 | 0.667 [0.608–0.720] | **0.778 [0.724–0.823]** | 0.667 | 0.778 [0.724–0.823] |
+
+Single distortions improve only on speed125. The stacked rows are unchanged (crop916c+speed125p is a stretch, which step A already handles; crop916o+grade+resound has replaced audio).
+
+speed125 detail (n = 30, all located):
+- **Speed error:** median 0.013 %, max 0.030 % (evaluate's speed table: 0.0002). Step A was 17.9 % off on the 12 clips where it found the film.
+- **Start error:** median 0.001 s, max 0.023 s (evaluate: mean 0.007 s).
+- **Winner:** route B on 30/30; search rank 1 on 29, rank 3 on 1 (`big_buck_bunny_124.2s`, B1a's weak clip).
+- **Refine:** kept on 2. On `felix_busts_a_bubble_309.6s` the first confirm was already located (start 309.537, speed 1.25024) at confidence 0.046; the refine raised it to 0.658.
+- **Confidence:** lowest correct 0.2219.
+
+Failures (audio):
+- **Wrong-film:** 0/270 before and after, 0.000 [0.000–0.014].
+- **False-accept:** 0/72 before and after, 0.000 [0.000–0.051].
+- **Highest negative confidence (tight):** 0.0012 before and after (n = 44); the highest B confirm on a negative is 0.0004.
+- **Positives with replaced audio** (resound, in catalogue): highest final confidence 0.0009.
+- **Caveat:** the audio negatives are caminandes plus resound clips only. gertie_the_dinosaur's own track is digital silence, so its non-resound clips give no hashes. False-accept evidence is thin.
+
+Lowest audio confidence of a correct-film match (before → after): clean / crop916c / crop916o / grade 0.2918 → 0.3087 (one segment, see below); speed125p and crop916c+speed125p 0.0208 → 0.0208; speed125 none above 0 (12 film-correct at 0.0000) → 0.2219.
+
+Changed clips (audio film, start or speed): **116/387**.
+- **30:** speed125, miss → located.
+- **4:** `cosmos_laundromat_383.3s` clean/crop916c/crop916o/grade, located → located.
+  - B won at search rank 5 with refine kept: confidence 0.2918 → 0.3087, start 383.334 → 383.333, speed 0.99993 → 1.00002.
+  - The candidate was near 1.0 and its refine resampled by a ratio just off 1/1. That gave 4 558 against A's 4 303 tight inliers on almost the same hash count (14 766 against 14 748).
+- **82:** below-threshold guesses that changed but kept their outcome: misses stay misses, true rejects stay true rejects, ineligible (the_immigrant resound) stays ineligible.
+
+Route and refine (`speed_confirm_report.py`):
+- **B wins:** speed125 34/34 including its 4 negatives (30/30 in catalogue); clean, crop and grade 5/34 each (the 4 negatives + cosmos 383.3); resound 30/43 and crop916o+grade+resound 30/43 (all below threshold); speed125p 1/34.
+- **Refine ran:** 33/34 clean clips and speed125p, 6/34 speed125. On clean clips the best confirm is usually a wrong-speed candidate whose fit leaves |slope − 1| large, so the refine runs on noise. It cost latency and changed only below-threshold guesses.
+- **Refine kept and helped** (kept, the clip became located or its speed error fell): speed125 2, and 1 per clean variant (cosmos 383.3).
+  - On speed125, both clips were already located before the refine; it mainly raised confidence: felix_216.4s 0.106 → 0.726, felix_309.6s 0.046 → 0.658.
+  - Speed error: 0.008 % → 0.001 % and 0.019 % → 0.017 %.
+
+Close calls (B won, or B ≥ 0.8 × A): 146 rows, almost all noise against noise (both confidences ≤ 0.001). The ones above the threshold:
+
+| clip | route | A tight / hashes | A conf | B tight / hashes | B conf |
+|---|---|---|---|---|---|
+| speed125, 30 in-catalogue clips | B | 0–6 / 7 370–13 679 | ≤ 0.0005 | 3 430–8 999 / 10 011–16 794 | 0.222–0.726 |
+| cosmos_383.3s clean (×4 variants) | B | 4 303 / 14 748 | 0.2918 | 4 558 / 14 766 | 0.3087 |
+| 5 clean segments (×4 variants), e.g. big_buck_bunny_406.9s | A (tie) | 6 704 / 14 163 | 0.4733 | 6 704 / 14 163 | 0.4733 |
+
+In the tie rows the refine resampled by exactly 1/1, so B reproduced A's pass and the tie went to A. On speed125 the resampled pass has about 1.28× A's hash count, but B's tight inliers are 600–9 000× A's, so the ratio difference does not decide anything.
+
+Latency (M1 8 GB, `sceneit evaluate`, n = 387):
+
+| | before | after | budget |
+|---|---|---|---|
+| audio median | 312.4 ms | **1260.6 ms** | ≤ 2 000 ms |
+| audio p90 | 427.2 ms | **1687.9 ms** | ≤ 3 000 ms |
+| audio max | 3354.0 ms | 3387.5 ms | (first, cold query) |
+
+Within budget with 3 confirms, so the 2-confirm fallback was not run.
+
+Verdict: the confirm pass solves tape speed for audio. speed125 audio goes from 0/30 to 30/30 located, with speed within 0.03 % and start within 0.023 s. Wrong-film and false-accept stay at 0, and the noise ceiling is unchanged (0.0012, against 0.2219 for the weakest speed125 match). Cost: 4× audio latency (312 → 1261 ms median), still within budget. Every other change is a below-threshold guess, except one clean segment whose already-located result moved by 1 ms.
+
+Not tried: skipping the search when step A is already confident, and not refining a confirm that cannot beat A. Both would cut the latency on clean clips; proposed, not built.

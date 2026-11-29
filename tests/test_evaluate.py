@@ -7,6 +7,7 @@ import pytest
 
 from sceneit import evaluate
 from sceneit.distort import SPEED_FACTOR
+from sceneit.index import ConfirmInfo
 from sceneit.voting import MAX_REFITS
 from sceneit.evaluate import AUDIO, VIDEO, ManifestRow, PathResult, Proportion, QueryRecord
 
@@ -26,7 +27,7 @@ def _row(film="film_a", distortion="clean", in_catalogue=True, start=10.0):
 
 def _result(returned="film_a", start=10.0, confidence=0.5, eligible=True, ms=100.0,
             speed=None, fit=None, tight_inliers=None, query_hashes=None, refits=None,
-            pair_votes=None):
+            pair_votes=None, confirm=None):
     return PathResult(
         eligible=eligible,
         film=returned,
@@ -39,6 +40,7 @@ def _result(returned="film_a", start=10.0, confidence=0.5, eligible=True, ms=100
         tight_inliers=tight_inliers,
         query_hashes=query_hashes,
         pair_votes=pair_votes,
+        confirm=confirm,
     )
 
 
@@ -259,7 +261,8 @@ def test_csv_columns_have_one_block_per_path():
         "video_film", "video_start_s", "video_speed", "video_fit", "video_refits",
         "video_confidence", "video_latency_ms",
         "audio_tight_inliers", "audio_query_hashes", "audio_pair_votes",
-    )
+    ) + evaluate.CONFIRM_CSV_COLUMNS
+    assert evaluate.CONFIRM_CSV_COLUMNS[:3] == ("audio_route", "audio_search_rank", "audio_refine")
 
 
 def test_write_queries_csv_never_overwrites(tmp_path):
@@ -449,3 +452,38 @@ def test_read_queries_csv_exp4b_columns_read_pair_votes_as_none(tmp_path, probes
     (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
     assert record.audio.pair_votes is None
     assert record.audio.refits == 1 and record.audio.tight_inliers == 40
+
+
+def test_read_queries_csv_round_trips_confirm_info(tmp_path, probes):
+    rows = [_row(start=10.0), _row(film="film_b", distortion="speed125", start=20.0)]
+    a_won = ConfirmInfo(route="A", search_rank=None, refine="none", a_confidence=0.5,
+                        a_tight_inliers=40, a_query_hashes=80)
+    b_won = ConfirmInfo(route="B", search_rank=2, refine="kept", a_confidence=0.001,
+                        a_tight_inliers=1, a_query_hashes=900, b_film="film_b", b_start_s=20.125,
+                        b_speed=1.25012, b_confidence=0.25, b_tight_inliers=290,
+                        b_query_hashes=1160, unrefined_start_s=20.5, unrefined_speed=1.24412,
+                        unrefined_confidence=0.125)
+    records = [
+        _record(rows[0], start=10.25, confidence=0.5, speed=1.0, fit="fitted", refits=0,
+                tight_inliers=40, query_hashes=80, pair_votes=44, confirm=a_won),
+        _record(rows[1], returned="film_b", start=20.125, confidence=0.25, speed=1.25012,
+                fit="fitted", refits=1, tight_inliers=290, query_hashes=1160, pair_votes=300,
+                confirm=b_won),
+    ]
+    out = tmp_path / "q.csv"
+    evaluate.write_queries_csv(records, out)
+    assert evaluate.read_queries_csv(out, rows, {"film_a": True, "film_b": True}) == records
+
+
+def test_read_queries_csv_exp4c_columns_read_confirm_as_none(tmp_path, probes):
+    row = _row()
+    out = tmp_path / "exp4c.csv"
+    with out.open("w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(evaluate.EXP4C_QUERY_CSV_COLUMNS)
+        writer.writerow([row.path.as_posix(), "film_a", "10.000", "clean", "true", "false",
+                         "film_a", "10.000", "1.00000", "fitted", "1", "0.500000", "1.0",
+                         "film_a", "10.200", "1.00000", "fitted", "0", "0.900000", "2.0",
+                         "40", "80", "44"])
+    (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
+    assert record.audio.confirm is None and record.audio.pair_votes == 44

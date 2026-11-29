@@ -8,7 +8,7 @@ Implements the algorithm from:
 Reimplemented from the paper; not copied from any reference repository.
 
 Index path: hashes_for_audio → build_film_index (sceneit/index.py)
-Query path: hashes_for_audio → query_index (sceneit/index.py)
+Query path: decode_clip_audio → clip_hashes → query_step_a (sceneit/index.py), inside sceneit.audio_query.query_index
 
 All constants below are placeholders derived from the paper's description.
 They will be tuned on split=dev once recall data exists; changing them

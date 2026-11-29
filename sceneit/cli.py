@@ -26,7 +26,8 @@ import numpy as np
 
 from sceneit import evaluate
 from sceneit.config import DEFAULT_SEED
-from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, QueryResult, open_db, query_index
+from sceneit.audio_query import query_index
+from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, QueryResult, open_db
 from sceneit.ingest import film_duration
 from sceneit.video_index import (
     VIDEO_CONFIDENCE_THRESHOLD,

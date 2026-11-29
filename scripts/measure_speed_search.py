@@ -34,7 +34,7 @@ import measure_speed_rescale as b0
 from sceneit import evaluate, fingerprint, index, media
 from sceneit.config import DEFAULT_SEED
 from sceneit.fingerprint import clip_peaks, clip_samples
-from sceneit.speed_search import TAPE, SpeedCandidate, search_hashes, search_speeds, speed_grid
+from sceneit.speed_search import TAPE, TAPE_STEP_PCT, SpeedCandidate, search_hashes, search_speeds, speed_grid
 
 REPORTS_DIR = Path("reports")
 
@@ -51,6 +51,9 @@ CLEAN = "clean"
 PER_HASH_BATCH = 1
 
 P90 = 0.9
+
+# speed_search.TAPE_STEP_PCT is logged to this many decimals.
+STEP_DECIMALS = 5
 
 
 # ---------------------------------------------------------------------------
@@ -282,6 +285,11 @@ def main() -> None:
 
     survival_csv = b0._source(args.survival_csv, "*_speed_rescale.csv", "--survival-csv")
     step_pct = b0.steps(b0.read_survival_csv(survival_csv), 0.5)[(TAPE, b0.PEAK)].step_pct
+    if round(step_pct, STEP_DECIMALS) != TAPE_STEP_PCT:
+        print(f"error: step from {survival_csv.as_posix()} is {step_pct:.7f}%, "
+              f"speed_search.TAPE_STEP_PCT is {TAPE_STEP_PCT}%")
+        print("help[1]:\n  Update TAPE_STEP_PCT (and its comment) or pass the B0 CSV it came from")
+        sys.exit(1)
     conn = index.open_db(args.db)
     rows = eligible_rows(args.manifest, args.split)
 

@@ -43,6 +43,18 @@
   - **Results:** per clip identical (387/387 against `reports/2026-11-29_0901_dev_queries.csv`).
   - **Latency:** audio median 410 → 312 ms, p90 551 → 427 ms (`reports/2026-11-29_0922_dev_queries.csv`). Entry in docs/experiments.md.
 
+- Experiment 5 — speed confirm pass in the audio query (step B1b, 2026-11-29). Not committed yet.
+  - **Code:** `sceneit/audio_query.py`. Step A, then the B1a search, then confirm the top 3 by resampling, refine the best once, keep the highest confidence (a tie goes to A). `index.query_index` → `query_step_a`.
+  - **CSV:** `QueryResult.confirm` / `index.ConfirmInfo` → 15 new `audio_*` columns.
+  - **Constants:** `speed_search.TAPE_STEP_PCT = 0.42130` and `RESAMPLE_STEP_PCT = 0.13723` (logged from B0).
+  - **Scripts:** `scripts/speed_confirm_report.py`; `compare_query_csvs.py --common-columns`.
+  - **Result** (`reports/2026-11-29_0938_dev_queries.csv`):
+    - audio speed125 0/30 → 30/30 located (speed error ≤ 0.03 %, start ≤ 0.023 s); every other distortion's recall unchanged;
+    - wrong-film 0/270 and false-accept 0/72 unchanged; negative max 0.0012 unchanged;
+    - audio latency median 312 → 1261 ms, p90 427 → 1688 ms (budget 2 s / 3 s).
+  - **Caveat:** audio negatives are caminandes + resound only (gertie's own audio is silent).
+  - Entry in docs/experiments.md.
+
 ## Catalogue decision (fixed; do not change after seeing results)
 - Indexed (7): big_buck_bunny, cosmos_laundromat, tears_of_steel,
   felix_busts_a_bubble, one_week, the_immigrant, the_skeleton_dance.
@@ -137,22 +149,22 @@
 
     B0's estimate was about 692 ms. With step A (about 435 ms), that totals about 870 ms, leaving about 1.1 s of the 2 s median budget for B1b.
   - **Identity:** a fresh evaluate (`reports/2026-11-29_0901_dev_queries.csv`) against `reports/2026-11-29_0439_dev_queries.csv` gives `identical: 387/387`.
-  - **Next (B1b):** confirm the top 2 by resampling the audio and hashing it in full. Open questions:
-    - Should the step become a package constant?
-    - Does felix-type near-miss speed (±2 steps) survive resample confirmation (B0: resample step 0.137 %)? Maybe confirm at the top speeds' neighbours too.
+  - **B1b** is done (experiment 5, see Done).
+- Proposed from experiment 5 (not built, each to be measured on dev):
+  - skip the search when step A is already confident;
+  - do not refine a confirm that cannot beat A. On clean clips the refine ran 33/34 times on noise.
+- `scripts/profile_audio_query.py` profiles step A only (`index.query_step_a`). Its stages still copy the old per-hash lookup; update it before profiling B1b.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0012, wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;
   - video portrait: negatives reach 0.14, which overlaps correct off-centre matches.
 
   See experiments 1–2.
-- Speed handling step 2: audio hashes under speed change (speed125 is still 0/30). Not started.
 - Proposed from experiment 4 (not built), each to be measured on dev:
   - audio voting latency.
 - Portrait video queries are still ~800 ms (they fetch all window rows); profile before changing anything.
 - Decide whether to delete `data/video_index_stride4_exp3.db` (exp 3's index, old schema, 87 MB) now that the identity check has passed.
 - felix_busts_a_bubble_402.7s_crop916c+speed125p is still 84 s off on video (right film, wrong place, fit rejected).
-- Tape speed (speed125) shifts pitch, so audio hash frequencies need scaling too, not only offsets (step 2).
 - Open question: replacement audio in data/audio/ is Artlist preview
   downloads, unlicensed. Local testing only; replace before publishing or
   sharing any re-soundtracked clip or result that includes them.
