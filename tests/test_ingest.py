@@ -230,3 +230,48 @@ def test_raw_film_path_falls_back_to_mpg(tmp_path):
 def test_raw_film_path_missing_film_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         ingest.raw_film_path("film", tmp_path)
+
+
+# --- fill_segment_starts (step N: more negative segments) -------------------
+
+
+def _overlap_free(starts):
+    ordered = sorted(starts)
+    return all(b - a >= ingest.CLIP_DURATION_SECONDS for a, b in zip(ordered, ordered[1:]))
+
+
+def test_fill_segment_starts_caminandes_one_per_12s_gap():
+    # Story end 136 s; existing every 22 s: three 12 s gaps, one segment each.
+    assert ingest.fill_segment_starts([30.0, 52.0, 74.0, 96.0], 136.0, 20) == [41.0, 63.0, 85.0]
+
+
+def test_fill_segment_starts_no_room_returns_empty():
+    # le_squelette_joyeux: two existing segments already fill the usable range.
+    assert ingest.fill_segment_starts([30.0, 40.256], 80.256, 20) == []
+
+
+def test_fill_segment_starts_respects_cap_and_keeps_existing_apart():
+    existing = [30.0, 196.0, 362.0, 528.0]
+    new = ingest.fill_segment_starts(existing, 568.0, 20)
+    assert len(new) == 16
+    assert _overlap_free(existing + new)
+    assert all(ingest.MARGIN_SECONDS <= s <= 568.0 - 40.0 for s in new)
+    assert ingest.fill_segment_starts(existing, 568.0, 4) == []
+    assert ingest.fill_segment_starts(existing, 568.0, 5) == [113.0]
+
+
+def test_fill_segment_starts_tie_goes_to_earlier_gap_despite_float_noise():
+    # Gertie: three equal gaps (the last 243.82000000000005 s in floats).
+    existing = [30.0, 283.82, 537.64, 791.46]
+    new = ingest.fill_segment_starts(existing, 831.460136, 20)
+    per_gap = [sum(a < s < b for s in new) for a, b in zip(existing, existing[1:])]
+    assert per_gap == [6, 5, 5]
+    assert new == ingest.fill_segment_starts(existing, 831.460136, 20)   # deterministic
+
+
+def test_fill_segment_starts_keeps_the_guard_band():
+    # A 11.5 s gap leaves 0.75 s each side: below MIN_SEGMENT_GAP_SECONDS.
+    assert ingest.fill_segment_starts([30.0, 51.5], 101.5, 20) == []
+    new = ingest.fill_segment_starts([30.0, 52.0], 102.0, 20)
+    assert new == [41.0]
+    assert new[0] - 40.0 >= ingest.MIN_SEGMENT_GAP_SECONDS

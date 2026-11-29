@@ -43,7 +43,7 @@
   - **Results:** per clip identical (387/387 against `reports/2026-11-29_0901_dev_queries.csv`).
   - **Latency:** audio median 410 → 312 ms, p90 551 → 427 ms (`reports/2026-11-29_0922_dev_queries.csv`). Entry in docs/experiments.md.
 
-- Experiment 5 — speed confirm pass in the audio query (step B1b, 2026-11-29). Not committed yet.
+- Experiment 5 — speed confirm pass in the audio query (step B1b, 2026-11-29). Committed (8e7ec45).
   - **Code:** `sceneit/audio_query.py`. Step A, then the B1a search, then confirm the top 3 by resampling, refine the best once, keep the highest confidence (a tie goes to A). `index.query_index` → `query_step_a`.
   - **CSV:** `QueryResult.confirm` / `index.ConfirmInfo` → 15 new `audio_*` columns.
   - **Constants:** `speed_search.TAPE_STEP_PCT = 0.42130` and `RESAMPLE_STEP_PCT = 0.13723` (logged from B0).
@@ -53,6 +53,25 @@
     - wrong-film 0/270 and false-accept 0/72 unchanged; negative max 0.0012 unchanged;
     - audio latency median 312 → 1261 ms, p90 427 → 1688 ms (budget 2 s / 3 s).
   - **Caveat:** audio negatives are caminandes + resound only (gertie's own audio is silent).
+  - Entry in docs/experiments.md.
+
+- Step N — more negative segments (data change, 2026-11-29). Not committed yet.
+  - **Code:** `ingest.fill_segment_starts` (`N_SEGMENTS_NEGATIVE_MAX = 20`,
+    `MIN_SEGMENT_GAP_SECONDS = 1.0`, `START_DECIMALS = 3`).
+    `scripts/build_clips.py --add-negative-segments` is append-only and has a
+    `story_end` helper. `compare_query_csvs.py --common-rows`. New
+    `scripts/negative_breakdown.py`: per film, path and orientation, plus the
+    replacement tracks used.
+  - **Segments:** caminandes 4 → 7, gertie 4 → 20 (dev); elephants_dream 4 → 20,
+    le_squelette_joyeux 2 → 2 (test). 171 new dev clips and 144 new test clips;
+    the manifest now has 1 071 rows.
+  - **Identity:** old manifest bytes and all 756 old clips unchanged; 387/387 old
+    rows identical (`reports/2026-11-29_1013_dev_queries.csv`).
+  - **Negatives (dev):** 243.
+    - audio 0/243, highest 0.0013. Only 103 have hashes: gertie's own audio is
+      silent, and the resound clips use 10 of the 11 tracks.
+    - video landscape 0/135, highest 0.025.
+    - **video portrait 4/108, highest 0.36** (was 0.18).
   - Entry in docs/experiments.md.
 
 ## Catalogue decision (fixed; do not change after seeing results)
@@ -154,10 +173,11 @@
   - skip the search when step A is already confident;
   - do not refine a confirm that cannot beat A. On clean clips the refine ran 33/34 times on noise.
 - `scripts/profile_audio_query.py` profiles step A only (`index.query_step_a`). Its stages still copy the old per-hash lookup; update it before profiling B1b.
+- Step F0 next (plan approved): measure fusion signals: runner-up ratio and portrait window consistency, with no result changes.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
-  - audio (tight-inlier confidence since experiment 4c): negatives max 0.0012, wrong-film max 0.0005, weakest accepted correct 0.0208;
+  - audio (tight-inlier confidence since experiment 4c): negatives max 0.0013 since step N (0.0012 before), wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;
-  - video portrait: negatives reach 0.14, which overlaps correct off-centre matches.
+  - video portrait: negatives reach 0.36 since step N (0.18 before), which overlaps correct off-centre matches.
 
   See experiments 1–2.
 - Proposed from experiment 4 (not built), each to be measured on dev:

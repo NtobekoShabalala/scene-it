@@ -15,6 +15,11 @@ change. Both CSVs must have the same columns and the same clips.
 --common-columns compares only the columns both CSVs have, for runs whose
 layout changed (an experiment, not an identity check); the columns found in
 only one CSV are listed.
+
+    .venv/bin/python scripts/compare_query_csvs.py --common-rows <before_csv> <after_csv>
+
+--common-rows compares only the clips both CSVs have, for a run on an
+enlarged manifest; the clips found in only one CSV are counted.
 """
 from __future__ import annotations
 
@@ -50,25 +55,32 @@ def only_in_one(before: list[str], after: list[str]) -> list[str]:
     return sorted(set(before) ^ set(after))
 
 
-def differences(before_csv: Path, after_csv: Path,
-                common: bool = False) -> tuple[int, list[tuple[str, str, str, str]]]:
+def compared_paths(before: dict, after: dict, common_rows: bool = False) -> list[str]:
+    """Sorted paths to compare: all of them, or with common_rows those in both."""
+    if before.keys() != after.keys() and not common_rows:
+        raise CompareError(f"clips differ: {len(before.keys() ^ after.keys())} paths in only one CSV")
+    return sorted(before.keys() & after.keys())
+
+
+def differences(before_csv: Path, after_csv: Path, common: bool = False,
+                common_rows: bool = False) -> tuple[int, list[tuple[str, str, str, str]]]:
     """(clips compared, sorted (path, column, before, after) for every differing cell)."""
     before_columns, before = read_rows(before_csv)
     after_columns, after = read_rows(after_csv)
     columns = compared_columns(before_columns, after_columns, common)
-    if before.keys() != after.keys():
-        raise CompareError(f"clips differ: {len(before.keys() ^ after.keys())} paths in only one CSV")
+    paths = compared_paths(before, after, common_rows)
     found = [
         (path, column, before[path][column], after[path][column])
-        for path in sorted(before)
+        for path in paths
         for column in columns
         if before[path][column] != after[path][column]
     ]
-    return len(before), found
+    return len(paths), found
 
 
-def report(before_csv: Path, after_csv: Path, common: bool = False) -> str:
-    total, found = differences(before_csv, after_csv, common)
+def report(before_csv: Path, after_csv: Path, common: bool = False,
+           common_rows: bool = False) -> str:
+    total, found = differences(before_csv, after_csv, common, common_rows)
     identical = total - len({path for path, *_ in found})
     lines = [
         f"before_csv: {before_csv.as_posix()}",
@@ -77,6 +89,10 @@ def report(before_csv: Path, after_csv: Path, common: bool = False) -> str:
     if common:
         extra = only_in_one(read_rows(before_csv)[0], read_rows(after_csv)[0])
         lines.append(f"columns_not_compared[{len(extra)}]: {','.join(extra)}")
+    if common_rows:
+        before, after = read_rows(before_csv)[1], read_rows(after_csv)[1]
+        lines.append(f"only_in_before: {len(before.keys() - after.keys())}")
+        lines.append(f"only_in_after: {len(after.keys() - before.keys())}")
     lines += [
         f"identical: {identical}/{total}",
         f"differences[{len(found)}]{{path,column,before,after}}:",
@@ -91,9 +107,11 @@ def main() -> int:
     parser.add_argument("before_csv", type=Path)
     parser.add_argument("after_csv", type=Path)
     parser.add_argument("--common-columns", action="store_true")
+    parser.add_argument("--common-rows", action="store_true")
     args = parser.parse_args()
     try:
-        print(report(args.before_csv, args.after_csv, args.common_columns), end="")
+        print(report(args.before_csv, args.after_csv, args.common_columns, args.common_rows),
+              end="")
     except (CompareError, OSError, KeyError) as error:
         print(f"error: {error}")
         print("help[1]:\n  Compare two per-query CSVs from `sceneit evaluate` on the same split")

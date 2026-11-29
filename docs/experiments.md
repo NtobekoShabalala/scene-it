@@ -904,3 +904,111 @@ Within budget with 3 confirms, so the 2-confirm fallback was not run.
 Verdict: the confirm pass solves tape speed for audio. speed125 audio goes from 0/30 to 30/30 located, with speed within 0.03 % and start within 0.023 s. Wrong-film and false-accept stay at 0, and the noise ceiling is unchanged (0.0012, against 0.2219 for the weakest speed125 match). Cost: 4× audio latency (312 → 1261 ms median), still within budget. Every other change is a below-threshold guess, except one clean segment whose already-located result moved by 1 ms.
 
 Not tried: skipping the search when step A is already confident, and not refining a confirm that cannot beat A. Both would cut the latency on clean clips; proposed, not built.
+
+---
+
+### 2026-11-29 — Data change: more negative segments (step N, no algorithm change)
+
+Change: negative films raised to as many 10 s segments as fit, up to
+`N_SEGMENTS_NEGATIVE_MAX = 20` per film (`ingest.fill_segment_starts`).
+- **Rules kept:** the same 30 s margins and credits rule.
+- **Placement:** new segments go between and around the existing ones, which are
+  unchanged. Each is added to the gap that keeps the most free spacing (a tie goes to
+  the earlier gap) and spread evenly inside it, never closer than
+  `MIN_SEGMENT_GAP_SECONDS = 1.0` to a neighbour. Deterministic, with no RNG.
+- **Distortions:** every new segment gets all 8, through the unchanged
+  `apply_distortions.py`, which uses the per-clip RNG.
+- **Matcher:** unchanged.
+
+Command:
+`.venv/bin/python scripts/build_clips.py --add-negative-segments`;
+`.venv/bin/python scripts/apply_distortions.py --seed 1234`;
+`caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`;
+`.venv/bin/python scripts/compare_query_csvs.py --common-rows reports/2026-11-29_0938_dev_queries.csv reports/2026-11-29_1013_dev_queries.csv`;
+`.venv/bin/python scripts/negative_breakdown.py reports/2026-11-29_1013_dev_queries.csv --before reports/2026-11-29_0938_dev_queries.csv`
+Seed: 1234
+Data: real, split == dev, 7 indexed films and 2 negative films. Queries go from 387 to
+558: 315 positives and 243 negatives (72 before). Test clips were made but not queried.
+
+| film | split | segments before | after | new clips (9 per segment) |
+|---|---|---|---|---|
+| caminandes_llamigos | dev | 4 | 7 | 27 |
+| gertie_the_dinosaur | dev | 4 | 20 | 144 |
+| elephants_dream | test | 4 | 20 | 144 |
+| le_squelette_joyeux | test | 2 | 2 (no room) | 0 |
+
+Identity:
+- **Manifest:** the old manifest is a byte-exact prefix of the new one (sha256 of the
+  first 756 rows' bytes is unchanged).
+- **Clips:** all 756 old clip files have the same sha256.
+- **Results:** `compare_query_csvs.py --common-rows` gives `identical: 387/387` and
+  `only_in_after: 171`.
+- **Positive rows:** recall, located recall, wrong-film, start error and speed tables
+  are unchanged from experiment 5.
+
+False accepts per film and path (default thresholds: audio 0.005, video 0.1):
+
+| film | path | n | false-accept [95% CI] | highest confidence |
+|---|---|---|---|---|
+| caminandes_llamigos | audio | 63 | 0.000 [0.000–0.057] | 0.0012 |
+| caminandes_llamigos | video landscape | 35 | 0.000 [0.000–0.099] | 0.025 |
+| caminandes_llamigos | video portrait | 28 | 0.036 [0.006–0.177] | 0.18 |
+| gertie_the_dinosaur | audio | 180 | 0.000 [0.000–0.021] | 0.0013 |
+| gertie_the_dinosaur | video landscape | 100 | 0.000 [0.000–0.037] | 0.020 |
+| gertie_the_dinosaur | video portrait | 80 | 0.037 [0.013–0.105] | **0.36** |
+| both | audio | 243 | 0.000 [0.000–0.016] | 0.0013 |
+| both | video landscape | 135 | 0.000 [0.000–0.028] | 0.025 |
+| both | video portrait | 108 | 0.037 [0.014–0.091] | **0.36** |
+
+Before this change, the combined rows were:
+- audio 0/72, highest 0.0012;
+- video landscape 0/40, highest 0.025;
+- video portrait 1/32, 0.031 [0.006–0.157], highest 0.18.
+
+Portrait video false accepts (4/108):
+
+| clip | film named | confidence |
+|---|---|---|
+| gertie_the_dinosaur_706.9s_crop916o_x313 | tears_of_steel | 0.36 |
+| caminandes_llamigos_96.0s_crop916o+grade+resound (old) | felix_busts_a_bubble | 0.18 |
+| gertie_the_dinosaur_749.2s_crop916c+speed125p | one_week | 0.175 |
+| gertie_the_dinosaur_749.2s_crop916c | one_week | 0.14 |
+
+**Caveat on the audio evidence:** the audio n above counts every eligible negative.
+- **140 of gertie's 180 clips** have no hashes at all, because its own track is
+  digital silence. They are true rejects that test nothing.
+- **What audio was actually tested on:** 103 negatives with hashes. That is
+  caminandes' own audio (63 clips, 7 segments) plus 40 gertie resound clips.
+- **Replacement tracks:** the 54 negative resound clips (old and new) use 10 distinct
+  tracks out of 11 in `data/audio/`. The old set used 8. ZISO - dont go is not used.
+
+  | track | clips | of which old |
+  |---|---|---|
+  | WEARETHEGOOD_Scootie Wop - Live in the Moment | 8 | 2 |
+  | dannyminus - SIGMA FUNK | 8 | 4 |
+  | Dimitrix feat. Lulabi - Ive Been Thinkin | 7 | 1 |
+  | Captain Joz - Gaga | 6 | 2 |
+  | Eldar Kedem - Walking Around | 5 | 1 |
+  | Skygaze - Kissing the Moon | 5 | 3 |
+  | Duce Williams - Disco in NYC | 4 | 0 |
+  | Semo - Fireflies | 4 | 0 |
+  | Sunny Fruit - Waltz | 4 | 2 |
+  | Out of Flux - NIGHTRIDER | 3 | 1 |
+
+- **So:** audio false-accept evidence is only as wide as these 10 music tracks plus one
+  film's own soundtrack (caminandes, 7 segments).
+
+Index and latency are unchanged (no index change): audio 236.0 MB, video 91.7 MB.
+Medians on this run: audio 1226 ms, video 536 ms.
+
+Verdict: a data change only; every old result is the same, clip for clip.
+- **Audio** is still clear on 3× the negatives: highest 0.0013, against the weakest
+  correct 0.0208.
+- **Landscape video** is still clear: highest 0.025.
+- **Portrait video** is not. The highest negative doubles from 0.18 to 0.36, well
+  above the weakest correct off-centre matches (from about 0.10), and 4/108 portrait negatives are false accepts
+  at the 0.1 placeholder. Raw portrait confidence cannot be thresholded safely; this
+  is what step F0 has to measure.
+
+Failures: the audio negative set is still narrow (see the caveat). The test-split
+negatives (elephants_dream 20, le_squelette_joyeux 2) are made but not queried.

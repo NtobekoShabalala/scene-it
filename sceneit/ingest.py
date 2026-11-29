@@ -33,8 +33,24 @@ MARGIN_SECONDS = 30.0
 # late scenes before any tuning begins.
 N_SEGMENTS_POSITIVE = 10
 
-# 4 segments per negative film; enough for false-accept rate estimates.
+# 4 segments per negative film: the original evenly spaced set. Kept so those
+# segments stay exactly where they are; more are added by fill_segment_starts.
 N_SEGMENTS_NEGATIVE = 4
+
+# Step N (2026-11-29): negative films are raised to as many segments as fit,
+# up to this many, so fusion thresholds are not set on a thin negative set.
+# Set by the task, not tuned.
+N_SEGMENTS_NEGATIVE_MAX = 20
+
+# Least free time between two segments placed by fill_segment_starts. Why:
+# clips are re-encoded, and a guard band keeps a rounded frame from being
+# shared by neighbouring clips. Not tuned.
+MIN_SEGMENT_GAP_SECONDS = 1.0
+
+# Segment starts are kept to the millisecond, as segment_starts rounds them.
+# fill_segment_starts also compares gap spacings at this precision, so float
+# noise in a gap's length (243.82 vs 243.82000000000005) cannot break a tie.
+START_DECIMALS = 3
 
 
 @dataclass(frozen=True)
@@ -143,6 +159,75 @@ def segment_starts(duration: float, n: int) -> list[float]:
         return [round((usable_start + usable_end) / 2, 3)]
     step = (usable_end - usable_start) / (n - 1)
     return [round(usable_start + i * step, 3) for i in range(n)]
+
+
+def _free_gaps(existing: list[float], story_end: float) -> list[tuple[float, float]]:
+    """(from, to) free stretches where new segments may start and end.
+
+    A segment covers [start, start + CLIP_DURATION_SECONDS]. The stretches lie
+    between MARGIN_SECONDS and story_end − MARGIN_SECONDS, before, between
+    and after the existing segments.
+    """
+    low = MARGIN_SECONDS
+    high = story_end - MARGIN_SECONDS
+    gaps = []
+    for start in sorted(existing):
+        gaps.append((low, start))
+        low = start + CLIP_DURATION_SECONDS
+    gaps.append((low, high))
+    return gaps
+
+
+def _spacing(gap_length: float, k: int) -> float:
+    """Free space before, between and after k segments spread evenly in a gap."""
+    return (gap_length - k * CLIP_DURATION_SECONDS) / (k + 1)
+
+
+def _segments_per_gap(gaps: list[tuple[float, float]], to_add: int) -> list[int]:
+    """How many new segments each gap gets, added one at a time.
+
+    Each goes to the gap whose free spacing stays largest after taking it;
+    a tie goes to the earlier gap. A gap takes one only while its spacing
+    stays at least MIN_SEGMENT_GAP_SECONDS.
+    """
+    counts = [0] * len(gaps)
+    for _ in range(to_add):
+        spacings = [round(_spacing(end - begin, k + 1), START_DECIMALS)
+                    for (begin, end), k in zip(gaps, counts)]
+        best = max(range(len(gaps)), key=lambda i: (spacings[i], -i))
+        if spacings[best] < MIN_SEGMENT_GAP_SECONDS:
+            break
+        counts[best] += 1
+    return counts
+
+
+def _overlaps(start: float, others: list[float]) -> bool:
+    return any(abs(start - other) < CLIP_DURATION_SECONDS for other in others)
+
+
+def fill_segment_starts(
+    existing_starts: list[float], story_end: float, max_total: int
+) -> list[float]:
+    """New segment starts placed between and around existing_starts, sorted.
+
+    Existing segments are never moved. Up to max_total segments per film in
+    all (existing included). Within one gap the new segments are spread
+    evenly, with equal free space before, between and after them, never less
+    than MIN_SEGMENT_GAP_SECONDS (see _segments_per_gap). Deterministic: no
+    random choices. Starts are rounded to START_DECIMALS, like segment_starts.
+    """
+    to_add = max(0, max_total - len(existing_starts))
+    gaps = _free_gaps(existing_starts, story_end)
+    new_starts = []
+    for (begin, end), k in zip(gaps, _segments_per_gap(gaps, to_add)):
+        free = _spacing(end - begin, k)
+        new_starts += [
+            round(begin + free + i * (free + CLIP_DURATION_SECONDS), START_DECIMALS)
+            for i in range(k)
+        ]
+    for i, start in enumerate(new_starts):
+        assert not _overlaps(start, list(existing_starts) + new_starts[:i]), start
+    return sorted(new_starts)
 
 
 def clip_specs_for_film(

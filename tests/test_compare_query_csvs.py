@@ -61,3 +61,18 @@ def test_common_columns_compares_shared_columns_and_lists_the_rest(tmp_path):
     assert lines[2] == "columns_not_compared[1]: audio_route"
     assert lines[3] == "identical: 0/1"
     assert "  a.mp4,audio_film,x,z" in lines
+
+
+def test_common_rows_compares_shared_clips_and_counts_the_rest(tmp_path):
+    before = _write(tmp_path / "b.csv", [("a.mp4", "x", "1", "0.5"), ("gone.mp4", "x", "1", "0.5")])
+    after = _write(tmp_path / "a.csv", [("a.mp4", "x", "9", "0.5"),
+                                        ("n1.mp4", "y", "1", "0.1"), ("n2.mp4", "y", "1", "0.1")])
+    with pytest.raises(cq.CompareError, match="clips differ"):
+        cq.report(before, after)                     # strict by default
+    lines = cq.report(before, after, common_rows=True).splitlines()
+    assert lines[2:6] == [
+        "only_in_before: 1",
+        "only_in_after: 2",
+        "identical: 1/1",
+        "differences[0]{path,column,before,after}:",
+    ]

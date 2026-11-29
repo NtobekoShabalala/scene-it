@@ -8,16 +8,27 @@ Run from the project root:
 Each film in data/raw/ is never modified. Output clips go to data/distorted/.
 The manifest is written fresh; delete data/manifest.csv first if you need to
 rebuild.
+
+    .venv/bin/python scripts/build_clips.py --add-negative-segments
+
+adds segments to each negative film (in_catalogue = false) up to
+N_SEGMENTS_NEGATIVE_MAX, between and around its existing ones
+(ingest.fill_segment_starts). Existing clips and manifest rows are never
+touched: new clean rows are appended. Run scripts/apply_distortions.py
+afterwards for their distorted versions. A re-run adds nothing.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import sys
 from pathlib import Path
 
 from sceneit.ingest import (
     CLIP_DURATION_SECONDS,
+    N_SEGMENTS_NEGATIVE_MAX,
     clip_specs_for_film,
+    fill_segment_starts,
     cut_clip,
     CATALOGUE,
     film_duration,
@@ -58,7 +69,83 @@ def _clip_path(film_id: str, start_s: float) -> Path:
     return OUT_DIR / f"{film_id}_{start_s:.1f}s_clean.mp4"
 
 
+def story_end(film_id: str, duration: float) -> float:
+    """Where segments must end: the credits start, or the end of the file."""
+    return min(duration, CREDITS_START_SECONDS.get(film_id, duration))
+
+
+def _clean_row(film_id: str, start_s: float, in_catalogue: bool, split: str,
+               licence: str) -> dict:
+    return {
+        "path": str(_clip_path(film_id, start_s)),
+        "film_id": film_id,
+        "true_start_seconds": start_s,
+        "distortion_type": "clean",
+        "in_catalogue": "true" if in_catalogue else "false",
+        "split": split,
+        "licence": licence,
+    }
+
+
+def new_negative_rows(manifest_rows: list[dict], story_ends: dict[str, float],
+                      max_total: int = N_SEGMENTS_NEGATIVE_MAX) -> list[dict]:
+    """Clean manifest rows for the new segments of every negative film.
+
+    story_ends maps film_id to its story end. Split and licence are copied
+    from the film's existing clean rows. Rows come in catalogue order, then
+    start order.
+    """
+    rows = []
+    for film in CATALOGUE:
+        if film.in_catalogue:
+            continue
+        existing = [r for r in manifest_rows
+                    if r["film_id"] == film.film_id and r["distortion_type"] == "clean"]
+        assert existing, f"{film.film_id} has no clean rows in the manifest"
+        starts = [float(r["true_start_seconds"]) for r in existing]
+        for start in fill_segment_starts(starts, story_ends[film.film_id], max_total):
+            rows.append(_clean_row(film.film_id, start, False, existing[0]["split"],
+                                   existing[0]["licence"]))
+    paths = [r["path"] for r in manifest_rows] + [r["path"] for r in rows]
+    assert len(paths) == len(set(paths)), "a new clip path repeats an existing one"
+    return rows
+
+
+def add_negative_segments() -> None:
+    """Cut the new negative segments and append their clean rows."""
+    if not MANIFEST_PATH.exists():
+        print(f"error: {MANIFEST_PATH} not found. Run without flags first.",
+              file=sys.stderr)
+        sys.exit(1)
+    with MANIFEST_PATH.open(newline="") as fh:
+        manifest_rows = list(csv.DictReader(fh))
+    story_ends = {}
+    for film in CATALOGUE:
+        if not film.in_catalogue:
+            duration = film_duration(raw_film_path(film.film_id))
+            story_ends[film.film_id] = story_end(film.film_id, duration)
+    rows = new_negative_rows(manifest_rows, story_ends)
+    for row in rows:
+        out = Path(row["path"])
+        assert not out.exists(), f"{out} exists but is not in the manifest"
+        print(f"  cutting {out.name} ...", file=sys.stderr)
+        cut_clip(raw_film_path(row["film_id"]), out, row["true_start_seconds"])
+    with MANIFEST_PATH.open("a", newline="") as fh:
+        csv.DictWriter(fh, fieldnames=MANIFEST_COLUMNS).writerows(rows)
+    for film_id in sorted({r["film_id"] for r in rows}):
+        print(f"{film_id}: {sum(r['film_id'] == film_id for r in rows)} new segments",
+              file=sys.stderr)
+    print(f"done: {len(rows)} new clean clips appended to {MANIFEST_PATH}", file=sys.stderr)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--add-negative-segments", action="store_true")
+    args = parser.parse_args()
+    if args.add_negative_segments:
+        add_negative_segments()
+        return
+
     if MANIFEST_PATH.exists():
         print(
             f"error: {MANIFEST_PATH} already exists. "
@@ -75,13 +162,13 @@ def main() -> None:
         forced_split, licence = film.negative_split, DEFAULT_LICENCE
         raw_path = raw_film_path(film_id)
         duration = film_duration(raw_path)
-        story_end = min(duration, CREDITS_START_SECONDS.get(film_id, duration))
-        specs = clip_specs_for_film(film_id, story_end, in_catalogue, forced_split)
+        film_end = story_end(film_id, duration)
+        specs = clip_specs_for_film(film_id, film_end, in_catalogue, forced_split)
 
         if specs:
             last = specs[-1].start_s
             print(
-                f"{film_id}: {duration:.1f}s  story_end={story_end:.1f}s  "
+                f"{film_id}: {duration:.1f}s  story_end={film_end:.1f}s  "
                 f"last_clip={last:.1f}s  ends={last + CLIP_DURATION_SECONDS:.1f}s",
                 file=sys.stderr,
             )
@@ -90,17 +177,8 @@ def main() -> None:
             clip = _clip_path(spec.film_id, spec.start_s)
             print(f"  cutting {clip.name} ...", file=sys.stderr)
             cut_clip(raw_path, clip, spec.start_s)
-            rows.append(
-                {
-                    "path": str(clip),
-                    "film_id": spec.film_id,
-                    "true_start_seconds": spec.start_s,
-                    "distortion_type": "clean",
-                    "in_catalogue": "true" if spec.in_catalogue else "false",
-                    "split": spec.split,
-                    "licence": licence,
-                }
-            )
+            rows.append(_clean_row(spec.film_id, spec.start_s, spec.in_catalogue,
+                                   spec.split, licence))
             status = "indexed" if spec.in_catalogue else "negative"
             print(
                 f"  {spec.split} {status} {spec.film_id} @{spec.start_s:.1f}s",
