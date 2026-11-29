@@ -16,7 +16,7 @@ import math
 import statistics
 import sys
 import time
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -172,6 +172,10 @@ class PathResult:
     cannot match the clip even in principle: audio for a source film with no
     audio track (the_immigrant), video for a clip with no video stream.
     Ineligible clips are left out of that path's n.
+
+    no_hashes is True for an audio result that was queried but gave no
+    hashes at all (e.g. gertie_the_dinosaur's silent track). Such a clip is
+    not tested either, so it is also ineligible (count_untested_audio).
     """
 
     eligible: bool
@@ -186,6 +190,7 @@ class PathResult:
     query_hashes: int | None = None     # audio only
     pair_votes: int | None = None       # audio only, from experiment 4c
     confirm: ConfirmInfo | None = None  # audio only, from experiment 5 (step B1b)
+    no_hashes: bool = False             # audio only: queried, no hashes, so n = 0
 
 
 @dataclass(frozen=True)
@@ -328,6 +333,20 @@ def _timed_query(query_fn, conn, clip: Path, eligible: bool) -> PathResult:
     )
 
 
+def count_untested_audio(result: PathResult) -> PathResult:
+    """An audio result that was queried but gave no hashes counts as n = 0.
+
+    Definition change (2026-11-29): such a clip, in or out of the catalogue,
+    is neither a miss nor a true reject; the audio path never saw it, like a
+    source with no audio track. A queried clip with no hashes has a latency
+    but no confidence (a clip with hashes but no index hits has 0.0).
+    """
+    queried_without_hashes = result.latency_ms is not None and result.confidence is None
+    if not (result.eligible and queried_without_hashes):
+        return result
+    return replace(result, eligible=False, no_hashes=True)
+
+
 def run_query(
     audio_conn, video_conn, row: ManifestRow, audio_eligible: bool
 ) -> QueryRecord:
@@ -336,7 +355,8 @@ def run_query(
     return QueryRecord(
         row=row,
         portrait=clip_is_portrait(row.path) if video_eligible else None,
-        audio=_timed_query(query_index, audio_conn, row.path, audio_eligible),
+        audio=count_untested_audio(
+            _timed_query(query_index, audio_conn, row.path, audio_eligible)),
         video=_timed_query(
             query_video_index,
             video_conn if video_eligible else None,
@@ -611,7 +631,8 @@ def read_queries_csv(
             video_eligible = media.has_video(row.path)
             records.append(QueryRecord(
                 row=row,
-                audio=_path_result_from_csv(record, AUDIO, film_audio[row.film_id]),
+                audio=count_untested_audio(
+                    _path_result_from_csv(record, AUDIO, film_audio[row.film_id])),
                 video=_path_result_from_csv(record, VIDEO, video_eligible),
                 portrait=clip_is_portrait(row.path) if video_eligible else None,
             ))
@@ -708,12 +729,15 @@ def _totals(
     records: list[QueryRecord], index_mb: dict[str, float | None], csv_path: Path
 ) -> list[str]:
     positives = [r for r in records if r.row.in_catalogue]
-    no_audio = sum(1 for r in positives if not r.audio.eligible)
+    negatives = [r for r in records if not r.row.in_catalogue]
+    no_audio = sum(1 for r in positives if not r.audio.eligible and not r.audio.no_hashes)
     no_video = sum(1 for r in positives if not r.video.eligible)
     lines = [
         "totals:",
         f"  positives: {len(positives)} (no-audio {no_audio}, no-video {no_video})",
-        f"  negatives: {len(records) - len(positives)}",
+        f"  negatives: {len(negatives)}",
+        f"  audio_no_hashes: positives={sum(r.audio.no_hashes for r in positives)} "
+        f"negatives={sum(r.audio.no_hashes for r in negatives)}",
     ]
     for path in PATHS:
         lines.append(f"  {path}_index_mb: {_format_mb(index_mb[path])}")

@@ -1,6 +1,7 @@
 """Evaluation metrics must count, exclude and format queries exactly."""
 
 import csv
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -487,3 +488,40 @@ def test_read_queries_csv_exp4c_columns_read_confirm_as_none(tmp_path, probes):
                          "40", "80", "44"])
     (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
     assert record.audio.confirm is None and record.audio.pair_votes == 44
+
+
+# --- clips whose audio gives no hashes (definition change, 2026-11-29) ---------
+
+
+def test_no_hashes_counts_as_untested_in_and_out_of_catalogue():
+    silent = _result(returned=None, confidence=None)               # queried, no hashes
+    no_hits = _result(returned=None, confidence=0.0)               # hashes, no index hits
+    assert evaluate.count_untested_audio(silent) == replace(silent, eligible=False, no_hashes=True)
+    assert evaluate.count_untested_audio(no_hits) == no_hits
+    not_queried = _result(returned=None, confidence=None, ms=None)
+    assert evaluate.count_untested_audio(not_queried) == not_queried
+    source_without_audio = _result(returned=None, confidence=None, eligible=False)
+    assert evaluate.count_untested_audio(source_without_audio) == source_without_audio
+
+    for in_catalogue in (True, False):
+        record = QueryRecord(row=_row(in_catalogue=in_catalogue),
+                             audio=evaluate.count_untested_audio(silent),
+                             video=_result(), portrait=False)
+        assert _classify(record) == evaluate.INELIGIBLE
+        summary = evaluate.summarise([record], AUDIO, THRESHOLD)[0]
+        assert summary.recall.n == 0 and summary.false_accept.n == 0
+
+
+def test_read_queries_csv_applies_the_no_hashes_rule(tmp_path, probes):
+    rows = [_row(film="neg", in_catalogue=False, start=10.0),
+            _row(film="neg", in_catalogue=False, start=30.0)]
+    records = [_record(rows[0], returned=None, confidence=None),
+               _record(rows[1], returned=None, confidence=0.0)]
+    out = tmp_path / "q.csv"
+    evaluate.write_queries_csv(records, out)
+    back = evaluate.read_queries_csv(out, rows, {"neg": True})
+    assert [r.audio.no_hashes for r in back] == [True, False]
+    assert [r.audio.eligible for r in back] == [False, True]
+    report = evaluate.format_report("dev", 1234, {AUDIO: THRESHOLD, VIDEO: 0.1}, back,
+                                    {AUDIO: None, VIDEO: None}, out)
+    assert "  audio_no_hashes: positives=0 negatives=1" in report.splitlines()

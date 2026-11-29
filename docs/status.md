@@ -173,6 +173,7 @@
   - skip the search when step A is already confident;
   - do not refine a confirm that cannot beat A. On clean clips the refine ran 33/34 times on noise.
 - `scripts/profile_audio_query.py` profiles step A only (`index.query_step_a`). Its stages still copy the old per-hash lookup; update it before profiling B1b.
+- Definition change (2026-11-29): audio with no hashes counts as audio n = 0 (`evaluate.count_untested_audio`). Dev audio false-accept n goes from 243 to 103 (140 gertie clips with a silent track); 0 positives move. `rescore_queries.py --csv-rows-only` re-scores pre-N CSVs. Entry in docs/experiments.md.
 - Step F0 next (plan approved): measure fusion signals: runner-up ratio and portrait window consistency, with no result changes.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0013 since step N (0.0012 before), wrong-film max 0.0005, weakest accepted correct 0.0208;

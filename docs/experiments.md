@@ -1012,3 +1012,51 @@ Verdict: a data change only; every old result is the same, clip for clip.
 
 Failures: the audio negative set is still narrow (see the caveat). The test-split
 negatives (elephants_dream 20, le_squelette_joyeux 2) are made but not queried.
+
+---
+
+### 2026-11-29 — Definition change: audio with no hashes counts as n = 0
+
+Change: a clip whose audio gives no hashes at all is no longer counted on the audio
+path. It is neither a miss nor a true reject; it is "not tested", like the_immigrant,
+which has no audio track.
+- **Scope:** every clip, in and out of the catalogue.
+- **How it is detected:** the audio query ran (it has a latency) but returned no
+  result (blank `audio_confidence`). A clip with hashes but no index hits has
+  confidence 0.0 and still counts.
+- **Code:** `evaluate.count_untested_audio`, applied both when querying and when
+  reading a CSV back, so `scripts/rescore_queries.py` re-scores older CSVs with it.
+  For CSVs from before step N there is a new `--csv-rows-only` flag. Totals gain
+  `audio_no_hashes: positives=<a> negatives=<b>`.
+- **Query results:** none change; only what evaluate counts.
+
+Command: `.venv/bin/python scripts/rescore_queries.py --csv reports/2026-11-29_1013_dev_queries.csv`
+(and `--csv reports/2026-11-29_0938_dev_queries.csv --csv-rows-only` for the pre-N run)
+Seed: 1234
+Data: real, split == dev, 558 queries (the step-N run). No clip re-queried.
+
+Rows moving out of audio n (dev):
+
+| distortion | in catalogue | negatives | source |
+|---|---|---|---|
+| clean, crop916c, crop916o, grade, speed125, speed125p, crop916c+speed125p | 0 each | 20 each (140 in all) | gertie_the_dinosaur (silent track) |
+| resound, crop916o+grade+resound | 0 | 0 | (replacement audio has hashes) |
+
+Test split: not counted. There is no test-split CSV yet, and the test split is not
+queried before a milestone.
+
+Audio false-accept (positives' recall and wrong-film rows are unchanged: 0 positives
+move):
+
+| | before (n) | after (n) |
+|---|---|---|
+| all, step-N run | 0.000 [0.000–0.016] n=243 | **0.000 [0.000–0.036] n=103** |
+| landscape / portrait | n=135 / n=108 | 0.000 [0.000–0.065] n=55 / 0.000 [0.000–0.074] n=48 |
+| per single non-resound distortion | n=27 | 0.000 [0.000–0.354] n=7 |
+| resound, crop916o+grade+resound | n=27 | n=27 (unchanged) |
+| all, pre-N run (0938) | 0.000 [0.000–0.051] n=72 | 0.000 [0.000–0.080] n=44 |
+
+Verdict: the audio false-accept n now counts only clips the audio path actually
+tested. On dev that is 103 negatives: caminandes' own audio on 63 clips and the
+40 gertie resound clips. The wider interval (upper bound 0.036, was 0.016) is the
+honest one.
