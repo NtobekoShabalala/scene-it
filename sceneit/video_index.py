@@ -21,9 +21,13 @@ from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 
+import numpy as np
+
 from sceneit import media
 from sceneit.index import NO_EXCLUSION, QueryResult
-from sceneit.voting import Matches, best_line, build_matches
+from sceneit.ingest import indexed_film_seconds
+from sceneit.voting import (REFIT_RESIDUAL_S, LineVote, Matches, best_line, build_matches,
+                            line_inside_film, near_line_mask)
 from sceneit.video_fingerprint import (
     FULL_FRAME_WINDOW,
     HASH_BITS,
@@ -265,6 +269,7 @@ class VideoLookup:
     matches: Matches
     windows: tuple[tuple[int, ...], ...]
     hashable: int  # query frames with a (non-flat) hash
+    frames: int = 0  # every decoded query frame, hashable or not (clip duration)
 
     def __post_init__(self) -> None:
         assert len(self.windows) == len(self.matches)
@@ -277,8 +282,9 @@ def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
     Neighbours from exclude_films are dropped (treated as not indexed).
     """
     films, query_times, film_times, voters, windows = [], [], [], [], []
-    hashable = 0
+    hashable = frames = 0
     for query_frame_no, frame in enumerate(media.video_frames(clip_path)):
+        frames += 1
         hashes = frame_hashes(frame, with_windows=False)
         if not hashes:
             continue
@@ -296,7 +302,20 @@ def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
             voters.append(query_frame_no)
             windows.append(tuple(sorted(by_frame[(film_id, frame_no)])))
     return VideoLookup(build_matches(films, query_times, film_times, voters),
-                       tuple(windows), hashable)
+                       tuple(windows), hashable, frames)
+
+
+def other_film_matches(matches: Matches, line: LineVote) -> tuple[int, ...]:
+    """Per voting frame (in frame order): its matches in films other than line's.
+
+    Voting frames are query frames with a match of line's film within
+    REFIT_RESIDUAL_S of the line. Matches inside line's own film cost
+    nothing (a film may repeat itself); see docs/notes.md (Fusion).
+    """
+    winner = matches.film_ids.index(line.film_id)
+    voting = np.unique(matches.voter_id[near_line_mask(matches, line, REFIT_RESIDUAL_S)])
+    elsewhere = matches.voter_id[matches.film_index != winner]
+    return tuple(int((elsewhere == frame).sum()) for frame in voting)
 
 
 def query_video_index(
@@ -322,7 +341,13 @@ def result_from_lookup(lookup: VideoLookup) -> QueryResult | None:
         return QueryResult(film_id=None, start_s=0.0, confidence=0.0)
     confidence = line.votes / hashable
     assert 0.0 < confidence <= 1.0, confidence
+    other = other_film_matches(lookup.matches, line)
+    clip_s = lookup.frames / media.VIDEO_FPS
     return QueryResult(
+        line_valid=line_inside_film(line.start_s, line.speed, clip_s,
+                                    indexed_film_seconds(line.film_id)),
+        other_films=sum(1.0 / (1 + n) for n in other) / hashable,
+        other_frames=other,
         film_id=line.film_id,
         start_s=line.start_s,
         confidence=confidence,

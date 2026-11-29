@@ -275,3 +275,13 @@ def test_near_line_mask_keeps_the_film_within_tolerance():
     line = vt.LineVote(film_id="a", start_s=10.0, speed=1.0, votes=2, fit=vt.FIT_LINE)
     assert vt.near_line_mask(matches, line, 0.2).tolist() == [True, False, True, False]
     assert vt.count_tight_inliers(matches, line, 0.2) == 2
+
+
+@pytest.mark.parametrize("start, speed, clip_s, film_s, expected", [
+    (-vt.OFFSET_BIN_S, 1.0, 10.0, 100.0, True),
+    (-vt.OFFSET_BIN_S - 0.01, 1.0, 10.0, 100.0, False),
+    (90.0 + vt.OFFSET_BIN_S, 1.0, 10.0, 100.0, True),
+    (90.0, 1.25, 10.0, 100.0, False),
+])
+def test_line_inside_film_edges(start, speed, clip_s, film_s, expected):
+    assert vt.line_inside_film(start, speed, clip_s, film_s) is expected

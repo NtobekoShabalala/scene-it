@@ -35,11 +35,13 @@ from pathlib import Path
 import numpy as np
 
 from sceneit.fingerprint import ClipAudio, decode_clip_audio
+from sceneit.ingest import indexed_film_seconds
+from sceneit.media import SAMPLE_RATE_HZ
 from sceneit.index import (NO_EXCLUSION, ConfirmInfo, QueryResult, query_decoded,
                            query_hashes_result)
 from sceneit.speed_search import (RESAMPLE_STEP_PCT, TAPE_STEP_PCT, SpeedCandidate,
                                   resample_hashes, resample_ratio, search_peaks)
-from sceneit.voting import FIT_LINE
+from sceneit.voting import FIT_LINE, line_inside_film
 
 # Candidates confirmed per query. Set by the task; the budget rule (median
 # audio query ≤ 2 s on dev) lowers it to 2 if 3 is over budget.
@@ -177,7 +179,17 @@ def query_decoded_with_speed(conn: sqlite3.Connection, audio: ClipAudio,
     picks = [] if search is None else pick_candidates(
         search.candidates, confirm_count, CANDIDATE_EXCLUSION_STEPS)
     confirmed = confirm_candidates(conn, audio, picks, exclude_films)
-    return choose(a, confirmed, conn, audio.samples, exclude_films)
+    return with_line_validity(choose(a, confirmed, conn, audio.samples, exclude_films),
+                              len(audio.samples) / SAMPLE_RATE_HZ)
+
+
+def with_line_validity(result: QueryResult, clip_s: float) -> QueryResult:
+    """result with line_valid set (voting.line_inside_film); unchanged without a film."""
+    if result.film_id is None:
+        return result
+    film_s = indexed_film_seconds(result.film_id)
+    return replace(result, line_valid=line_inside_film(result.start_s, result.speed,
+                                                       clip_s, film_s))
 
 
 def query_index(conn: sqlite3.Connection, clip_path: Path | str,

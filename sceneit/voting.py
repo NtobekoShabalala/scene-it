@@ -426,6 +426,18 @@ def near_line_mask(matches: Matches, line: LineVote, tolerance_s: float) -> np.n
     )
 
 
+def line_inside_film(start_s: float, speed: float, clip_s: float, film_s: float,
+                     tolerance_s: float = OFFSET_BIN_S) -> bool:
+    """True when the line film_time = start + speed × t keeps the whole clip
+    (t from 0 to clip_s) inside the film, within tolerance_s at either end.
+
+    One offset bin of tolerance: the resolution the vote itself has. A line
+    outside the film cannot be a real match (step F0c: 0 of 524 correct
+    matches failed it on dev).
+    """
+    return start_s >= -tolerance_s and start_s + speed * clip_s <= film_s + tolerance_s
+
+
 def count_tight_inliers(matches: Matches, line: LineVote, tolerance_s: float) -> int:
     """Distinct voters of line's film with a match within tolerance_s of the line."""
     return _distinct_voters(matches.voter_id[near_line_mask(matches, line, tolerance_s)])

@@ -75,11 +75,18 @@ def _path_columns(fields: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(f"{path}_{field}" for path in PATHS for field in fields)
 
 
-# One row per query in reports/<date>_<HHMM>_<split>_queries.csv.
-QUERY_CSV_COLUMNS = (
+# Fusion inputs (step F1), last: each path's line validity and, for video,
+# the other_films score (sceneit.video_index.other_film_matches).
+FUSION_INPUT_CSV_COLUMNS = ("audio_line_valid", "video_line_valid", "video_other_films")
+
+# Experiment 5 up to step F1: no fusion-input columns.
+EXP5_QUERY_CSV_COLUMNS = (
     _CLIP_CSV_COLUMNS + ("portrait",) + _path_columns(PATH_CSV_FIELDS) + AUDIO_EXTRA_CSV_COLUMNS
     + CONFIRM_CSV_COLUMNS
 )
+
+# One row per query in reports/<date>_<HHMM>_<split>_queries.csv.
+QUERY_CSV_COLUMNS = EXP5_QUERY_CSV_COLUMNS + FUSION_INPUT_CSV_COLUMNS
 
 # Older layouts read_queries_csv still accepts: experiment 4b (no pair
 # votes; audio confidence was pair votes / hashes), experiment 4 (no refits),
@@ -191,6 +198,8 @@ class PathResult:
     pair_votes: int | None = None       # audio only, from experiment 4c
     confirm: ConfirmInfo | None = None  # audio only, from experiment 5 (step B1b)
     no_hashes: bool = False             # audio only: queried, no hashes, so n = 0
+    line_valid: bool | None = None      # from step F1; None without a film or in older CSVs
+    other_films: float | None = None    # video only, from step F1
 
 
 @dataclass(frozen=True)
@@ -330,6 +339,8 @@ def _timed_query(query_fn, conn, clip: Path, eligible: bool) -> PathResult:
         query_hashes=result.query_hashes if result is not None else None,
         pair_votes=result.pair_votes if result is not None else None,
         confirm=getattr(result, "confirm", None) if result is not None else None,
+        line_valid=result.line_valid if has_result else None,
+        other_films=result.other_films if has_result else None,
     )
 
 
@@ -523,6 +534,15 @@ def _format_bool(value: bool) -> str:
     return "true" if value else "false"
 
 
+def _blank_if_bool(value: bool | None) -> str:
+    return "" if value is None else _format_bool(value)
+
+
+def _parse_csv_bool(text: str) -> bool:
+    assert text in ("true", "false"), text
+    return text == "true"
+
+
 def _path_csv_fields(result: PathResult) -> list[str]:
     return [
         _blank_if_none(result.film),
@@ -572,6 +592,9 @@ def write_queries_csv(records: list[QueryRecord], path: Path) -> None:
                 _blank_if_none(r.audio.query_hashes),
                 _blank_if_none(r.audio.pair_votes),
                 *_confirm_csv_fields(r.audio.confirm),
+                _blank_if_bool(r.audio.line_valid),
+                _blank_if_bool(r.video.line_valid),
+                _blank_if_none(r.video.other_films, ".6f"),
             ])
 
 
@@ -598,6 +621,8 @@ def _path_result_from_csv(record: dict[str, str], path: str, eligible: bool) -> 
         query_hashes=_optional_field(record, f"{path}_query_hashes", int),
         pair_votes=_optional_field(record, f"{path}_pair_votes", int),
         confirm=_confirm_from_csv(record) if path == AUDIO else None,
+        line_valid=_optional_field(record, f"{path}_line_valid", _parse_csv_bool),
+        other_films=_optional_field(record, f"{path}_other_films"),
     )
 
 
@@ -610,7 +635,7 @@ def read_queries_csv(
     orientation are re-derived exactly as run_query derives them (source-film
     audio, ffprobe of the clip), so a saved run can be re-scored under a new
     counting rule. Accepts the current columns and the older layouts
-    (EXP4C_, EXP4B_, EXP4_, PRE_SPEED_ and LEGACY_QUERY_CSV_COLUMNS).
+    (EXP5_, EXP4C_, EXP4B_, EXP4_, PRE_SPEED_ and LEGACY_QUERY_CSV_COLUMNS).
     """
     by_path = {row.path.as_posix(): row for row in rows}
     records = []
@@ -619,6 +644,7 @@ def read_queries_csv(
         columns = tuple(reader.fieldnames or ())
         assert columns in (
             QUERY_CSV_COLUMNS,
+            EXP5_QUERY_CSV_COLUMNS,
             EXP4C_QUERY_CSV_COLUMNS,
             EXP4B_QUERY_CSV_COLUMNS,
             EXP4_QUERY_CSV_COLUMNS,

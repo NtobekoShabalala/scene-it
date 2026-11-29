@@ -55,7 +55,7 @@ from sceneit.index import DB_PATH, open_db  # noqa: E402
 from sceneit.ingest import film_duration, raw_film_path  # noqa: E402
 from sceneit.video_index import (VIDEO_DB_PATH, open_video_db,  # noqa: E402
                                  result_from_lookup, video_lookup)
-from sceneit.voting import OFFSET_BIN_S  # noqa: E402
+from sceneit.voting import line_inside_film as line_valid  # noqa: E402  (one copy, F1)
 
 VIDEO_SIGNALS = ("conf", "distinct_frames", "other_films", "other_films_clustered")
 MODES = ("raw", "valid")
@@ -70,12 +70,6 @@ SIGNALS_SUFFIX = "_f0c_signals.csv"
 # ---------------------------------------------------------------------------
 # Measures (pure)
 # ---------------------------------------------------------------------------
-
-
-def line_valid(start_s: float, speed: float, clip_s: float, film_s: float,
-               tolerance_s: float = OFFSET_BIN_S) -> bool:
-    """The line film_time = start + speed × t keeps t in [0, clip_s] inside the film."""
-    return start_s >= -tolerance_s and start_s + speed * clip_s <= film_s + tolerance_s
 
 
 def other_weights(other_counts: list[int]) -> list[float]:

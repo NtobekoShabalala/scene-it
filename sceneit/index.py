@@ -109,6 +109,9 @@ class QueryResult:
     query_hashes: int | None = None   # audio: hashes extracted from the clip
     pair_votes: int | None = None     # audio: distinct hashes in the winning bin pair
     confirm: ConfirmInfo | None = None  # audio: set by sceneit.audio_query (step B1b)
+    line_valid: bool | None = None    # the line keeps the clip inside the film; None without a film
+    other_films: float | None = None  # video: Σ 1/(1 + other-film matches) over voting frames ÷ hashable
+    other_frames: tuple[int, ...] | None = None  # video: other-film matches per voting frame
 
 
 # ---------------------------------------------------------------------------

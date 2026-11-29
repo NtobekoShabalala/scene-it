@@ -99,6 +99,12 @@ def test_portrait_query_sees_windows_only(db):
 # --- round trip on a synthetic film -----------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def _synthetic_duration(film_seconds):
+    """The synthetic film has no raw file: give line validity its duration."""
+    film_seconds({"synthetic_0": FILM_SECONDS})
+
+
 @pytest.fixture(scope="module")
 def indexed_film(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("video_round_trip")
@@ -229,3 +235,29 @@ def test_video_exclusion_drops_the_film_and_default_is_unchanged(indexed_film):
     assert all(w == (FULL_FRAME_WINDOW,) for w in lookup.windows)   # landscape clip
     excluded = vi.query_video_index(conn, clip, frozenset({"synthetic_0"}))
     assert excluded.film_id is None and excluded.confidence == 0.0
+
+
+def test_other_film_matches_counts_only_other_films_on_voting_frames():
+    from sceneit.voting import FIT_LINE, LineVote, build_matches
+    # Frames 0 and 1 vote for film "a" on the line start = 10 s; frame 2 matches "a"
+    # off the line (not a voting frame). Frame 0 also matches "a" elsewhere (free)
+    # and "b" twice; frame 1 matches "c" once.
+    rows = [
+        ("a", 0.0, 10.0, 0), ("a", 0.0, 50.0, 0), ("b", 0.0, 3.0, 0), ("b", 0.0, 7.0, 0),
+        ("a", 0.2, 10.2, 1), ("c", 0.2, 1.0, 1),
+        ("a", 0.4, 90.0, 2), ("b", 0.4, 2.0, 2),
+    ]
+    matches = build_matches(*zip(*rows))
+    line = LineVote(film_id="a", start_s=10.0, speed=1.0, votes=2, fit=FIT_LINE)
+    assert vi.other_film_matches(matches, line) == (2, 1)
+
+
+@_SKIP_FFMPEG
+def test_query_result_carries_other_films_and_line_validity(indexed_film):
+    tmp, film, conn, _ = indexed_film
+    clip = ingest.cut_clip(film, tmp / "clip_fusion_inputs.mp4", CLIP_START_S, CLIP_SECONDS)
+    result = vi.query_video_index(conn, clip)
+    assert result.line_valid is True                 # one film indexed: nothing elsewhere
+    assert result.other_frames == (0,) * len(result.other_frames)
+    assert result.other_films == pytest.approx(len(result.other_frames) / (CLIP_SECONDS * 5),
+                                               rel=0.05)

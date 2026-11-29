@@ -275,3 +275,14 @@ def test_fill_segment_starts_keeps_the_guard_band():
     new = ingest.fill_segment_starts([30.0, 52.0], 102.0, 20)
     assert new == [41.0]
     assert new[0] - 40.0 >= ingest.MIN_SEGMENT_GAP_SECONDS
+
+
+def test_indexed_film_seconds_probes_each_film_once(monkeypatch):
+    probed = []
+    monkeypatch.setattr(ingest, "_FILM_SECONDS", {})
+    monkeypatch.setattr(ingest, "raw_film_path", lambda film_id: f"{film_id}.mp4")
+    monkeypatch.setattr(ingest, "film_duration", lambda path: probed.append(path) or 123.4)
+    assert ingest.indexed_film_seconds("x") == 123.4
+    assert ingest.indexed_film_seconds("x") == 123.4
+    assert ingest.indexed_film_seconds("y") == 123.4
+    assert probed == ["x.mp4", "y.mp4"]

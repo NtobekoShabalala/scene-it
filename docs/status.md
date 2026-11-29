@@ -283,6 +283,33 @@
     | crop916o+grade+resound | 0.686 | 0.886 [0.740–0.955] |
   - **Landscape:** conf alone has a gap and holds across films (175/175, 0
     through either way).
+- Step F1 (2026-11-29, not committed yet): the matcher computes the fusion inputs; no result changes.
+  - **Shared rule:** `voting.line_inside_film`, the one copy of the line rule; F0c's
+    script uses it too.
+  - **Durations:** `ingest.indexed_film_seconds` (ffprobe of data/raw/, cached per
+    process).
+  - **Video:** `video_index.other_film_matches`, plus `VideoLookup.frames`.
+  - **Audio:** `audio_query.with_line_validity`.
+  - **QueryResult:** `line_valid`, `other_films`, `other_frames`.
+  - **CSV:** new columns `audio_line_valid`, `video_line_valid`, `video_other_films`.
+    The old layout is readable as `EXP5_QUERY_CSV_COLUMNS`.
+  - **Check:** `scripts/check_fusion_inputs.py` compares against F0c's values.
+  - **Tests:** `conftest.film_seconds` seeds durations for synthetic films.
+- Decided for fusion (2026-11-29, before any F2 results):
+  - **Evidence:**
+    - portrait video = `other_films` with invalid lines rejected;
+    - landscape video and audio = raw confidence;
+    - line validity applies to both paths.
+  - **Thresholds:** 1.5 × the highest dev noise, per path and signal, computed by a
+    script.
+  - **Rule:**
+    - one path clears → its answer;
+    - both clear and agree → accept, with audio's start;
+    - both clear and disagree → the larger score ÷ threshold;
+    - neither clears → no match.
+- Store film durations in the index at build time. Today line validity probes
+  data/raw/ with ffprobe (once per process); a finished product can't need the raw
+  films present.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0013 since step N (0.0012 before), wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;

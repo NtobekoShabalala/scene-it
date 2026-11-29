@@ -57,18 +57,20 @@ def _decodes_during(monkeypatch, inputs, action):
     return recorded
 
 
-def test_audio_index_and_query_decode_identically(film_and_clip, monkeypatch):
+def test_audio_index_and_query_decode_identically(film_and_clip, monkeypatch, film_seconds):
     tmp, film, clip = film_and_clip
     inputs = {str(film), str(clip)}
     conn = index.open_db(tmp / "audio.db", create=True)
     built = _decodes_during(monkeypatch, inputs, lambda: index.build_film_index(conn, "f", film))
-    queried = _decodes_during(monkeypatch, inputs, lambda: audio_query.query_index(conn, clip))
+    # Seeded inside the action: _decodes_during undoes monkeypatch after each step.
+    queried = _decodes_during(monkeypatch, inputs, lambda: (
+        film_seconds({"f": FILM_SECONDS}), audio_query.query_index(conn, clip)))
     conn.close()
     assert len(built) == len(queried) == 1
     assert built == queried
 
 
-def test_video_index_and_query_decode_identically(film_and_clip, monkeypatch):
+def test_video_index_and_query_decode_identically(film_and_clip, monkeypatch, film_seconds):
     tmp, film, clip = film_and_clip
     inputs = {str(film), str(clip)}
     conn = video_index.open_video_db(tmp / "video.db", create=True)
@@ -76,7 +78,8 @@ def test_video_index_and_query_decode_identically(film_and_clip, monkeypatch):
         monkeypatch, inputs, lambda: video_index.build_film_video_index(conn, "f", film)
     )
     queried = _decodes_during(
-        monkeypatch, inputs, lambda: video_index.query_video_index(conn, clip)
+        monkeypatch, inputs, lambda: (
+            film_seconds({"f": FILM_SECONDS}), video_index.query_video_index(conn, clip))
     )
     conn.close()
     assert len(built) == len(queried) == 1

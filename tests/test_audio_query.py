@@ -167,6 +167,12 @@ def test_refined_result_records_the_unrefined_one(monkeypatch):
     assert info.unrefined_confidence == 0.10 and info.b_confidence == 0.30
 
 
+@pytest.fixture(autouse=True)
+def _synthetic_durations(film_seconds):
+    """Test films have no raw file: give line validity their durations."""
+    film_seconds({"a": 600.0, "film_0": 30.0, "film_1": 30.0})
+
+
 # ---------------------------------------------------------------------------
 # End to end
 # ---------------------------------------------------------------------------
@@ -215,3 +221,12 @@ def test_refine_passes_the_exclusion_to_its_confirm(monkeypatch):
                         got.append(exclude_films) or None)
     aq.refine(None, None, first, frozenset({"b"}))
     assert got == [frozenset({"b"})]
+
+
+def test_line_validity_is_set_from_start_speed_and_clip_length(film_seconds):
+    film_seconds({"short": 20.0})
+    inside = _result(0.3, film="short")                         # start 5.0, speed 1.0
+    assert aq.with_line_validity(inside, clip_s=10.0).line_valid is True
+    assert aq.with_line_validity(inside, clip_s=16.0).line_valid is False
+    none = QueryResult(film_id=None, start_s=0.0, confidence=0.0)
+    assert aq.with_line_validity(none, clip_s=10.0).line_valid is None
