@@ -15,9 +15,10 @@ _spec.loader.exec_module(nb)
 STEMS = ["Captain_Joz_-_Gaga", "Semo_-_Fireflies"]
 
 
-def _result(film, confidence, eligible=True):
+def _result(film, confidence, eligible=True, other_films=None):
     return evaluate.PathResult(eligible=eligible, film=film, start_s=0.0,
-                               confidence=confidence, latency_ms=1.0)
+                               confidence=confidence, latency_ms=1.0,
+                               line_valid=film is not None, other_films=other_films)
 
 
 def _record(name, film_id, distortion, audio, video, portrait=False):
@@ -51,16 +52,18 @@ def test_track_rows_count_resound_clips_only_and_old_ones():
 
 
 def test_film_rows_false_accept_and_max_per_orientation():
-    threshold = nb.THRESHOLDS[evaluate.VIDEO]
+    landscape, portrait = nb.THRESHOLDS.landscape, nb.THRESHOLDS.portrait
     records = [
-        _record("l", "cam", "clean", _result("x", 0.001), _result("x", threshold / 2)),
-        _record("p", "cam", "crop916c", _result("x", 0.002), _result("x", threshold), True),
+        _record("l", "cam", "clean", _result("x", 0.001), _result("x", landscape / 2)),
+        # portrait video is judged by other_films; max_confidence still reports confidence
+        _record("p", "cam", "crop916c", _result("x", 0.0015),
+                _result("x", 0.3, other_films=portrait), True),
         _record("g", "gertie", "clean", _result(None, None, eligible=False), _result("x", 0.0)),
     ]
     lines = nb.film_rows(records)
-    assert lines[0] == "  cam,audio,2,0.000[0.000-0.658],0.0020"
+    assert lines[0] == "  cam,audio,2,0.000[0.000-0.658],0.0015"
     assert lines[2].startswith("  cam,video_portrait,1,1.000[")
-    assert lines[2].endswith(f",{threshold:.4f}")
+    assert lines[2].endswith(",0.3000")
     assert lines[3] == "  gertie,audio,0,n/a,n/a"
     assert lines[6].startswith("  all,audio,2,")
     assert len(lines) == 9

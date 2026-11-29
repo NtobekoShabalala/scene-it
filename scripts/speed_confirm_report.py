@@ -16,7 +16,7 @@ what the evaluate report does not:
   with A's and B's tight inliers and hash counts side by side (the passes
   have different hash counts, so their ratios are not like for like).
 
-Outcomes use evaluate.classify at index.CONFIDENCE_THRESHOLD. No clip is
+Outcomes use evaluate.classify with the audio path's acceptance (sceneit.fusion). No clip is
 queried; eligibility is re-derived with ffprobe as `sceneit evaluate` does.
 """
 from __future__ import annotations
@@ -26,6 +26,7 @@ from pathlib import Path
 
 from sceneit import evaluate
 from sceneit.audio_query import REFINE_KEPT, REFINE_NONE, ROUTE_B
+from sceneit import fusion
 from sceneit.index import CONFIDENCE_THRESHOLD
 
 # B loses to A "closely" when its confidence is at least this share of A's. Set by the task.
@@ -33,7 +34,8 @@ CLOSE_CALL_RATIO = 0.8
 
 
 def outcome(record: evaluate.QueryRecord) -> str:
-    return evaluate.classify(record.row, record.audio, CONFIDENCE_THRESHOLD)
+    return evaluate.classify(record.row, evaluate.decide(record, evaluate.AUDIO,
+                                                          fusion.DEFAULT_THRESHOLDS))
 
 
 def changed(before: evaluate.PathResult, after: evaluate.PathResult) -> bool:

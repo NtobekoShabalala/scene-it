@@ -8,7 +8,8 @@ Run from the project root:
 <queries_csv> is a `sceneit evaluate` per-query CSV. For each negative film
 of its split (in_catalogue = false), and for all of them combined, per path
 (audio; video landscape; video portrait): n, false-accept rate with its
-Wilson 95% interval at the default thresholds, and the highest confidence.
+Wilson 95% interval under the fusion rule's per-path acceptance (sceneit.fusion,
+default thresholds), and the highest confidence.
 
 Then the replacement tracks (data/audio/) used by the negative resound
 clips: one row per track with its clip count. With --before, also how many
@@ -22,13 +23,12 @@ import csv
 from pathlib import Path
 
 from sceneit import evaluate
-from sceneit.index import CONFIDENCE_THRESHOLD
-from sceneit.video_index import VIDEO_CONFIDENCE_THRESHOLD
+from sceneit import fusion
 
 AUDIO_DIR = Path("data/audio")
 RESOUND = "resound"
 ALL_FILMS = "all"
-THRESHOLDS = {evaluate.AUDIO: CONFIDENCE_THRESHOLD, evaluate.VIDEO: VIDEO_CONFIDENCE_THRESHOLD}
+THRESHOLDS = fusion.DEFAULT_THRESHOLDS
 
 # (row name, path, portrait filter: None = any orientation)
 PATH_GROUPS = (
@@ -46,7 +46,7 @@ def highest_confidence(records: list[evaluate.QueryRecord], path: str) -> float 
 
 def group_row(film: str, name: str, records: list[evaluate.QueryRecord], path: str) -> str:
     """'film,path,n,false_accept[lo-hi],max_confidence' for one group."""
-    summary = evaluate.summarise_group(name, records, path, THRESHOLDS[path])
+    summary = evaluate.summarise_group(name, records, path, THRESHOLDS)
     top = highest_confidence(records, path)
     top_text = evaluate.NOT_AVAILABLE if top is None else f"{top:.4f}"
     fa = summary.false_accept
@@ -102,7 +102,8 @@ def report(queries_csv: Path, manifest: Path, before_csv: Path | None) -> str:
     resound_clips = sum(int(line.split(",")[1]) for line in tracks)
     lines = [
         f"negatives: {len(negatives)} split={split}",
-        f"thresholds: audio={THRESHOLDS[evaluate.AUDIO]} video={THRESHOLDS[evaluate.VIDEO]}",
+        f"thresholds: audio={THRESHOLDS.audio} video={THRESHOLDS.landscape} "
+        f"portrait={THRESHOLDS.portrait}",
         f"false_accept_by_film[{len(per_film)}]{{film,path,n,false_accept,max_confidence}}:",
         *per_film,
         f"resound_clips: {resound_clips}",

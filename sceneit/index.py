@@ -25,6 +25,7 @@ from sceneit.fingerprint import (
     decode_clip_audio,
     hashes_for_audio,
 )
+from sceneit import fusion_thresholds
 from sceneit.media import SAMPLE_RATE_HZ
 from sceneit.voting import FIT_NONE, Matches, best_line, build_matches, count_tight_inliers
 
@@ -39,10 +40,9 @@ TIGHT_INLIER_TOLERANCE_S = HOP_S
 # Default location for the audio hash database.
 DB_PATH = Path("data/audio_index.db")
 
-# Placeholder threshold.  The correct value will be read from split=dev recall
-# results during the evaluate step and recorded in docs/experiments.md.  Do
-# not set this from intuition; set it from data.
-CONFIDENCE_THRESHOLD = 0.005
+# Audio confidence threshold, set from dev noise by
+# scripts/set_fusion_thresholds.py (experiment 6); one source of truth.
+CONFIDENCE_THRESHOLD = fusion_thresholds.AUDIO_CONFIDENCE_THRESHOLD
 
 # No film excluded: the normal query. Step F0's runner-up passes exclude the
 # winning (or true) film to see the best result without it.

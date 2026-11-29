@@ -20,7 +20,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
-from sceneit import media
+from sceneit import fusion, media
 from sceneit.distort import SPEED_FACTOR
 from sceneit.audio_query import query_index
 from sceneit.index import ConfirmInfo
@@ -47,6 +47,10 @@ REPORTS_DIR = Path("reports")
 AUDIO = "audio"
 VIDEO = "video"
 PATHS = (AUDIO, VIDEO)
+
+# The fused answer (sceneit.fusion), reported as a third path from experiment 6.
+FUSED = "fused"
+REPORT_PATHS = (AUDIO, VIDEO, FUSED)
 
 # Per-path fields of each query, in CSV order (prefixed with the path name).
 PATH_CSV_FIELDS = ("film", "start_s", "speed", "fit", "refits", "confidence", "latency_ms")
@@ -110,10 +114,11 @@ PRE_SPEED_QUERY_CSV_COLUMNS = (
 )
 LEGACY_QUERY_CSV_COLUMNS = _CLIP_CSV_COLUMNS + _path_columns(_PRE_SPEED_PATH_FIELDS)
 
-# A film-correct match is also "located" when its start is within this many
-# seconds of the truth. Why 2.0 s: close enough to find the scene; chosen
-# before looking at per-clip start errors (docs/notes.md, Counting rules).
-START_TOLERANCE_S = 2.0
+# A film-correct match is also "located" when its start is within
+# START_TOLERANCE_S (2.0 s) of the truth: close enough to find the scene,
+# chosen before looking at per-clip start errors (docs/notes.md, Counting
+# rules). Defined once, in sceneit.fusion, which also uses it for agreement.
+START_TOLERANCE_S = fusion.START_TOLERANCE_S
 
 # Report timestamps go to the minute: unique per run, readable in a listing.
 REPORT_STAMP_FORMAT = "%Y-%m-%d_%H%M"
@@ -418,48 +423,83 @@ def true_speed(distortion_type: str) -> float:
     return SPEED_FACTOR if speed_parts else 1.0
 
 
-def is_accepted(result: PathResult, threshold: float) -> bool:
-    """A film came back with confidence at or above the threshold."""
-    return (
-        result.film is not None
-        and result.confidence is not None
-        and result.confidence >= threshold
-    )
+@dataclass(frozen=True)
+class Decision:
+    """One path's (or the fusion's) verdict on one query, as counted."""
+
+    eligible: bool
+    film: str | None
+    start_s: float | None
+    accepted: bool
+    speed: float | None = None   # audio and video only
+    branch: str | None = None    # fused only (sceneit.fusion.BRANCHES)
 
 
-def classify(row: ManifestRow, result: PathResult, threshold: float) -> str:
-    """Name the outcome of one query on one path."""
+def path_answer(record: QueryRecord, path: str,
+                thresholds: fusion.Thresholds) -> fusion.PathAnswer:
+    """The answer fusion judges for one path: score, threshold and line validity.
+
+    Audio: confidence. Video: other_films for portrait queries, confidence
+    for landscape ones. A path that cannot match the clip gives NO_ANSWER.
+    """
+    result = record.path(path)
     if not result.eligible:
+        return fusion.NO_ANSWER
+    if path == AUDIO:
+        return fusion.audio_answer(result.film, result.start_s, result.confidence,
+                                   result.line_valid, thresholds)
+    return fusion.video_answer(result.film, result.start_s, result.confidence,
+                               result.other_films, result.line_valid, bool(record.portrait),
+                               thresholds)
+
+
+def fused_answer(record: QueryRecord, thresholds: fusion.Thresholds) -> fusion.Fused:
+    return fusion.fuse(path_answer(record, AUDIO, thresholds),
+                       path_answer(record, VIDEO, thresholds))
+
+
+def decide(record: QueryRecord, path: str, thresholds: fusion.Thresholds) -> Decision:
+    """The decision counted for one path; FUSED is always eligible."""
+    if path == FUSED:
+        fused = fused_answer(record, thresholds)
+        return Decision(True, fused.film, fused.start_s, fused.accepted, branch=fused.branch)
+    result = record.path(path)
+    return Decision(result.eligible, result.film, result.start_s,
+                    path_answer(record, path, thresholds).clears(), result.speed)
+
+
+def classify(row: ManifestRow, decision: Decision) -> str:
+    """Name the outcome of one query on one path."""
+    if not decision.eligible:
         return INELIGIBLE
-    accepted = is_accepted(result, threshold)
     if not row.in_catalogue:
-        return FALSE_ACCEPT if accepted else TRUE_REJECT
-    if not accepted:
+        return FALSE_ACCEPT if decision.accepted else TRUE_REJECT
+    if not decision.accepted:
         return MISS
-    if result.film != row.film_id:
+    if decision.film != row.film_id:
         return WRONG_FILM
-    start_error = abs(result.start_s - row.true_start_s)
+    start_error = abs(decision.start_s - row.true_start_s)
     return LOCATED if start_error <= START_TOLERANCE_S else CORRECT
 
 
 def summarise_group(
-    name: str, records: list[QueryRecord], path: str, threshold: float
+    name: str, records: list[QueryRecord], path: str, thresholds: fusion.Thresholds
 ) -> DistortionSummary:
     """Recall, wrong-film, false-accept and start error for one group, one path."""
-    outcomes = [classify(r.row, r.path(path), threshold) for r in records]
+    decisions = [decide(r, path, thresholds) for r in records]
+    outcomes = [classify(r.row, d) for r, d in zip(records, decisions)]
     film_correct = outcomes.count(CORRECT) + outcomes.count(LOCATED)
     positives = film_correct + outcomes.count(WRONG_FILM) + outcomes.count(MISS)
     negatives = outcomes.count(FALSE_ACCEPT) + outcomes.count(TRUE_REJECT)
-    film_correct_records = [
-        r for r, outcome in zip(records, outcomes) if outcome in (CORRECT, LOCATED)
+    film_correct_pairs = [
+        (r, d) for r, d, outcome in zip(records, decisions, outcomes)
+        if outcome in (CORRECT, LOCATED)
     ]
-    start_errors = tuple(
-        abs(r.path(path).start_s - r.row.true_start_s) for r in film_correct_records
-    )
+    start_errors = tuple(abs(d.start_s - r.row.true_start_s) for r, d in film_correct_pairs)
     speed_errors = tuple(
-        abs(r.path(path).speed - true_speed(r.row.distortion_type))
-        for r in film_correct_records
-        if r.path(path).speed is not None
+        abs(d.speed - true_speed(r.row.distortion_type))
+        for r, d in film_correct_pairs
+        if d.speed is not None
     )
     return DistortionSummary(
         distortion=name,
@@ -481,7 +521,7 @@ def ordered_distortions(distortion_types: Iterable[str]) -> list[str]:
 
 
 def summarise(
-    records: list[QueryRecord], path: str, threshold: float
+    records: list[QueryRecord], path: str, thresholds: fusion.Thresholds
 ) -> list[DistortionSummary]:
     """One summary per distortion type for one path, then a pooled 'all' row."""
     summaries = [
@@ -489,11 +529,11 @@ def summarise(
             name,
             [r for r in records if r.row.distortion_type == name],
             path,
-            threshold,
+            thresholds,
         )
         for name in ordered_distortions(r.row.distortion_type for r in records)
     ]
-    summaries.append(summarise_group(ALL_ROWS_NAME, records, path, threshold))
+    summaries.append(summarise_group(ALL_ROWS_NAME, records, path, thresholds))
     return summaries
 
 
@@ -686,27 +726,27 @@ def _recall_table(
     name: str, by_path: dict[str, list[DistortionSummary]], measure: str
 ) -> list[str]:
     """One recall table; measure is the DistortionSummary field to show."""
-    audio, video = by_path[AUDIO], by_path[VIDEO]
-    lines = [f"{name}[{len(audio)}]{{distortion,audio_n,audio,video_n,video,fused}}:"]
-    for a, v in zip(audio, video):
-        assert a.distortion == v.distortion
-        a_value, v_value = getattr(a, measure), getattr(v, measure)
-        lines.append(
-            f"  {a.distortion},{a_value.n},{format_proportion(a_value)},"
-            f"{v_value.n},{format_proportion(v_value)},{NOT_AVAILABLE}"
-        )
+    columns = ",".join(f"{path}_n,{path}" for path in REPORT_PATHS)
+    rows = list(zip(*(by_path[path] for path in REPORT_PATHS)))
+    lines = [f"{name}[{len(rows)}]{{distortion,{columns}}}:"]
+    for summaries in rows:
+        assert len({s.distortion for s in summaries}) == 1
+        cells = [f"{getattr(s, measure).n},{format_proportion(getattr(s, measure))}"
+                 for s in summaries]
+        lines.append(f"  {summaries[0].distortion},{','.join(cells)}")
     return lines
 
 
-def _orientation_table(records: list[QueryRecord], thresholds: dict[str, float]) -> list[str]:
-    """False-accept rate per path, split by landscape and portrait queries."""
+def _orientation_table(records: list[QueryRecord], thresholds: fusion.Thresholds) -> list[str]:
+    """False-accept rate per path and fused, split by landscape and portrait queries."""
     groups = {LANDSCAPE: False, PORTRAIT: True}
-    lines = [f"false_accept_by_orientation[{len(groups)}]{{orientation,audio,video}}:"]
+    lines = [f"false_accept_by_orientation[{len(groups)}]"
+             f"{{orientation,{','.join(REPORT_PATHS)}}}:"]
     for name, portrait in groups.items():
         group = [r for r in records if r.portrait is portrait]
         cells = [
-            _format_with_n(summarise_group(name, group, path, thresholds[path]).false_accept)
-            for path in PATHS
+            _format_with_n(summarise_group(name, group, path, thresholds).false_accept)
+            for path in REPORT_PATHS
         ]
         lines.append(f"  {name},{','.join(cells)}")
     return lines
@@ -782,10 +822,62 @@ def _totals(
     return lines
 
 
+def _branch_table(records: list[QueryRecord], thresholds: fusion.Thresholds) -> list[str]:
+    """How often each fusion branch decided, over every query."""
+    counts = {b: 0 for b in fusion.BRANCHES}
+    for r in records:
+        counts[fused_answer(r, thresholds).branch] += 1
+    lines = [f"fusion_branches[{len(counts)}]{{branch,n}}:"]
+    return lines + [f"  {branch},{n}" for branch, n in counts.items()]
+
+
+def _answer_text(answer: fusion.PathAnswer) -> str:
+    """'film@start/score' or n/a."""
+    if answer.film is None:
+        return NOT_AVAILABLE
+    score = NOT_AVAILABLE if answer.score is None else f"{answer.score:.4f}"
+    return f"{answer.film}@{answer.start_s:.1f}/{score}"
+
+
+def _named_failures(records: list[QueryRecord], thresholds: fusion.Thresholds) -> list[str]:
+    """Every false accept and wrong film, by clip, for each path and fused."""
+    found = {FALSE_ACCEPT: [], WRONG_FILM: []}
+    for path in REPORT_PATHS:
+        for r in records:
+            d = decide(r, path, thresholds)
+            outcome = classify(r.row, d)
+            if outcome in found:
+                found[outcome].append(f"  {path},{r.row.path.name},{r.row.film_id},"
+                                      f"{d.film},{d.start_s:.1f}")
+    lines = [f"false_accepts[{len(found[FALSE_ACCEPT])}]{{path,clip,true_film,film,start_s}}:"]
+    lines += found[FALSE_ACCEPT]
+    lines.append(f"wrong_films[{len(found[WRONG_FILM])}]{{path,clip,true_film,film,start_s}}:")
+    return lines + found[WRONG_FILM]
+
+
+def _located(record: QueryRecord, answer: fusion.PathAnswer) -> bool:
+    return (record.row.in_catalogue and answer.film == record.row.film_id
+            and abs(answer.start_s - record.row.true_start_s) <= START_TOLERANCE_S)
+
+
+def _disagreement_table(records: list[QueryRecord], thresholds: fusion.Thresholds) -> list[str]:
+    """Queries where both paths cleared but disagreed: both answers and who was right."""
+    lines = []
+    for r in records:
+        fused = fused_answer(r, thresholds)
+        if fused.branch not in (fusion.DISAGREE_AUDIO, fusion.DISAGREE_VIDEO):
+            continue
+        audio, video = path_answer(r, AUDIO, thresholds), path_answer(r, VIDEO, thresholds)
+        right = [name for name, a in ((AUDIO, audio), (VIDEO, video)) if _located(r, a)]
+        lines.append(f"  {r.row.path.name},{fused.branch},{_answer_text(audio)},"
+                     f"{_answer_text(video)},{'+'.join(right) or 'neither'}")
+    return [f"fused_disagreements[{len(lines)}]{{clip,branch,audio,video,right}}:"] + lines
+
+
 def format_report(
     split: str,
     seed: int,
-    thresholds: dict[str, float],
+    thresholds: fusion.Thresholds,
     records: list[QueryRecord],
     index_mb: dict[str, float | None],
     csv_path: Path,
@@ -794,17 +886,21 @@ def format_report(
 
     index_mb values may be None (a re-scored CSV does not record index size).
     """
-    by_path = {path: summarise(records, path, thresholds[path]) for path in PATHS}
+    by_path = {path: summarise(records, path, thresholds) for path in REPORT_PATHS}
     lines = [
         f"evaluate: split={split} seed={seed} queries={len(records)} "
-        f"audio_threshold={thresholds[AUDIO]} video_threshold={thresholds[VIDEO]}"
+        f"audio_threshold={thresholds.audio} video_threshold={thresholds.landscape} "
+        f"portrait_threshold={thresholds.portrait}"
     ]
     lines += _recall_table("results", by_path, "recall")
     lines += _recall_table("located", by_path, "located")
-    for path in PATHS:
+    for path in REPORT_PATHS:
         lines += _failures_table(path, by_path[path])
     lines += _speed_table(by_path)
     lines += _orientation_table(records, thresholds)
+    lines += _branch_table(records, thresholds)
+    lines += _named_failures(records, thresholds)
+    lines += _disagreement_table(records, thresholds)
     lines += _totals(records, index_mb, csv_path)
     lines += [
         "help[2]:",

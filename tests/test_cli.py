@@ -13,9 +13,11 @@ import pytest
 from sceneit import cli, evaluate, media
 from sceneit.index import QueryResult
 
-AUDIO_HIT = QueryResult(film_id="film_a", start_s=10.25, confidence=0.5)
-VIDEO_HIT = QueryResult(film_id="film_a", start_s=10.2, confidence=0.8)
-VIDEO_WEAK = QueryResult(film_id="film_b", start_s=3.0, confidence=0.02)
+AUDIO_HIT = QueryResult(film_id="film_a", start_s=10.25, confidence=0.5, line_valid=True)
+VIDEO_HIT = QueryResult(film_id="film_a", start_s=10.2, confidence=0.8, line_valid=True,
+                        other_films=0.3)
+VIDEO_WEAK = QueryResult(film_id="film_b", start_s=3.0, confidence=0.02, line_valid=True,
+                         other_films=0.01)
 
 
 class _FakeConnection:
@@ -44,7 +46,10 @@ def _run(monkeypatch, capsys, *argv):
     return exit_info.value.code, capsys.readouterr().out
 
 
-DB_ARGS = ("--db", "index.db", "--video-db", "video.db")
+# Thresholds passed explicitly, so the expected output does not depend on the
+# generated sceneit/fusion_thresholds.py.
+DB_ARGS = ("--db", "index.db", "--video-db", "video.db", "--threshold", "0.005",
+           "--video-threshold", "0.1", "--portrait-threshold", "0.2")
 
 
 # ---------------------------------------------------------------------------
@@ -80,21 +85,16 @@ def test_evaluate_dev_output_shape(workspace, monkeypatch, capsys):
     code, out = _evaluate_dev(monkeypatch, capsys)
     lines = out.splitlines()
     assert code == 0
-    assert lines[0] == (
-        "evaluate: split=dev seed=1234 queries=2 audio_threshold=0.005 video_threshold=0.1"
-    )
+    assert lines[0] == ("evaluate: split=dev seed=1234 queries=2 audio_threshold=0.005 "
+                        "video_threshold=0.1 portrait_threshold=0.2")
+    hit = "1,1.000[0.207-1.000]"
     assert lines[1:5] == [
-        "results[3]{distortion,audio_n,audio,video_n,video,fused}:",
-        "  clean,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
-        "  crop916c+speed125p,0,n/a,0,n/a,n/a",
-        "  all,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
+        "results[3]{distortion,audio_n,audio,video_n,video,fused_n,fused}:",
+        f"  clean,{hit},{hit},{hit}",
+        "  crop916c+speed125p,0,n/a,0,n/a,0,n/a",
+        f"  all,{hit},{hit},{hit}",
     ]
-    assert lines[5:9] == [
-        "located[3]{distortion,audio_n,audio,video_n,video,fused}:",
-        "  clean,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
-        "  crop916c+speed125p,0,n/a,0,n/a,n/a",
-        "  all,1,1.000[0.207-1.000],1,1.000[0.207-1.000],n/a",
-    ]
+    assert lines[5] == "located[3]{distortion,audio_n,audio,video_n,video,fused_n,fused}:"
     assert lines[9:11] == [
         "audio_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
         "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.250",
@@ -104,17 +104,34 @@ def test_evaluate_dev_output_shape(workspace, monkeypatch, capsys):
         "video_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
         "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.200",
     ]
-    assert lines[17:21] == [
+    assert lines[17:19] == [            # agreeing paths: audio's start (10.25)
+        "fused_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
+        "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.250",
+    ]
+    assert lines[21:25] == [
         "speed[3]{distortion,audio,video}:",
         "  clean,0.0000 n=1,0.0000 n=1",
         "  crop916c+speed125p,n/a n=0,n/a n=0",
         "  all,0.0000 n=1,0.0000 n=1",
     ]
-    assert lines[21:24] == [
-        "false_accept_by_orientation[2]{orientation,audio,video}:",
-        "  landscape,1.000[0.207-1.000] n=1,1.000[0.207-1.000] n=1",
-        "  portrait,n/a n=0,n/a n=0",
+    assert lines[25:28] == [
+        "false_accept_by_orientation[2]{orientation,audio,video,fused}:",
+        "  landscape,1.000[0.207-1.000] n=1,1.000[0.207-1.000] n=1,1.000[0.207-1.000] n=1",
+        "  portrait,n/a n=0,n/a n=0,n/a n=0",
     ]
+    assert lines[28:35] == [
+        "fusion_branches[6]{branch,n}:",
+        "  audio_only,0", "  video_only,0", "  agree,2",
+        "  disagree_audio,0", "  disagree_video,0", "  none,0",
+    ]
+    assert lines[35:39] == [
+        "false_accepts[3]{path,clip,true_film,film,start_s}:",
+        "  audio,n.mp4,negative,film_a,10.2",
+        "  video,n.mp4,negative,film_a,10.2",
+        "  fused,n.mp4,negative,film_a,10.2",
+    ]
+    assert lines[39:41] == ["wrong_films[0]{path,clip,true_film,film,start_s}:",
+                            "fused_disagreements[0]{clip,branch,audio,video,right}:"]
     assert "  positives: 1 (no-audio 0, no-video 0)" in lines
     assert "  negatives: 1" in lines
     assert "  fit_rejected: audio=0 video=0" in lines
@@ -183,6 +200,7 @@ def query_workspace(tmp_path, monkeypatch):
     (tmp_path / "clip.mp4").write_bytes(b"")
     _fake_databases(tmp_path, monkeypatch)
     monkeypatch.setattr(cli, "film_duration", lambda path: 10.0)
+    monkeypatch.setattr(evaluate, "clip_is_portrait", lambda path: False)
     return tmp_path
 
 
@@ -198,9 +216,9 @@ def test_query_both_paths_hit(query_workspace, monkeypatch, capsys):
     assert out.splitlines() == [
         "query: clip.mp4 (10.0 s)",
         "paths: audio=hit video=hit",
-        "results[2]{path,film_id,start_s,confidence}:",
-        "  audio,film_a,10.250,0.5000 (threshold 0.005)",
-        "  video,film_a,10.200,0.8000 (threshold 0.1)",
+        "results[2]{path,film_id,start_s,score}:",
+        "  audio,film_a,10.250,0.5000 (confidence, threshold 0.005)",
+        "  video,film_a,10.200,0.8000 (confidence, threshold 0.1)",
         "help[1]:",
         "  Run `sceneit evaluate --split dev`",
     ]
@@ -211,8 +229,8 @@ def test_query_no_audio_and_weak_video(query_workspace, monkeypatch, capsys):
     lines = out.splitlines()
     assert code == 0
     assert lines[1] == "paths: audio=no-audio video=miss"
-    assert lines[3] == "  audio,n/a,n/a,n/a (threshold 0.005)"
-    assert lines[4] == "  video,film_b,3.000,0.0200 (threshold 0.1)"
+    assert lines[3] == "  audio,n/a,n/a,n/a (confidence, threshold 0.005)"
+    assert lines[4] == "  video,film_b,3.000,0.0200 (confidence, threshold 0.1)"
 
 
 def test_query_no_index_hits_is_explicit(query_workspace, monkeypatch, capsys):
@@ -220,8 +238,22 @@ def test_query_no_index_hits_is_explicit(query_workspace, monkeypatch, capsys):
     code, out = _query(monkeypatch, capsys, empty, None)
     lines = out.splitlines()
     assert lines[1] == "paths: audio=miss video=miss"
-    assert lines[3] == "  audio,n/a,n/a,0.0000 (threshold 0.005)"
-    assert lines[4] == "  video,n/a,n/a,n/a (threshold 0.1)"
+    assert lines[3] == "  audio,n/a,n/a,0.0000 (confidence, threshold 0.005)"
+    assert lines[4] == "  video,n/a,n/a,n/a (confidence, threshold 0.1)"
+
+
+def test_query_portrait_video_is_judged_by_other_films(query_workspace, monkeypatch, capsys):
+    monkeypatch.setattr(evaluate, "clip_is_portrait", lambda path: True)
+    code, out = _query(monkeypatch, capsys, None, VIDEO_HIT)   # other_films 0.3 > 0.2
+    lines = out.splitlines()
+    assert lines[1] == "paths: audio=no-audio video=hit"
+    assert lines[4] == "  video,film_a,10.200,0.3000 (other_films, threshold 0.2)"
+
+
+def test_query_invalid_line_is_a_miss(query_workspace, monkeypatch, capsys):
+    from dataclasses import replace
+    code, out = _query(monkeypatch, capsys, replace(AUDIO_HIT, line_valid=False), VIDEO_HIT)
+    assert out.splitlines()[1] == "paths: audio=miss video=hit"
 
 
 def test_query_missing_video_index_is_an_error(query_workspace, monkeypatch, capsys):

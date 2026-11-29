@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sceneit import evaluate
+from sceneit import evaluate, fusion
 from sceneit.config import DEFAULT_SEED
 from sceneit.audio_query import query_index
 from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, QueryResult, open_db
@@ -65,24 +65,43 @@ def _missing_index_error(args: argparse.Namespace) -> int | None:
 # ---------------------------------------------------------------------------
 
 
-def _path_status(result: QueryResult | None, threshold: float, empty: str) -> str:
-    """hit / miss for one path; `empty` when the path produced no hashes."""
+CONFIDENCE, OTHER_FILMS = "confidence", "other_films"
+
+
+def _thresholds(args: argparse.Namespace) -> fusion.Thresholds:
+    return fusion.Thresholds(audio=args.threshold, landscape=args.video_threshold,
+                             portrait=args.portrait_threshold)
+
+
+def _answer(path: str, result: QueryResult | None, portrait: bool,
+            thresholds: fusion.Thresholds) -> fusion.PathAnswer:
+    """The answer fusion judges (sceneit.fusion); NO_ANSWER without a result."""
+    if result is None:
+        return fusion.NO_ANSWER
+    film = result.film_id
+    start = result.start_s if film is not None else None
+    if path == evaluate.AUDIO:
+        return fusion.audio_answer(film, start, result.confidence, result.line_valid, thresholds)
+    return fusion.video_answer(film, start, result.confidence, result.other_films,
+                               result.line_valid, portrait, thresholds)
+
+
+def _path_status(result: QueryResult | None, answer: fusion.PathAnswer, empty: str) -> str:
+    """hit / miss for one path by the fusion rule; `empty` when it produced no hashes."""
     if result is None:
         return empty
-    if result.film_id is not None and result.confidence >= threshold:
-        return HIT
-    return MISS
+    return HIT if answer.clears() else MISS
 
 
-def _result_row(name: str, result: QueryResult | None, threshold: float) -> str:
+def _result_row(name: str, result: QueryResult | None, signal: str, threshold: float) -> str:
+    """One path's answer, its score (signal) and threshold."""
     na = evaluate.NOT_AVAILABLE
     if result is None or result.film_id is None:
-        confidence = na if result is None else f"{result.confidence:.4f}"
-        return f"  {name},{na},{na},{confidence} (threshold {threshold})"
-    return (
-        f"  {name},{result.film_id},{result.start_s:.3f},"
-        f"{result.confidence:.4f} (threshold {threshold})"
-    )
+        score = na if result is None else f"{result.confidence:.4f}"
+        return f"  {name},{na},{na},{score} ({signal}, threshold {threshold})"
+    value = result.other_films if signal == OTHER_FILMS else result.confidence
+    return (f"  {name},{result.film_id},{result.start_s:.3f},"
+            f"{value:.4f} ({signal}, threshold {threshold})")
 
 
 def _run_both_paths(args, clip: Path) -> tuple[QueryResult | None, QueryResult | None]:
@@ -109,16 +128,21 @@ def _query(args: argparse.Namespace) -> int:
         return missing
     try:
         audio, video = _run_both_paths(args, clip)
+        portrait = video is not None and evaluate.clip_is_portrait(clip)
     except Exception as exc:
         return _print_error(f"query failed: {exc}", "Run `sceneit evaluate --split dev`")
 
-    audio_status = _path_status(audio, args.threshold, NO_AUDIO)
-    video_status = _path_status(video, args.video_threshold, MISS)
+    thresholds = _thresholds(args)
+    audio_answer = _answer(evaluate.AUDIO, audio, portrait, thresholds)
+    video_answer = _answer(evaluate.VIDEO, video, portrait, thresholds)
+    video_signal = OTHER_FILMS if portrait else CONFIDENCE
     print(f"query: {clip.name} ({duration:.1f} s)")
-    print(f"paths: audio={audio_status} video={video_status}")
-    print("results[2]{path,film_id,start_s,confidence}:")
-    print(_result_row(evaluate.AUDIO, audio, args.threshold))
-    print(_result_row(evaluate.VIDEO, video, args.video_threshold))
+    print(f"paths: audio={_path_status(audio, audio_answer, NO_AUDIO)} "
+          f"video={_path_status(video, video_answer, MISS)}")
+    print("results[2]{path,film_id,start_s,score}:")
+    print(_result_row(evaluate.AUDIO, audio, CONFIDENCE, thresholds.audio))
+    print(_result_row(evaluate.VIDEO, video, video_signal, video_answer.threshold
+                      if video is not None else thresholds.landscape))
     print("help[1]:")
     print("  Run `sceneit evaluate --split dev`")
     return 0
@@ -179,7 +203,7 @@ def _evaluate(args: argparse.Namespace) -> int:
     _seed_everything(args.seed)
     records = _run_split(args, rows)
     evaluate.write_queries_csv(records, csv_path)
-    thresholds = {evaluate.AUDIO: args.threshold, evaluate.VIDEO: args.video_threshold}
+    thresholds = _thresholds(args)
     index_mb = {
         evaluate.AUDIO: evaluate.index_size_mb(args.db),
         evaluate.VIDEO: evaluate.index_size_mb(args.video_db),
@@ -207,7 +231,12 @@ def _add_index_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--video-threshold", default=VIDEO_CONFIDENCE_THRESHOLD, type=float,
-        help=f"video confidence threshold (default: {VIDEO_CONFIDENCE_THRESHOLD})",
+        help=f"landscape video confidence threshold (default: {VIDEO_CONFIDENCE_THRESHOLD})",
+    )
+    parser.add_argument(
+        "--portrait-threshold", default=fusion.DEFAULT_THRESHOLDS.portrait, type=float,
+        help="portrait video other_films threshold "
+             f"(default: {fusion.DEFAULT_THRESHOLDS.portrait})",
     )
 
 

@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sceneit import media
+from sceneit import fusion_thresholds, media
 from sceneit.index import NO_EXCLUSION, QueryResult
 from sceneit.ingest import indexed_film_seconds
 from sceneit.voting import (REFIT_RESIDUAL_S, LineVote, Matches, best_line, build_matches,
@@ -54,9 +54,10 @@ HAMMING_MAX = 10
 # band differs by at most HAMMING_MAX // BAND_COUNT bits). Derived, not tuned.
 BAND_RADIUS = HAMMING_MAX // BAND_COUNT
 
-# Placeholder threshold for calling a video result a match. To be set from
-# split == dev results; never from intuition.
-VIDEO_CONFIDENCE_THRESHOLD = 0.1
+# Landscape video confidence threshold, set from dev noise by
+# scripts/set_fusion_thresholds.py (experiment 6). Portrait queries are judged
+# by other_films instead (sceneit.fusion).
+VIDEO_CONFIDENCE_THRESHOLD = fusion_thresholds.LANDSCAPE_CONFIDENCE_THRESHOLD
 
 # Frames buffered before each insert, so a film is never held in memory whole.
 INSERT_BATCH_FRAMES = media.CHUNK_SECONDS * media.VIDEO_FPS

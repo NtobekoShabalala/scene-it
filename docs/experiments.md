@@ -1060,3 +1060,122 @@ Verdict: the audio false-accept n now counts only clips the audio path actually
 tested. On dev that is 103 negatives: caminandes' own audio on 63 clips and the
 40 gertie resound clips. The wider interval (upper bound 0.036, was 0.016) is the
 honest one.
+
+---
+
+### 2026-11-29 — Experiment 6: thresholds from dev noise and audio/video fusion
+
+Change: the first fused answer, and the first thresholds set from data. The rule was
+decided before any fusion result (docs/notes.md, Fusion; steps F0–F0c measured the
+signals, F1 moved them into the matcher).
+- **Evidence:**
+  - audio: confidence;
+  - landscape video: confidence;
+  - portrait video: `other_films`.
+- **Line validity** is required on both paths.
+- **Thresholds** are 1.5 × the highest dev noise, written by
+  `scripts/set_fusion_thresholds.py` into `sceneit/fusion_thresholds.py`. They replace
+  the old placeholders (audio 0.005, video 0.1):
+
+  | path | signal | highest noise (set by) | threshold |
+  |---|---|---|---|
+  | audio | confidence | 0.001313 (negative gertie_410.7s_resound → the_skeleton_dance; n = 373) | 0.0019695 |
+  | landscape video | confidence | 0.040 (runner-up of the_immigrant_944.0s_clean → cosmos_laundromat; n = 310) | 0.06 |
+  | portrait video | other_films | 0.150 (negative gertie_749.2s_crop916c+speed125p → one_week; n = 248) | 0.225 |
+
+- **Fusion:**
+  - one path clears → its answer;
+  - both clear and agree → that film, with audio's start;
+  - both clear and disagree → the larger score ÷ threshold;
+  - neither clears → no match.
+- **Per-path columns** use the same acceptance (threshold plus line validity), so
+  audio, video and fused can be compared.
+- **Query results are unchanged;** only the counting changed.
+
+Command:
+`.venv/bin/python scripts/set_fusion_thresholds.py --f0c-csv reports/2026-11-29_1318_f0c_signals.csv`;
+`caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`
+Seed: 1234
+Data: real, split == dev: 7 indexed films, 2 negative films, 558 queries (315 positive,
+243 negative). Audio n excludes no-hash clips (definition change). Per-query rows:
+`reports/2026-11-29_1447_dev_queries.csv` (query results identical to F1's `reports/2026-11-29_1417_dev_queries.csv`, 558/558).
+
+Recall (film; located is identical in every cell):
+
+| distortion | audio n | audio | video n | video | fused n | fused |
+|---|---|---|---|---|---|---|
+| clean | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | 35 | 1.000 [0.901–1.000] |
+| crop916c | 30 | 1.000 | 35 | 0.886 [0.740–0.955] | 35 | 1.000 [0.901–1.000] |
+| crop916o | 30 | 1.000 | 35 | 0.943 [0.814–0.984] | 35 | 1.000 [0.901–1.000] |
+| grade | 30 | 1.000 | 35 | 1.000 | 35 | 1.000 |
+| resound | 30 | 0.000 [0.000–0.114] | 35 | 1.000 | 35 | 1.000 |
+| speed125 | 30 | 1.000 | 35 | 1.000 | 35 | 1.000 |
+| speed125p | 30 | 1.000 | 35 | 1.000 | 35 | 1.000 |
+| crop916c+speed125p | 30 | 1.000 | 35 | 0.829 [0.673–0.919] | 35 | 1.000 [0.901–1.000] |
+| crop916o+grade+resound | 30 | 0.000 [0.000–0.114] | 35 | 0.886 [0.740–0.955] | 35 | **0.886 [0.740–0.955]** |
+| all | 270 | 0.778 [0.724–0.823] | 315 | 0.949 [0.919–0.968] | 315 | **0.987 [0.968–0.995]** |
+
+Failures, at the new thresholds:
+
+| | audio | video | fused |
+|---|---|---|---|
+| wrong-film | 0/270 [0.000–0.014] | 0/315 [0.000–0.012] | 0/315 [0.000–0.012] |
+| false-accept | 0/103 [0.000–0.036] | 0/243 [0.000–0.016] | 0/243 [0.000–0.016] |
+| false-accept, landscape / portrait | 0/55 / 0/48 | 0/135 / 0/108 | 0/135 / 0/108 |
+| mean start error (s) | 0.007 | 0.137 | 0.038 |
+
+The named lists `false_accepts` and `wrong_films` are empty on every path.
+
+Fusion branches (558 queries):
+
+| branch | n |
+|---|---|
+| agree | 198 |
+| video only | 101 |
+| audio only | 12 |
+| disagree (audio / video) | 0 / 0 |
+| none | 247 (all 243 negatives + 4 positives) |
+
+- **Audio only:** portrait crops where video fell below 0.225.
+- **Video only:** re-soundtracked clips, the_immigrant (no audio track) and its
+  variants.
+
+There are no disagreement cases: no query had both paths clear on different answers.
+
+The 4 fused misses are all crop916o+grade+resound. That is portrait with no audio
+support, so video's `other_films` must clear 0.225 alone. All four have a valid line
+on the right film:
+
+| clip | other_films |
+|---|---|
+| big_buck_bunny_218.4s (x380) | 0.16 |
+| tears_of_steel_490.4s (x311) | 0.18 |
+| the_immigrant_944.0s (x280) | 0.22 |
+| the_skeleton_dance_262.3s (x802) | 0.16 |
+
+Before → after (experiment 5, placeholder thresholds and no validity rule):
+- video false accepts 4/243 → 0/243, all of them portrait;
+- video recall 1.000 → 0.949, from portrait crops below 0.225;
+- fused did not exist → 0.987.
+
+Index: audio 236.0 MB, video 91.7 MB, unchanged. Latency medians: audio 1179 ms, video 511 ms.
+Fusion adds no measurable work: per-path query cost was unchanged in F1.
+
+Verdict:
+- **Fusion does what it was set up to do:**
+  - recall 311/315 located with no wrong film and no false accept on dev, with a 1.5×
+    margin over every dev noise sample;
+  - every distortion with an audio or landscape-video path that works is at 35/35.
+- **The remaining gap is portrait video on its own,** crop916o+grade+resound:
+  - 31/35 at the margin threshold;
+  - the four misses score 0.16–0.22, just below 0.225.
+- **What this does not show:**
+  - how the thresholds behave on unseen negatives: two dev negative films, and audio
+    noise from 10 music tracks plus one soundtrack;
+  - test-split numbers, which are kept for the milestone.
+
+Failures:
+- The thresholds are set on the same dev noise they are judged on. The 0/243 false
+  accepts are guaranteed by construction, not evidence of generalisation; only the
+  test split can say how well they generalise.
+- Portrait-only recall on crop916o+grade+resound is 0.886.

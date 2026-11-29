@@ -360,7 +360,35 @@ hash counts side by side for close calls.
 
 ## Fusion
 
-Not built yet. Signals measured in step F0 (`scripts/measure_fusion_signals.py`):
+Built in experiment 6 (`sceneit/fusion.py`). The rule was decided on 2026-11-29,
+before any fusion result.
+
+- **Evidence per path:**
+  - audio: confidence (tight inliers ÷ query hashes);
+  - landscape video: confidence;
+  - portrait video: `other_films` (`video_index.other_film_matches`, see F0c below).
+- **A path clears** when it names a film, its line keeps the clip inside that film
+  (`voting.line_inside_film`, one offset bin of tolerance), and its score is at least
+  its threshold.
+- **Thresholds** are 1.5 × the highest dev noise for each path and signal. Noise is
+  negatives' best answer plus in-catalogue runner-ups, with invalid lines rejected.
+  - They are written by `scripts/set_fusion_thresholds.py` into
+    `sceneit/fusion_thresholds.py`, a generated file that records the source CSV and
+    the sample that set each value.
+  - The 1.5 margin is a decision, not a fit. Its purpose is that noise has to be 50%
+    stronger than anything seen on dev before it is accepted.
+- **Decision:**
+  - only one path clears → its answer;
+  - both clear and agree (same film, starts within `START_TOLERANCE_S`) → that film,
+    with audio's start, since audio's start error is ~0.007 s against video's ~0.1 s;
+  - both clear and disagree → the larger score ÷ threshold, a tie going to audio;
+  - neither clears → no match.
+- **Source:** this is late fusion of independent matchers by thresholded scores with
+  a normalised tie-break, the simplest form of score-level fusion. No particular
+  paper is followed; the normalisation by threshold is our own choice so that the
+  scales of the different scores can be compared.
+
+Signals measured in step F0 (`scripts/measure_fusion_signals.py`):
 - **Best ÷ runner-up:** the ratio test of Lowe (2004), *Distinctive Image Features from
   Scale-Invariant Keypoints*, IJCV 60(2). There it compares a descriptor's nearest
   and second-nearest neighbours. Here it compares the winning film's confidence with

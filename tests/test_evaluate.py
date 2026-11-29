@@ -6,13 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from sceneit import evaluate
+from sceneit import evaluate, fusion
 from sceneit.distort import SPEED_FACTOR
 from sceneit.index import ConfirmInfo
 from sceneit.voting import MAX_REFITS
 from sceneit.evaluate import AUDIO, VIDEO, ManifestRow, PathResult, Proportion, QueryRecord
 
 THRESHOLD = 0.1
+# The same threshold on every path, so the counting tests stay simple.
+THRESHOLDS = fusion.Thresholds(audio=THRESHOLD, landscape=THRESHOLD, portrait=THRESHOLD)
 
 
 def _row(film="film_a", distortion="clean", in_catalogue=True, start=10.0):
@@ -28,7 +30,7 @@ def _row(film="film_a", distortion="clean", in_catalogue=True, start=10.0):
 
 def _result(returned="film_a", start=10.0, confidence=0.5, eligible=True, ms=100.0,
             speed=None, fit=None, tight_inliers=None, query_hashes=None, refits=None,
-            pair_votes=None, confirm=None):
+            pair_votes=None, confirm=None, line_valid=None):
     return PathResult(
         eligible=eligible,
         film=returned,
@@ -42,6 +44,8 @@ def _result(returned="film_a", start=10.0, confidence=0.5, eligible=True, ms=100
         query_hashes=query_hashes,
         pair_votes=pair_votes,
         confirm=confirm,
+        # A returned film has a valid line unless the test says otherwise.
+        line_valid=(returned is not None) if line_valid is None else line_valid,
     )
 
 
@@ -53,7 +57,7 @@ def _record(row, video=None, portrait=False, **audio):
 
 
 def _classify(record):
-    return evaluate.classify(record.row, record.audio, THRESHOLD)
+    return evaluate.classify(record.row, evaluate.decide(record, AUDIO, THRESHOLDS))
 
 
 # --- Wilson interval -------------------------------------------------------
@@ -145,7 +149,7 @@ def test_summarise_excludes_no_audio_clips_from_n():
         _record(_row()),
         _record(_row(film="silent"), returned=None, confidence=None, eligible=False),
     ]
-    clean = evaluate.summarise(records, AUDIO, THRESHOLD)[0]
+    clean = evaluate.summarise(records, AUDIO, THRESHOLDS)[0]
     assert clean.recall == Proportion(1, 1)
 
 
@@ -156,7 +160,7 @@ def test_summarise_film_and_located_recall_share_n():
         _record(_row(start=30.0), confidence=0.0),  # miss
         _record(_row(film="silent"), returned=None, confidence=None, eligible=False),
     ]
-    clean = evaluate.summarise(records, AUDIO, THRESHOLD)[0]
+    clean = evaluate.summarise(records, AUDIO, THRESHOLDS)[0]
     assert clean.recall == Proportion(2, 3)
     assert clean.located == Proportion(1, 3)
 
@@ -166,7 +170,7 @@ def test_summarise_start_error_uses_correct_matches_only():
         _record(_row(start=10.0), start=10.5),
         _record(_row(start=20.0), returned="film_b", start=99.0),
     ]
-    clean = evaluate.summarise(records, AUDIO, THRESHOLD)[0]
+    clean = evaluate.summarise(records, AUDIO, THRESHOLDS)[0]
     assert clean.start_errors_s == (0.5,)
     assert clean.mean_start_error_s == pytest.approx(0.5)
 
@@ -177,7 +181,7 @@ def test_summarise_counts_wrong_film_and_false_accept_separately():
         _record(_row(film="negative", in_catalogue=False)),
         _record(_row(film="negative", in_catalogue=False), confidence=0.0),
     ]
-    clean = evaluate.summarise(records, AUDIO, THRESHOLD)[0]
+    clean = evaluate.summarise(records, AUDIO, THRESHOLDS)[0]
     assert clean.wrong_film == Proportion(1, 1)
     assert clean.false_accept == Proportion(1, 2)
 
@@ -188,7 +192,7 @@ def test_summarise_orders_single_then_stacked_then_all():
         _record(_row(distortion="crop916c+speed125p")),
         _record(_row(distortion="clean")),
     ]
-    names = [s.distortion for s in evaluate.summarise(records, AUDIO, THRESHOLD)]
+    names = [s.distortion for s in evaluate.summarise(records, AUDIO, THRESHOLDS)]
     assert names == ["clean", "speed125", "crop916c+speed125p", "all"]
 
 
@@ -197,8 +201,8 @@ def test_summarise_video_path_counts_the_no_audio_clip():
         _row(film="silent"), returned=None, confidence=None, eligible=False,
         video=_result(returned="silent"),
     )
-    assert evaluate.summarise([silent_hit], AUDIO, THRESHOLD)[0].recall == Proportion(0, 0)
-    assert evaluate.summarise([silent_hit], VIDEO, THRESHOLD)[0].recall == Proportion(1, 1)
+    assert evaluate.summarise([silent_hit], AUDIO, THRESHOLDS)[0].recall == Proportion(0, 0)
+    assert evaluate.summarise([silent_hit], VIDEO, THRESHOLDS)[0].recall == Proportion(1, 1)
 
 
 def test_median_latency_ignores_paths_not_queried():
@@ -212,7 +216,7 @@ def test_median_latency_ignores_paths_not_queried():
 
 def test_summarise_all_row_pools_every_query():
     records = [_record(_row(distortion="clean")), _record(_row(distortion="grade"))]
-    pooled = evaluate.summarise(records, AUDIO, THRESHOLD)[-1]
+    pooled = evaluate.summarise(records, AUDIO, THRESHOLDS)[-1]
     assert pooled.recall == Proportion(2, 2)
 
 
@@ -292,21 +296,25 @@ def test_index_size_includes_wal_file(tmp_path):
 
 def test_report_splits_false_accepts_by_orientation(tmp_path):
     negative = _row(film="negative", in_catalogue=False)
-    accepted = _result(returned="film_a")
+    accepted = replace(_result(returned="film_a"), other_films=0.5)  # portrait: other_films
     rejected = _result(returned="film_a", confidence=0.0)
+    silent = dict(returned=None, confidence=None, eligible=False)    # audio out of the way
     records = [
-        _record(negative, portrait=True, video=accepted),
-        _record(negative, portrait=False, video=rejected),
+        _record(negative, portrait=True, video=accepted, **silent),
+        _record(negative, portrait=False, video=rejected, **silent),
     ]
     report = evaluate.format_report(
-        "dev", 1234, {AUDIO: THRESHOLD, VIDEO: THRESHOLD}, records,
+        "dev", 1234, THRESHOLDS, records,
         {AUDIO: None, VIDEO: None}, tmp_path / "q.csv",
     )
     lines = report.splitlines()
-    start = lines.index("false_accept_by_orientation[2]{orientation,audio,video}:")
+    start = lines.index("false_accept_by_orientation[2]{orientation,audio,video,fused}:")
+    landscape = lines[start + 1].split(",", 1)[1]
+    portrait = lines[start + 2].split(",", 1)[1]
     assert lines[start + 1].startswith("  landscape,")
-    assert lines[start + 1].endswith(",0.000[0.000-0.793] n=1")
-    assert lines[start + 2].endswith(",1.000[0.207-1.000] n=1")
+    # columns: audio (n = 0), video, fused
+    assert landscape == "n/a n=0,0.000[0.000-0.793] n=1,0.000[0.000-0.793] n=1"
+    assert portrait == "n/a n=0,1.000[0.207-1.000] n=1,1.000[0.207-1.000] n=1"
     assert "  audio_index_mb: n/a" in lines
 
 
@@ -399,13 +407,13 @@ def test_summarise_speed_error_over_film_correct_queries_only():
         _record(_row(distortion="speed125p"), speed=1.00, confidence=0.01),  # miss
         _record(_row(distortion="speed125p"), returned="film_b", speed=1.0),  # wrong film
     ]
-    (summary, _) = evaluate.summarise(records, AUDIO, THRESHOLD)
+    (summary, _) = evaluate.summarise(records, AUDIO, THRESHOLDS)
     assert summary.speed_errors == pytest.approx((SPEED_FACTOR - 1.20,))
     assert summary.mean_speed_error == pytest.approx(SPEED_FACTOR - 1.20)
 
 
 def test_summarise_speed_error_skips_rows_without_speed():
-    (summary, _) = evaluate.summarise([_record(_row(), speed=None)], AUDIO, THRESHOLD)
+    (summary, _) = evaluate.summarise([_record(_row(), speed=None)], AUDIO, THRESHOLDS)
     assert summary.speed_errors == ()
     assert summary.mean_speed_error is None
 
@@ -416,7 +424,7 @@ def test_report_speed_table_and_rejected_fits(tmp_path):
                 video=_result(speed=0.98, fit="rejected", refits=0)),
     ]
     report = evaluate.format_report(
-        "dev", 1234, {AUDIO: THRESHOLD, VIDEO: THRESHOLD}, records,
+        "dev", 1234, THRESHOLDS, records,
         {AUDIO: None, VIDEO: None}, tmp_path / "q.csv",
     )
     lines = report.splitlines()
@@ -510,7 +518,7 @@ def test_no_hashes_counts_as_untested_in_and_out_of_catalogue():
                              audio=evaluate.count_untested_audio(silent),
                              video=_result(), portrait=False)
         assert _classify(record) == evaluate.INELIGIBLE
-        summary = evaluate.summarise([record], AUDIO, THRESHOLD)[0]
+        summary = evaluate.summarise([record], AUDIO, THRESHOLDS)[0]
         assert summary.recall.n == 0 and summary.false_accept.n == 0
 
 
@@ -524,7 +532,7 @@ def test_read_queries_csv_applies_the_no_hashes_rule(tmp_path, probes):
     back = evaluate.read_queries_csv(out, rows, {"neg": True})
     assert [r.audio.no_hashes for r in back] == [True, False]
     assert [r.audio.eligible for r in back] == [False, True]
-    report = evaluate.format_report("dev", 1234, {AUDIO: THRESHOLD, VIDEO: 0.1}, back,
+    report = evaluate.format_report("dev", 1234, THRESHOLDS, back,
                                     {AUDIO: None, VIDEO: None}, out)
     assert "  audio_no_hashes: positives=0 negatives=1" in report.splitlines()
 
@@ -565,3 +573,47 @@ def test_read_queries_csv_exp5_layout_reads_fusion_inputs_as_none(tmp_path, prob
         writer.writerow([cells[c] for c in evaluate.EXP5_QUERY_CSV_COLUMNS])
     (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
     assert record.audio.line_valid is None and record.video.other_films is None
+
+
+# --- fused (experiment 6) --------------------------------------------------------------
+
+
+def test_fused_is_always_eligible_and_counts_video_only_answers():
+    # the_immigrant-like clip: no audio source, video clears.
+    record = _record(_row(), returned=None, confidence=None, eligible=False,
+                     video=_result(start=10.0, confidence=0.5))
+    assert _classify(record) == evaluate.INELIGIBLE
+    fused = evaluate.decide(record, evaluate.FUSED, THRESHOLDS)
+    assert fused.eligible and fused.branch == fusion.VIDEO_ONLY
+    assert evaluate.summarise([record], evaluate.FUSED, THRESHOLDS)[0].located == Proportion(1, 1)
+
+
+def test_fused_false_accept_and_invalid_lines():
+    negative = _row(film="negative", in_catalogue=False)
+    both = _record(negative, video=_result(start=10.2))
+    invalid = _record(negative, line_valid=False,
+                      video=_result(start=10.2, line_valid=False))
+    clean = evaluate.summarise([both, invalid], evaluate.FUSED, THRESHOLDS)[0]
+    assert clean.false_accept == Proportion(1, 2)
+    assert evaluate.decide(invalid, evaluate.FUSED, THRESHOLDS).branch == fusion.NO_MATCH
+
+
+def test_report_lists_branches_failures_and_disagreements(tmp_path):
+    right = _row(film="film_a", start=10.0)
+    records = [
+        # both clear, disagree: audio right (0.5/0.1 = 5), video names film_b (0.2/0.1 = 2)
+        _record(right, video=_result(returned="film_b", start=50.0, confidence=0.2)),
+        # audio only, wrong film
+        _record(_row(film="film_a", start=30.0), returned="film_c",
+                video=_result(returned=None, confidence=0.0)),
+    ]
+    lines = evaluate.format_report("dev", 1234, THRESHOLDS, records,
+                                   {AUDIO: None, VIDEO: None}, tmp_path / "q.csv").splitlines()
+    start = lines.index("fusion_branches[6]{branch,n}:")
+    assert lines[start + 1:start + 7] == ["  audio_only,1", "  video_only,0", "  agree,0",
+                                          "  disagree_audio,1", "  disagree_video,0", "  none,0"]
+    assert "  video,film_a_10.0_clean.mp4,film_a,film_b,50.0" in lines
+    assert "  fused,film_a_30.0_clean.mp4,film_a,film_c,10.0" in lines
+    d = lines.index("fused_disagreements[1]{clip,branch,audio,video,right}:")
+    assert lines[d + 1] == ("  film_a_10.0_clean.mp4,disagree_audio,film_a@10.0/0.5000,"
+                            "film_b@50.0/0.2000,audio")

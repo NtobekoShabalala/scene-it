@@ -21,12 +21,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 from pathlib import Path
 
-from sceneit import evaluate
+from sceneit import evaluate, fusion
 from sceneit.config import DEFAULT_SEED
-from sceneit.index import CONFIDENCE_THRESHOLD
-from sceneit.video_index import VIDEO_CONFIDENCE_THRESHOLD
 
 
 def rows_in_csv(rows: list[evaluate.ManifestRow],
@@ -36,6 +35,13 @@ def rows_in_csv(rows: list[evaluate.ManifestRow],
         paths = {record["path"] for record in csv.DictReader(fh)}
     kept = [row for row in rows if row.path.as_posix() in paths]
     return kept, len(rows) - len(kept)
+
+
+def missing_fusion_inputs(csv_path: Path) -> list[str]:
+    """The step-F1 columns (evaluate.FUSION_INPUT_CSV_COLUMNS) the CSV lacks."""
+    with csv_path.open(newline="") as fh:
+        header = next(csv.reader(fh), [])
+    return [c for c in evaluate.FUSION_INPUT_CSV_COLUMNS if c not in header]
 
 
 def main() -> None:
@@ -54,7 +60,13 @@ def main() -> None:
         print(f"manifest_rows_not_in_csv: {left_out}")
     film_audio = evaluate.source_has_audio(row.film_id for row in rows)
     records = evaluate.read_queries_csv(args.csv, rows, film_audio)
-    thresholds = {evaluate.AUDIO: CONFIDENCE_THRESHOLD, evaluate.VIDEO: VIDEO_CONFIDENCE_THRESHOLD}
+    missing = missing_fusion_inputs(args.csv)
+    if missing:
+        print(f"error: {args.csv} has no fusion inputs ({', '.join(missing)}); "
+              "it predates step F1, so the experiment-6 rule cannot score it")
+        print("help[1]:\n  Run `sceneit evaluate --split dev` for a CSV with the F1 columns")
+        sys.exit(1)
+    thresholds = fusion.DEFAULT_THRESHOLDS
     index_mb = {path: None for path in evaluate.PATHS}
     print(evaluate.format_report(
         args.split, args.seed, thresholds, records, index_mb, args.csv,
