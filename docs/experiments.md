@@ -1425,3 +1425,58 @@ Verdict:
 Not changed: evaluate still runs ffprobe on evaluation-only facts:
 `source_has_audio` on the raw films (once per film), and `has_video` / `video_size`
 on the clips.
+
+### 2026-11-29 — Performance change: no ffprobe before the audio decode (step F3b)
+
+**Performance change, not an experiment result. Results are unchanged by construction and checked per clip.**
+
+Change: `media.audio_chunks` no longer calls `has_audio` (an ffprobe, about 70 ms
+in the profile) before starting ffmpeg.
+- The ffmpeg command is unchanged (`-map a:0`, mono, 16 kHz, f32le), and
+  `tests/test_pipeline_identity.py` passes.
+- With no audio stream, `-map a:0` matches nothing and ffmpeg exits non-zero with
+  no output. Only then does the code call `has_audio`:
+  - no audio stream: it yields nothing ("no audio", as before);
+  - otherwise: it raises the decode error, as before.
+- **Why results cannot change:**
+  - a file with audio gets the same ffmpeg process and the same bytes;
+  - a file without audio still yields nothing;
+  - a broken file still raises.
+- **Tests:**
+  - a file with audio decodes with 0 ffprobe calls;
+  - a no-audio file yields nothing after exactly 1 ffprobe;
+  - `decode_clip_audio` returns None for it;
+  - corrupt and missing files still raise.
+
+Commands:
+- `caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`
+- `.venv/bin/python scripts/compare_query_csvs.py reports/2026-11-29_1805_dev_queries.csv reports/2026-11-29_2203_dev_queries.csv`
+- `.venv/bin/python scripts/compare_query_csvs.py reports/2026-11-29_2133_dev_queries.csv reports/2026-11-29_2203_dev_queries.csv`
+
+Seed: 1234
+
+Data: split == dev, 918 queries.
+- Before: `reports/2026-11-29_2133_dev_queries.csv` (F3a).
+- After: `reports/2026-11-29_2203_dev_queries.csv`.
+
+Identity check: **identical: 918/918, differences: 0**, against both F3a and
+experiment 6b (`reports/2026-11-29_1805_dev_queries.csv`).
+
+Before / after (M1 8 GB, `sceneit evaluate`, one run each):
+
+| audio query latency | n | before (F3a) | after |
+|---|---|---|---|
+| all clips, median | 918 | 1233.0 ms | **1197.8 ms** |
+| all clips, p90 | 918 | 1578.3 ms | **1530.8 ms** |
+| clips with an audio stream, median | 883 | 1243.4 ms | **1205.2 ms** |
+| the_immigrant clips, no audio stream, median | 35 | 34.6 ms | 71.7 ms |
+
+Video median 454.8 → 449.9 ms and p90 854.4 → 856.5 ms. Video was not touched, so
+this is noise.
+
+Verdict:
+- **Results are identical on every clip.**
+- **Audio median −35 ms** (−38 ms on clips with audio). That is about half the
+  profile's 70 ms estimate, from single runs; part of the gap may be noise.
+- **The 35 no-audio clips are 37 ms slower.** They now pay for a failed ffmpeg start
+  and then the probe. That trade was chosen in the plan: it is the rare case.

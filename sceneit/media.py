@@ -106,12 +106,15 @@ def audio_chunks(
     Yields nothing if the file has no audio stream. Each chunk is a 1-D
     float32 array; the last chunk may be shorter than chunk_seconds × SAMPLE_RATE_HZ.
 
+    No probe before decoding (step F3b): ffmpeg is started at once. Without
+    an audio stream, `-map a:0` matches nothing and ffmpeg exits non-zero
+    with no output; only then is has_audio asked, to tell "no audio" (yield
+    nothing) from a real decode error (raise). So the extra ffprobe runs
+    only for files with no audio or that fail to decode.
+
     Safe to abandon early: breaking out of the loop kills the ffmpeg process
     and waits for it to exit before returning.
     """
-    if not has_audio(path):
-        return
-
     chunk_samples = chunk_seconds * SAMPLE_RATE_HZ
     bytes_per_chunk = chunk_samples * 4  # float32 = 4 bytes per sample
 
@@ -140,11 +143,13 @@ def audio_chunks(
     )
     assert process.stdout is not None
 
+    yielded = False
     try:
         while True:
             raw = process.stdout.read(bytes_per_chunk)
             if not raw:
                 break
+            yielded = True
             yield np.frombuffer(raw, dtype=np.float32).copy()
     finally:
         try:
@@ -161,6 +166,8 @@ def audio_chunks(
     # Reached only on normal exhaustion; GeneratorExit from an early break
     # propagates past this point without executing it.
     if process.returncode != 0:
+        if not yielded and not has_audio(path):
+            return
         raise RuntimeError(
             f"ffmpeg audio decode failed for {path}: "
             f"{error_output.decode(errors='replace')}"

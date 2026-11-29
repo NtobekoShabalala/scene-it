@@ -197,3 +197,56 @@ def test_has_audio_false_for_silent_film(silent_film):
 def test_has_audio_raises_for_missing_file():
     with pytest.raises(RuntimeError, match="ffprobe failed"):
         media.has_audio("/nonexistent/no_such_file.mp4")
+
+
+# ---------------------------------------------------------------------------
+# audio_chunks without a pre-probe (step F3b)
+# ---------------------------------------------------------------------------
+
+
+def _count_ffprobes(monkeypatch):
+    """Patch subprocess.run to count ffprobe calls; returns the running list."""
+    calls = []
+    real_run = subprocess.run
+
+    def counting_run(args, *rest, **kwargs):
+        if args and args[0] == "ffprobe":
+            calls.append(args)
+        return real_run(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", counting_run)
+    return calls
+
+
+@_SKIP_FFMPEG
+def test_decoding_a_file_with_audio_runs_no_ffprobe(tiny_film, monkeypatch):
+    calls = _count_ffprobes(monkeypatch)
+    assert len(list(media.audio_chunks(tiny_film))) > 0
+    assert calls == []
+
+
+@_SKIP_FFMPEG
+def test_no_audio_is_told_apart_by_one_probe_after_ffmpeg_fails(silent_film, monkeypatch):
+    calls = _count_ffprobes(monkeypatch)
+    assert list(media.audio_chunks(silent_film)) == []
+    assert len(calls) == 1
+
+
+@_SKIP_FFMPEG
+def test_decode_clip_audio_is_none_without_audio(silent_film):
+    from sceneit.fingerprint import decode_clip_audio
+    assert decode_clip_audio(silent_film) is None
+
+
+@_SKIP_FFMPEG
+def test_a_corrupt_file_still_raises(tmp_path):
+    corrupt = tmp_path / "corrupt.mp4"
+    corrupt.write_bytes(b"not a media file" * 64)
+    with pytest.raises(RuntimeError):
+        list(media.audio_chunks(corrupt))
+
+
+@_SKIP_FFMPEG
+def test_a_missing_file_still_raises():
+    with pytest.raises(RuntimeError):
+        list(media.audio_chunks("/nonexistent/no_such_file.mp4"))

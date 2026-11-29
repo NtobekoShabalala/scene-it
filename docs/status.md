@@ -108,12 +108,18 @@
   - The existing indexes were migrated with `scripts/add_film_durations.py`.
     Backups are in `data/backup/` and their row counts were verified.
   - Dev: identical 918/918 against 6b. Entry in docs/experiments.md.
+- Step F3b (2026-11-29, not committed): `media.audio_chunks` no longer runs ffprobe
+  before decoding. It probes only after ffmpeg fails, to tell "no audio" from an
+  error.
+  - Dev: identical 918/918; audio median 1233.0 → 1197.8 ms; no-audio clips
+    34.6 → 71.7 ms.
+  - Entry in docs/experiments.md.
 
 ## In progress
 - Step F3 (speed-ups that keep every decision):
-  - F3a done (above), awaiting commit;
-  - next F3b: drop the extra ffprobe in `has_audio`;
-  - then F3c: the cascade, experiment 6c.
+  - F3a committed (b53d9ad);
+  - F3b done (below), awaiting commit;
+  - next F3c: the cascade, experiment 6c.
 - Milestone 1: the pipeline on the real films.
 
 ## Next
@@ -133,7 +139,7 @@
 
   - Voting is ~90% `np.unique` sorts (2 per speed × 71). It costs about 10 ms per 1 000 matched rows.
   - Fix 1 (pruned vote) is done, see Done. Re-profiled (`reports/2026-11-29_0451_audio_profile.csv`): lookup 171 ms (50%), decode 85 ms (27%), vote 37 ms (11%); median 343 ms.
-  - Still to do: (2) skip the extra ffprobe in `has_audio` (about 70 ms); (3) batched lookup, to be designed with step B.
+  - (2) skip the extra ffprobe in `has_audio`: done in F3b. (3) batched lookup: done in B1a.
   - Every proposal must match `reports/2026-11-28_2306_dev_queries.csv` per clip: `.venv/bin/python scripts/compare_query_csvs.py <before_csv> <after_csv>` must print `identical: 387/387`.
   - Unchecked: evaluate's audio median (435 ms) is about 100 ms above the profiler's (338 ms). Guess: cold, interleaved queries in evaluate.
 - Speed step B0 measured (2026-11-29, `scripts/measure_speed_rescale.py`, 90 dev clips; `reports/2026-11-29_0827_speed_rescale.csv` and `_grid.csv`). No experiments.md entry yet.
