@@ -417,11 +417,15 @@ def best_line(matches: Matches) -> LineVote | None:
     )
 
 
-def count_tight_inliers(matches: Matches, line: LineVote, tolerance_s: float) -> int:
-    """Distinct voters of line's film with a match within tolerance_s of the line."""
+def near_line_mask(matches: Matches, line: LineVote, tolerance_s: float) -> np.ndarray:
+    """Mask of line's film's matches within tolerance_s of the line."""
     film = matches.film_ids.index(line.film_id)
     predicted = line.start_s + line.speed * matches.query_time_s
-    close = (matches.film_index == film) & (
+    return (matches.film_index == film) & (
         np.abs(matches.film_time_s - predicted) <= tolerance_s
     )
-    return _distinct_voters(matches.voter_id[close])
+
+
+def count_tight_inliers(matches: Matches, line: LineVote, tolerance_s: float) -> int:
+    """Distinct voters of line's film with a match within tolerance_s of the line."""
+    return _distinct_voters(matches.voter_id[near_line_mask(matches, line, tolerance_s)])

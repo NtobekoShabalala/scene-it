@@ -28,7 +28,7 @@ import numpy as np
 from scipy.signal import resample_poly
 
 from sceneit import fingerprint, voting
-from sceneit.index import HashRows, join_rows, lookup_hash_rows
+from sceneit.index import NO_EXCLUSION, HashRows, join_rows, lookup_hash_rows, without_films
 
 # Speed families (B0). Tape undoes frame × s and bin / s; stretch frames only.
 TAPE = "tape"
@@ -230,13 +230,14 @@ def search_speeds(conn: sqlite3.Connection, clip_path: Path | str,
     return search
 
 
-def search_peaks(conn: sqlite3.Connection, peaks: np.ndarray,
-                 step_pct: float) -> SpeedSearch | None:
+def search_peaks(conn: sqlite3.Connection, peaks: np.ndarray, step_pct: float,
+                 exclude_films: frozenset[str] = NO_EXCLUSION) -> SpeedSearch | None:
     """Every grid speed's (score, film_id, start_s), best first.
 
     peaks are the clip's whole-clip peaks (fingerprint.ClipAudio.peaks).
     None when there are no peaks. stage_ms: decode (filled by search_speeds;
-    it covers the peak extraction), hash, lookup, vote.
+    it covers the peak extraction), hash, lookup, vote. Rows of
+    exclude_films are dropped after the lookup (index.without_films).
     """
     if len(peaks) == 0:
         return None
@@ -244,6 +245,7 @@ def search_peaks(conn: sqlite3.Connection, peaks: np.ndarray,
     per_speed, stage_ms["hash"] = _timed(search_hashes, peaks, step_pct)
     joined = np.concatenate([h.values for h in per_speed])
     rows, stage_ms["lookup"] = _timed(lookup_hash_rows, conn, joined)
+    rows = without_films(rows, exclude_films)
     started = time.perf_counter()
     candidates = sorted((score_speed(h, rows) for h in per_speed), key=candidate_key)
     stage_ms["vote"] = (time.perf_counter() - started) * 1000.0

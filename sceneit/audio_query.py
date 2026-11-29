@@ -22,6 +22,9 @@
 
 The clip is decoded once (fingerprint.decode_clip_audio) and shared by
 every pass. See docs/notes.md (Speed confirm).
+
+exclude_films (step F0): films treated as not indexed, in step A, the search
+and every confirm. Left empty, the query is the normal one.
 """
 from __future__ import annotations
 
@@ -32,7 +35,8 @@ from pathlib import Path
 import numpy as np
 
 from sceneit.fingerprint import ClipAudio, decode_clip_audio
-from sceneit.index import ConfirmInfo, QueryResult, query_decoded, query_hashes_result
+from sceneit.index import (NO_EXCLUSION, ConfirmInfo, QueryResult, query_decoded,
+                           query_hashes_result)
 from sceneit.speed_search import (RESAMPLE_STEP_PCT, TAPE_STEP_PCT, SpeedCandidate,
                                   resample_hashes, resample_ratio, search_peaks)
 from sceneit.voting import FIT_LINE
@@ -89,11 +93,12 @@ def pick_candidates(candidates: list[SpeedCandidate], count: int,
 
 
 def confirm(conn: sqlite3.Connection, samples: np.ndarray, speed: float,
-            search_rank: int) -> Confirmed | None:
+            search_rank: int, exclude_films: frozenset[str] = NO_EXCLUSION) -> Confirmed | None:
     """Resample by speed, hash in full, vote as step A. None without a film."""
     up, down = resample_ratio(speed)
     ratio = up / down
-    result = query_hashes_result(conn, resample_hashes(samples, speed))
+    result = query_hashes_result(conn, resample_hashes(samples, speed),
+                                 exclude_films=exclude_films)
     if result is None or result.film_id is None:
         return None
     return Confirmed(search_rank=search_rank, ratio=ratio, slope=result.speed,
@@ -109,19 +114,22 @@ def needs_refine(c: Confirmed) -> bool:
     return c.result.fit == FIT_LINE and abs(c.slope - 1.0) > REFINE_SLOPE_TOLERANCE
 
 
-def refine(conn, samples, best: Confirmed) -> tuple[Confirmed, str]:
+def refine(conn, samples, best: Confirmed,
+           exclude_films: frozenset[str] = NO_EXCLUSION) -> tuple[Confirmed, str]:
     """(confirm to keep, REFINE_*): one more confirm at ratio × slope if needed."""
     if not needs_refine(best):
         return best, REFINE_NONE
-    again = confirm(conn, samples, best.ratio * best.slope, best.search_rank)
+    again = confirm(conn, samples, best.ratio * best.slope, best.search_rank, exclude_films)
     if again is not None and again.result.confidence > best.result.confidence:
         return again, REFINE_KEPT
     return best, REFINE_RAN
 
 
-def confirm_candidates(conn, audio: ClipAudio, picks) -> list[Confirmed]:
+def confirm_candidates(conn, audio: ClipAudio, picks,
+                       exclude_films: frozenset[str] = NO_EXCLUSION) -> list[Confirmed]:
     """Confirm every pick except one at exactly 1.0 (k = 0)."""
-    confirmed = (confirm(conn, audio.samples, c.speed, rank) for rank, c in picks if c.k != 0)
+    confirmed = (confirm(conn, audio.samples, c.speed, rank, exclude_films)
+                 for rank, c in picks if c.k != 0)
     return [c for c in confirmed if c is not None]
 
 
@@ -145,12 +153,13 @@ def _confirm_info(a: QueryResult, best: Confirmed | None, before: Confirmed | No
     return info
 
 
-def choose(a: QueryResult, confirmed: list[Confirmed], conn, samples) -> QueryResult:
+def choose(a: QueryResult, confirmed: list[Confirmed], conn, samples,
+           exclude_films: frozenset[str] = NO_EXCLUSION) -> QueryResult:
     """Step A or the best (refined) confirm; a tie goes to step A."""
     if not confirmed:
         return replace(a, confirm=_confirm_info(a, None, None, ROUTE_A, REFINE_NONE))
     first = min(confirmed, key=_confirm_key)
-    best, refine_state = refine(conn, samples, first)
+    best, refine_state = refine(conn, samples, first, exclude_films)
     route = ROUTE_B if best.result.confidence > a.confidence else ROUTE_A
     info = _confirm_info(a, best, first, route, refine_state)
     winner = best.result if route == ROUTE_B else a
@@ -158,21 +167,24 @@ def choose(a: QueryResult, confirmed: list[Confirmed], conn, samples) -> QueryRe
 
 
 def query_decoded_with_speed(conn: sqlite3.Connection, audio: ClipAudio,
-                             confirm_count: int = CONFIRM_COUNT) -> QueryResult | None:
+                             confirm_count: int = CONFIRM_COUNT,
+                             exclude_films: frozenset[str] = NO_EXCLUSION) -> QueryResult | None:
     """Steps A, search, confirm, refine and the final choice on a decoded clip."""
-    a = query_decoded(conn, audio)
+    a = query_decoded(conn, audio, exclude_films)
     if a is None:
         return None
-    search = search_peaks(conn, audio.peaks, TAPE_STEP_PCT)
+    search = search_peaks(conn, audio.peaks, TAPE_STEP_PCT, exclude_films)
     picks = [] if search is None else pick_candidates(
         search.candidates, confirm_count, CANDIDATE_EXCLUSION_STEPS)
-    return choose(a, confirm_candidates(conn, audio, picks), conn, audio.samples)
+    confirmed = confirm_candidates(conn, audio, picks, exclude_films)
+    return choose(a, confirmed, conn, audio.samples, exclude_films)
 
 
-def query_index(conn: sqlite3.Connection, clip_path: Path | str) -> QueryResult | None:
+def query_index(conn: sqlite3.Connection, clip_path: Path | str,
+                exclude_films: frozenset[str] = NO_EXCLUSION) -> QueryResult | None:
     """The audio query on a clip file (decoded once). None when the clip has
     no audio or no hashes; otherwise always a result, whatever its confidence."""
     audio = decode_clip_audio(clip_path)
     if audio is None:
         return None
-    return query_decoded_with_speed(conn, audio)
+    return query_decoded_with_speed(conn, audio, exclude_films=exclude_films)

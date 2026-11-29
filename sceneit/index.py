@@ -44,6 +44,10 @@ DB_PATH = Path("data/audio_index.db")
 # not set this from intuition; set it from data.
 CONFIDENCE_THRESHOLD = 0.005
 
+# No film excluded: the normal query. Step F0's runner-up passes exclude the
+# winning (or true) film to see the best result without it.
+NO_EXCLUSION: frozenset[str] = frozenset()
+
 # Most hash values per batched lookup SELECT: 999 is SQLite's oldest default
 # limit on bound variables, so it works on any SQLite build. Not tuned.
 LOOKUP_BATCH = 999
@@ -172,16 +176,18 @@ def build_film_index(
 # ---------------------------------------------------------------------------
 
 
-def _lookup_matches(conn: sqlite3.Connection, query_hashes: list[tuple[int, int]]) -> Matches:
+def _lookup_matches(conn: sqlite3.Connection, query_hashes: list[tuple[int, int]],
+                    exclude_films: frozenset[str] = NO_EXCLUSION) -> Matches:
     """Every index row sharing a query hash, in seconds; voter = hash number.
 
     Each distinct hash is looked up once (lookup_hash_rows, batched); a hash
     value that occurs at several anchors still gets its rows once per
-    occurrence, each with its own voter.
+    occurrence, each with its own voter. Rows of exclude_films are dropped.
     """
     values = np.array([h for h, _ in query_hashes], dtype=np.int64)
     anchors = np.array([t for _, t in query_hashes], dtype=np.int64)
-    return join_rows(values, anchors, lookup_hash_rows(conn, values), 1.0)
+    rows = without_films(lookup_hash_rows(conn, values), exclude_films)
+    return join_rows(values, anchors, rows, 1.0)
 
 
 @dataclass(frozen=True)
@@ -226,6 +232,15 @@ def lookup_hash_rows(conn: sqlite3.Connection, hash_values,
     )
 
 
+def without_films(rows: HashRows, films: frozenset[str]) -> HashRows:
+    """rows without those of films, order kept. No films: rows itself, unchanged."""
+    if not films:
+        return rows
+    keep = ~np.isin(rows.film_id, sorted(films))
+    return HashRows(hash=rows.hash[keep], film_id=rows.film_id[keep],
+                    t_anchor=rows.t_anchor[keep])
+
+
 def join_rows(values: np.ndarray, anchor_frames: np.ndarray, rows: HashRows,
               time_divisor: float) -> Matches:
     """Query hashes joined with looked-up rows into Matches.
@@ -263,14 +278,16 @@ def query_step_a(
     return query_decoded(conn, audio)
 
 
-def query_decoded(conn: sqlite3.Connection, audio: ClipAudio) -> QueryResult | None:
+def query_decoded(conn: sqlite3.Connection, audio: ClipAudio,
+                  exclude_films: frozenset[str] = NO_EXCLUSION) -> QueryResult | None:
     """Step A on an already decoded clip (fingerprint.clip_hashes)."""
-    return query_hashes_result(conn, clip_hashes(audio))
+    return query_hashes_result(conn, clip_hashes(audio), exclude_films=exclude_films)
 
 
 def query_hashes_result(
     conn: sqlite3.Connection,
     query_hashes: list[tuple[int, int]],
+    exclude_films: frozenset[str] = NO_EXCLUSION,
 ) -> QueryResult | None:
     """Return the best-candidate match for a clip's hashes, or None if there
     are no hashes.
@@ -289,12 +306,14 @@ def query_hashes_result(
 
     The vote is a line fit (sceneit.voting): film time = start + speed ×
     clip time, so start_s and speed come from the winning line.
+
+    exclude_films: films treated as not indexed (their rows are dropped).
     """
     if not query_hashes:
         return None
     total = len(query_hashes)
 
-    matches = _lookup_matches(conn, query_hashes)
+    matches = _lookup_matches(conn, query_hashes, exclude_films)
     line = best_line(matches)
     if line is None:
         # Query hashes exist but none appeared in the index at all.

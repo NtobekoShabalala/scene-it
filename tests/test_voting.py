@@ -267,3 +267,11 @@ def test_fit_inside_a_wide_tie_is_kept():
     assert line.fit == vt.FIT_LINE
     assert line.speed == pytest.approx(1.15, abs=SPEED_TOLERANCE)
     assert math.isclose(line.start_s, 5.0, abs_tol=START_TOLERANCE_S)
+
+
+def test_near_line_mask_keeps_the_film_within_tolerance():
+    matches = vt.build_matches(["a", "a", "a", "b"], [0.0, 1.0, 2.0, 1.0],
+                               [10.0, 11.3, 12.05, 11.0], [0, 1, 2, 1])
+    line = vt.LineVote(film_id="a", start_s=10.0, speed=1.0, votes=2, fit=vt.FIT_LINE)
+    assert vt.near_line_mask(matches, line, 0.2).tolist() == [True, False, True, False]
+    assert vt.count_tight_inliers(matches, line, 0.2) == 2

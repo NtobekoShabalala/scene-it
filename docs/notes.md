@@ -360,7 +360,16 @@ hash counts side by side for close calls.
 
 ## Fusion
 
-Not built yet.
+Not built yet. Signals measured in step F0 (`scripts/measure_fusion_signals.py`):
+- **Best ÷ runner-up:** the ratio test of Lowe (2004), *Distinctive Image Features from
+  Scale-Invariant Keypoints*, IJCV 60(2). There it compares a descriptor's nearest
+  and second-nearest neighbours. Here it compares the winning film's confidence with
+  the best confidence once that film is removed (`exclude_films` on the query
+  functions; in audio that covers step A, the search and every confirm).
+- **Portrait window consistency:** our own idea, not from a paper. A fixed 9:16 crop
+  should match through one index window on every frame, while chance matches should
+  scatter. F0 found that chance matches near the fitted line are just as consistent
+  (median share 1.0 for both), so it does not separate them.
 
 ## Evaluation
 

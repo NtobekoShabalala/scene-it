@@ -205,3 +205,27 @@ def test_old_schema_index_is_refused(tmp_path):
 
 def test_default_video_index_is_the_stride_4_file():
     assert vi.VIDEO_DB_PATH.name == "video_index_stride4.db"
+
+
+# --- window numbers and exclude_films (step F0) -----------------------------------
+
+
+def test_neighbour_windows_report_each_matching_window(db):
+    vi._insert_rows(db, [("film", 2, 3, STORED_HASH), ("film", 2, 4, STORED_HASH),
+                         ("other", 9, 1, STORED_HASH)])
+    assert vi.find_neighbour_windows(db, STORED_HASH, portrait=True) == {
+        ("film", 2, 3), ("film", 2, 4), ("other", 9, 1)}
+    assert vi.find_neighbours(db, STORED_HASH, portrait=True) == {("film", 2), ("other", 9)}
+
+
+@_SKIP_FFMPEG
+def test_video_exclusion_drops_the_film_and_default_is_unchanged(indexed_film):
+    tmp, film, conn, _ = indexed_film
+    clip = ingest.cut_clip(film, tmp / "clip_exclude.mp4", CLIP_START_S, CLIP_SECONDS)
+    plain = vi.query_video_index(conn, clip)
+    assert vi.query_video_index(conn, clip, vi.NO_EXCLUSION) == plain
+    lookup = vi.video_lookup(conn, clip)
+    assert len(lookup.matches) > 0
+    assert all(w == (FULL_FRAME_WINDOW,) for w in lookup.windows)   # landscape clip
+    excluded = vi.query_video_index(conn, clip, frozenset({"synthetic_0"}))
+    assert excluded.film_id is None and excluded.confidence == 0.0

@@ -20,7 +20,7 @@ QUERY = [(h, h) for h in range(QUERY_HASHES)]
 
 
 def _fake_query(monkeypatch, matches):
-    monkeypatch.setattr(index, "_lookup_matches", lambda conn, hashes: matches)
+    monkeypatch.setattr(index, "_lookup_matches", lambda conn, hashes, exclude_films=frozenset(): matches)
 
 
 def _line_with_noise():
@@ -104,3 +104,47 @@ def test_join_rows_without_hits_is_empty():
     rows = index.HashRows(hash=np.array([], dtype=np.int64), film_id=np.array([], dtype=str),
                           t_anchor=np.array([], dtype=np.int64))
     assert len(index.join_rows(np.array([1, 2]), np.array([0, 1]), rows, 1.0)) == 0
+
+
+# --- exclude_films (step F0) ---------------------------------------------------
+
+
+def test_without_films_drops_rows_and_keeps_order():
+    rows = index.HashRows(hash=np.array([3, 3, 7, 7]), film_id=np.array(["a", "b", "a", "c"]),
+                          t_anchor=np.array([1, 5, 2, 4]))
+    kept = index.without_films(rows, frozenset({"a"}))
+    assert kept.hash.tolist() == [3, 7] and kept.film_id.tolist() == ["b", "c"]
+    assert kept.t_anchor.tolist() == [5, 4]
+    assert index.without_films(rows, index.NO_EXCLUSION) is rows   # unchanged, not a copy
+
+
+def test_lookup_with_exclusion_equals_lookup_without_that_film(tmp_path):
+    conn = index.open_db(tmp_path / "a.db", create=True)
+    conn.executemany("INSERT INTO hashes(hash, film_id, t_anchor) VALUES (?,?,?)", INDEX_ROWS)
+    everything = _as_set(index._lookup_matches(conn, REPEATED_QUERY))
+    assert _as_set(index._lookup_matches(conn, REPEATED_QUERY, index.NO_EXCLUSION)) == everything
+    without_a = _as_set(index._lookup_matches(conn, REPEATED_QUERY, frozenset({"a"})))
+    assert without_a == {m for m in everything if m[0] != "a"}
+    conn.close()
+
+
+def test_excluding_the_winner_gives_the_runner_up(monkeypatch):
+    matches = _line_with_noise()
+    monkeypatch.setattr(index, "lookup_hash_rows", lambda conn, values: _rows_from(matches))
+    best = index.query_hashes_result(None, QUERY)
+    runner_up = index.query_hashes_result(None, QUERY, exclude_films=frozenset({best.film_id}))
+    assert best.film_id == "a" and runner_up.film_id == "b"
+    assert runner_up.confidence < best.confidence
+    alone = index.query_hashes_result(None, QUERY, exclude_films=frozenset({"a", "b"}))
+    assert alone.film_id is None and alone.confidence == 0.0
+
+
+def _rows_from(matches):
+    """HashRows whose join with QUERY (hash h at anchor h) rebuilds matches."""
+    films = np.array(matches.film_ids)[matches.film_index]
+    order = np.lexsort((matches.film_time_s, films, matches.voter_id))
+    return index.HashRows(
+        hash=matches.voter_id[order],
+        film_id=films[order],
+        t_anchor=np.rint(matches.film_time_s[order] / index.HOP_S).astype(np.int64),
+    )

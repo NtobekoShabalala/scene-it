@@ -22,8 +22,8 @@ from itertools import combinations
 from pathlib import Path
 
 from sceneit import media
-from sceneit.index import QueryResult
-from sceneit.voting import best_line, build_matches
+from sceneit.index import NO_EXCLUSION, QueryResult
+from sceneit.voting import Matches, best_line, build_matches
 from sceneit.video_fingerprint import (
     FULL_FRAME_WINDOW,
     HASH_BITS,
@@ -216,47 +216,67 @@ def _lookup_sql(probe_count: int) -> str:
     """Band lookup for one band; the window flag is filtered inside idx_band."""
     placeholders = ",".join("?" * probe_count)
     return (
-        "SELECT h.id, h.film_id, h.frame_no, h.hash FROM bands b "
+        "SELECT h.id, h.film_id, h.frame_no, h.window_no, h.hash FROM bands b "
         "JOIN hashes h ON h.id = b.hash_id "
         f"WHERE b.is_window = ? AND b.band_no = ? AND b.band_value IN ({placeholders})"
     )
 
 
-def find_neighbours(
+def find_neighbour_windows(
     conn: sqlite3.Connection, query_hash: int, portrait: bool
-) -> set[tuple[str, int]]:
-    """(film_id, frame_no) of stored hashes within HAMMING_MAX of query_hash.
+) -> set[tuple[str, int, int]]:
+    """(film_id, frame_no, window_no) of stored hashes within HAMMING_MAX of query_hash.
 
     A portrait query is compared with window hashes only, a landscape query
-    with full-frame hashes only.
+    with full-frame hashes only (window_no FULL_FRAME_WINDOW).
     """
     is_window = _WINDOW_FLAG if portrait else _FULL_FRAME_FLAG
-    matches: set[tuple[str, int]] = set()
+    matches: set[tuple[str, int, int]] = set()
     seen_ids: set[int] = set()
     for band_no, band_value in enumerate(bands_of(query_hash)):
         probes = band_neighbours(band_value)
         rows = conn.execute(
             _lookup_sql(len(probes)), (is_window, band_no, *probes)
         ).fetchall()
-        for row_id, film_id, frame_no, stored in rows:
+        for row_id, film_id, frame_no, window_no, stored in rows:
             if row_id in seen_ids:
                 continue
             seen_ids.add(row_id)
             if hamming(query_hash, to_unsigned(stored)) <= HAMMING_MAX:
-                matches.add((film_id, frame_no))
+                matches.add((film_id, frame_no, window_no))
     return matches
 
 
-def query_video_index(
-    conn: sqlite3.Connection, clip_path: Path | str
-) -> QueryResult | None:
-    """Best-candidate video match for a clip; None if no frame is hashable.
+def find_neighbours(
+    conn: sqlite3.Connection, query_hash: int, portrait: bool
+) -> set[tuple[str, int]]:
+    """(film_id, frame_no) of stored hashes within HAMMING_MAX of query_hash."""
+    return {(film, frame) for film, frame, _ in find_neighbour_windows(conn, query_hash, portrait)}
 
-    confidence = distinct query frames voting for the winning line's bin
-    pair ÷ hashable query frames. start_s and speed come from the line fit
-    (sceneit.voting).
+
+@dataclass(frozen=True)
+class VideoLookup:
+    """A clip's index hits: one match per (query frame, film, film frame).
+
+    windows[i] holds the sorted window numbers through which match i was
+    found (one or more adjacent windows can match the same film frame).
     """
-    films, query_times, film_times, voters = [], [], [], []
+
+    matches: Matches
+    windows: tuple[tuple[int, ...], ...]
+    hashable: int  # query frames with a (non-flat) hash
+
+    def __post_init__(self) -> None:
+        assert len(self.windows) == len(self.matches)
+
+
+def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
+                 exclude_films: frozenset[str] = NO_EXCLUSION) -> VideoLookup:
+    """Hash every sampled frame of the clip and look each up.
+
+    Neighbours from exclude_films are dropped (treated as not indexed).
+    """
+    films, query_times, film_times, voters, windows = [], [], [], [], []
     hashable = 0
     for query_frame_no, frame in enumerate(media.video_frames(clip_path)):
         hashes = frame_hashes(frame, with_windows=False)
@@ -264,15 +284,40 @@ def query_video_index(
             continue
         hashable += 1
         (_, query_hash), = hashes
-        for film_id, frame_no in sorted(find_neighbours(conn, query_hash, is_portrait(frame))):
+        by_frame: dict[tuple[str, int], list[int]] = {}
+        for film_id, frame_no, window_no in find_neighbour_windows(
+                conn, query_hash, is_portrait(frame)):
+            if film_id not in exclude_films:
+                by_frame.setdefault((film_id, frame_no), []).append(window_no)
+        for film_id, frame_no in sorted(by_frame):
             films.append(film_id)
             query_times.append(query_frame_no / media.VIDEO_FPS)
             film_times.append(frame_no / media.VIDEO_FPS)
             voters.append(query_frame_no)
+            windows.append(tuple(sorted(by_frame[(film_id, frame_no)])))
+    return VideoLookup(build_matches(films, query_times, film_times, voters),
+                       tuple(windows), hashable)
 
+
+def query_video_index(
+    conn: sqlite3.Connection, clip_path: Path | str,
+    exclude_films: frozenset[str] = NO_EXCLUSION,
+) -> QueryResult | None:
+    """Best-candidate video match for a clip; None if no frame is hashable.
+
+    confidence = distinct query frames voting for the winning line's bin
+    pair ÷ hashable query frames. start_s and speed come from the line fit
+    (sceneit.voting). exclude_films: films treated as not indexed.
+    """
+    return result_from_lookup(video_lookup(conn, clip_path, exclude_films))
+
+
+def result_from_lookup(lookup: VideoLookup) -> QueryResult | None:
+    """The line fit and confidence of a VideoLookup; None if no frame is hashable."""
+    hashable = lookup.hashable
     if hashable == 0:
         return None
-    line = best_line(build_matches(films, query_times, film_times, voters))
+    line = best_line(lookup.matches)
     if line is None:
         return QueryResult(film_id=None, start_s=0.0, confidence=0.0)
     confidence = line.votes / hashable

@@ -174,7 +174,39 @@
   - do not refine a confirm that cannot beat A. On clean clips the refine ran 33/34 times on noise.
 - `scripts/profile_audio_query.py` profiles step A only (`index.query_step_a`). Its stages still copy the old per-hash lookup; update it before profiling B1b.
 - Definition change (2026-11-29): audio with no hashes counts as audio n = 0 (`evaluate.count_untested_audio`). Dev audio false-accept n goes from 243 to 103 (140 gertie clips with a silent track); 0 positives move. `rescore_queries.py --csv-rows-only` re-scores pre-N CSVs. Entry in docs/experiments.md.
-- Step F0 next (plan approved): measure fusion signals: runner-up ratio and portrait window consistency, with no result changes.
+- Step F0 measured (2026-11-29; no experiments.md entry yet):
+  - **Code:** `exclude_films` on the audio query (step A, the search and every
+    confirm, through `index.without_films`) and on `video_index.query_video_index`.
+    `video_index.find_neighbour_windows`, `video_lookup` / `VideoLookup` and
+    `result_from_lookup`. `voting.near_line_mask` (now shared with
+    `count_tight_inliers`).
+  - **Identity:** a fresh evaluate (`reports/2026-11-29_1042_dev_queries.csv`)
+    against `reports/2026-11-29_1013_dev_queries.csv` gives `identical: 558/558`.
+  - **Run:** `caffeinate -i .venv/bin/python scripts/measure_fusion_signals.py --split dev --disagreements reports/2026-11-29_1013_dev_queries.csv`
+    (about 34 min). Outputs: `reports/2026-11-29_1113_fusion_signals.csv` (931
+    group rows) and `_fusion_disagreements.csv`. The summary can be rebuilt with
+    `--from-csv <csv> --full`.
+  - **Correct (located):** audio 210, landscape 175, portrait 139.
+  - **Noise:** negatives (audio 103, landscape 135, portrait 108) and in-catalogue
+    runner-ups (audio 270, landscape 175, portrait 140).
+  - **Gap, raw confidence:**
+    - audio: lowest correct 0.0208 against noise 0.0013 / 0.0011; recall 210/270
+      at the no-noise threshold;
+    - landscape video: 0.275 against 0.025 / 0.040; recall 175/175.
+  - **No gap, portrait video, any signal:** confidence has lowest correct 0.12
+    against noise 0.36 (gertie_706.9s_crop916o → tears_of_steel) and 0.34
+    (felix_216.4s runner-up → cosmos_laundromat); recall 0.793 [0.718–0.852]
+    n = 140.
+    - Window consistency (wc0–wc4) is no better (0.757–0.793). The worst
+      negatives are fully window-consistent (18/18 voting frames in window 22).
+  - **Ratios (best ÷ runner-up):** no gap on any path. A noise match whose
+    runner-up scores 0 gets ∞: audio 5/373, landscape 32/310, portrait 55/248.
+    The ratio is only meaningful above a confidence floor; not measured.
+  - **Disagreements** (both paths name a film, different films or starts > 2 s
+    apart): 123. 70 positives where video was right (resound / stacked resound;
+    audio below threshold), 1 where audio was right (felix_402.7s
+    crop916c+speed125p, video 84 s off at 0.30, the only one with both above
+    threshold), and 52 negatives.
 - Fusion rule (fills the `fused` column). Then set `CONFIDENCE_THRESHOLD` and `VIDEO_CONFIDENCE_THRESHOLD` from dev:
   - audio (tight-inlier confidence since experiment 4c): negatives max 0.0013 since step N (0.0012 before), wrong-film max 0.0005, weakest accepted correct 0.0208;
   - video landscape: negatives max 0.025;

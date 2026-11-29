@@ -65,7 +65,7 @@ def test_pick_skips_score_zero_and_may_return_fewer():
 
 def test_speed_one_pick_is_not_confirmed_but_uses_a_pick(monkeypatch):
     calls = []
-    monkeypatch.setattr(aq, "confirm", lambda conn, samples, speed, rank: calls.append(rank) or
+    monkeypatch.setattr(aq, "confirm", lambda conn, samples, speed, rank, exclude_films=frozenset(): calls.append(rank) or
                         _confirmed(0.1, rank))
     picks = aq.pick_candidates([_cand(0), _cand(53), _cand(-30), _cand(20)], 3, 2)
     assert len(picks) == 3
@@ -82,7 +82,7 @@ def test_speed_one_pick_is_not_confirmed_but_uses_a_pick(monkeypatch):
 
 def test_confirm_speed_is_actual_ratio_times_slope(monkeypatch):
     monkeypatch.setattr(aq, "resample_hashes", lambda samples, speed: [(1, 1)])
-    monkeypatch.setattr(aq, "query_hashes_result", lambda conn, hashes: _result(0.2, speed=1.004))
+    monkeypatch.setattr(aq, "query_hashes_result", lambda conn, hashes, exclude_films=frozenset(): _result(0.2, speed=1.004))
     speed = RATIO**53
     up, down = resample_ratio(speed)
     c = aq.confirm(None, np.zeros(4, np.float32), speed, search_rank=2)
@@ -94,7 +94,7 @@ def test_confirm_speed_is_actual_ratio_times_slope(monkeypatch):
 def test_confirm_without_a_film_is_none(monkeypatch):
     monkeypatch.setattr(aq, "resample_hashes", lambda samples, speed: [(1, 1)])
     monkeypatch.setattr(aq, "query_hashes_result",
-                        lambda conn, hashes: QueryResult(film_id=None, start_s=0.0, confidence=0.0))
+                        lambda conn, hashes, exclude_films=frozenset(): QueryResult(film_id=None, start_s=0.0, confidence=0.0))
     assert aq.confirm(None, np.zeros(4, np.float32), 1.2, 1) is None
 
 
@@ -115,10 +115,10 @@ def test_refine_keeps_the_higher_confidence(monkeypatch):
     better = _confirmed(0.30, 2, slope=1.0, ratio=1.2444 * 0.995)
     worse = _confirmed(0.05, 2)
     seen = []
-    monkeypatch.setattr(aq, "confirm", lambda conn, s, speed, rank: seen.append(speed) or better)
+    monkeypatch.setattr(aq, "confirm", lambda conn, s, speed, rank, exclude_films=frozenset(): seen.append(speed) or better)
     assert aq.refine(None, None, first) == (better, aq.REFINE_KEPT)
     assert seen == [pytest.approx(1.2444 * 0.995)]
-    monkeypatch.setattr(aq, "confirm", lambda conn, s, speed, rank: worse)
+    monkeypatch.setattr(aq, "confirm", lambda conn, s, speed, rank, exclude_films=frozenset(): worse)
     assert aq.refine(None, None, first) == (first, aq.REFINE_RAN)
     assert aq.refine(None, None, _confirmed(0.1, 1)) == (_confirmed(0.1, 1), aq.REFINE_NONE)
 
@@ -160,7 +160,7 @@ def test_no_confirm_keeps_a():
 def test_refined_result_records_the_unrefined_one(monkeypatch):
     first = _confirmed(0.10, 1, slope=0.995)
     better = _confirmed(0.30, 1)
-    monkeypatch.setattr(aq, "confirm", lambda conn, s, speed, rank: better)
+    monkeypatch.setattr(aq, "confirm", lambda conn, s, speed, rank, exclude_films=frozenset(): better)
     final = aq.choose(_result(0.05), [first], None, None)
     info = final.confirm
     assert info.route == aq.ROUTE_B and info.refine == aq.REFINE_KEPT
@@ -188,3 +188,30 @@ def test_tape_sped_clip_is_found_by_the_confirm_pass(tmp_path):
     assert result.confirm.route == aq.ROUTE_B
     assert abs(result.speed / distort.SPEED_FACTOR - 1) <= RESAMPLE_STEP_PCT / 100
     assert abs(result.start_s - 5.0) <= 2.0
+
+
+# --- exclude_films (step F0) ---------------------------------------------------
+
+
+def test_exclusion_reaches_step_a_the_search_and_every_confirm(monkeypatch):
+    seen = {}
+    excluded = frozenset({"a"})
+    monkeypatch.setattr(aq, "query_decoded", lambda conn, audio, ex: seen.setdefault("a", ex)
+                        and _result(0.1))
+    monkeypatch.setattr(aq, "search_peaks", lambda conn, peaks, step, ex: seen.setdefault("search", ex)
+                        and None)
+    monkeypatch.setattr(aq, "confirm_candidates",
+                        lambda conn, audio, picks, ex: seen.setdefault("confirm", ex) and [])
+    audio = type("Audio", (), {"peaks": np.zeros((0, 2)), "samples": np.zeros(4, np.float32)})()
+    aq.query_decoded_with_speed(None, audio, exclude_films=excluded)
+    assert seen == {"a": excluded, "search": excluded, "confirm": excluded}
+
+
+def test_refine_passes_the_exclusion_to_its_confirm(monkeypatch):
+    half = RESAMPLE_STEP_PCT / 2 / 100
+    first = _confirmed(0.1, 1, slope=1 + 3 * half)
+    got = []
+    monkeypatch.setattr(aq, "confirm", lambda conn, s, speed, rank, exclude_films=frozenset():
+                        got.append(exclude_films) or None)
+    aq.refine(None, None, first, frozenset({"b"}))
+    assert got == [frozenset({"b"})]
