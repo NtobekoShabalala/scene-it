@@ -115,6 +115,7 @@ class QueryResult:
     line_valid: bool | None = None    # the line keeps the clip inside the film; None without a film
     other_films: float | None = None  # video: Σ 1/(1 + other-film matches) over voting frames ÷ hashable
     other_frames: tuple[int, ...] | None = None  # video: other-film matches per voting frame
+    film_images: int | None = None    # video: distinct film images the votes land on
 
 
 # ---------------------------------------------------------------------------

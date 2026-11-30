@@ -110,6 +110,7 @@ class PathResult:
     no_hashes: bool = False             # audio only: queried, no hashes, so n = 0
     line_valid: bool | None = None      # from step F1; None without a film or in older CSVs
     other_films: float | None = None    # video only, from step F1
+    film_images: int | None = None      # video only; None in CSVs from before experiment 7
 
 
 # A path that was not run on the clip.
@@ -135,6 +136,7 @@ def path_result(result: QueryResult | None, eligible: bool, latency_ms: float) -
         confirm=result.confirm if result is not None else None,
         line_valid=result.line_valid if has_result else None,
         other_films=result.other_films if has_result else None,
+        film_images=result.film_images if has_result else None,
     )
 
 
@@ -156,8 +158,14 @@ def audio_path(conn: sqlite3.Connection, clip: Path, accept_threshold: float,
 
 
 def video_path(conn: sqlite3.Connection, clip: Path) -> PathResult:
-    """The video path on one clip (the clip must have a video stream)."""
-    return _timed(lambda: query_video_index(conn, clip), eligible=True)
+    """The video path on one clip (the clip must have a video stream).
+
+    A named film must have its image count: without one the two-film-images
+    rule would be skipped (fusion.enough_film_images).
+    """
+    result = _timed(lambda: query_video_index(conn, clip), eligible=True)
+    assert result.film is None or result.film_images is not None, (clip, result.film)
+    return result
 
 
 def path_answer(path: str, result: PathResult, portrait: bool,
@@ -174,7 +182,8 @@ def path_answer(path: str, result: PathResult, portrait: bool,
         return fusion.audio_answer(result.film, result.start_s, result.confidence,
                                    result.line_valid, thresholds)
     return fusion.video_answer(result.film, result.start_s, result.confidence,
-                               result.other_films, result.line_valid, portrait, thresholds)
+                               result.other_films, result.film_images, result.line_valid,
+                               portrait, thresholds)
 
 
 def judged_score(score: float | None, line_valid: bool | None) -> float:
@@ -271,6 +280,7 @@ class PathReport:
     threshold: float
     clears: bool
     line_valid: bool | None
+    film_images: int | None   # video only; kept, like the score, if the path does not clear
 
     def __post_init__(self) -> None:
         assert self.clears == (self.film_id is not None), self
@@ -302,6 +312,7 @@ def _path_report(path: str, result: PathResult, answer: fusion.PathAnswer,
         threshold=answer.threshold,
         clears=clears,
         line_valid=answer.line_valid,
+        film_images=result.film_images,
     )
 
 
@@ -325,6 +336,14 @@ def build_answer(clip: ClipInfo, audio: PathResult, video: PathResult,
     )
 
 
+def _shown(report: PathReport, portrait: bool) -> float:
+    """A path's score for display: 0 if fusion rejects it for something else
+    than its score (an invalid line, or too few film images)."""
+    if not fusion.enough_film_images(report.film_images, portrait):
+        return 0.0
+    return judged_score(report.score, report.line_valid)
+
+
 def shown_score(answer: ClipAnswer) -> tuple[float, float]:
     """(score, threshold) to print: the winning path's, or without a match the
     best judged score ÷ threshold. Audio only counts if the clip has audio."""
@@ -333,7 +352,7 @@ def shown_score(answer: ClipAnswer) -> tuple[float, float]:
         report = answer.path(winner)
         return report.score, report.threshold
     paths = PATHS if answer.clip.has_audio else (VIDEO,)
-    scored = [(judged_score(r.score, r.line_valid), r.threshold)
+    scored = [(_shown(r, answer.clip.portrait), r.threshold)
               for r in (answer.path(p) for p in paths)]
     return max(scored, key=lambda pair: pair[0] / pair[1] if pair[1] > 0 else math.inf)
 
@@ -344,13 +363,15 @@ def answer_to_dict(answer: ClipAnswer) -> dict:
     clip:         duration_s, portrait, has_audio
     fused:        film_id, start_s, speed, branch, accepted
     audio, video: film_id, start_s, speed, score, signal, threshold, clears,
-                  line_valid
+                  line_valid, film_images
 
     branch: agree, audio_only, video_only, disagree_audio (both cleared and
     disagreed, audio won), disagree_video or none. signal: confidence or
     other_films. film_id, start_s and speed are null unless fused.accepted
     (or, per path, clears); score and line_valid are null when the path had
-    nothing to judge. Errors are error_to_dict.
+    nothing to judge. film_images is the count of distinct film images behind
+    video's answer, shown whether or not it clears; always null for audio.
+    Errors are error_to_dict.
     """
     return asdict(answer)
 

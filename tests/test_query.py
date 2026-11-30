@@ -24,12 +24,13 @@ CLIP = query.ClipInfo(duration_s=10.0, portrait=False, has_audio=True)
 CLIP_KEYS = ["duration_s", "portrait", "has_audio"]
 FUSED_KEYS = ["film_id", "start_s", "speed", "branch", "accepted"]
 PATH_KEYS = ["film_id", "start_s", "speed", "score", "signal", "threshold", "clears",
-             "line_valid"]
+             "line_valid", "film_images"]
 
 
-def _result(film="film_a", start=10.0, confidence=0.5, speed=1.0, line_valid=True, other=0.3):
+def _result(film="film_a", start=10.0, confidence=0.5, speed=1.0, line_valid=True, other=0.3,
+            images=5):
     return query.PathResult(True, film, start, confidence, 5.0, speed=speed,
-                            line_valid=line_valid, other_films=other)
+                            line_valid=line_valid, other_films=other, film_images=images)
 
 
 NOTHING = query.PathResult(True, None, None, None, 0.0)
@@ -74,7 +75,7 @@ def test_a_path_that_does_not_clear_names_no_film_but_keeps_its_score():
     report = _build(_result(), WEAK).video
     assert report == query.PathReport(film_id=None, start_s=None, speed=None, score=0.001,
                                       signal="confidence", threshold=0.1, clears=False,
-                                      line_valid=True)
+                                      line_valid=True, film_images=5)
 
 
 def test_portrait_video_is_reported_by_other_films():
@@ -101,6 +102,25 @@ def test_shown_score_without_a_match_is_the_best_judged_score():
     # a clip without audio shows video's threshold
     silent = replace(CLIP, has_audio=False)
     assert query.shown_score(_build(NOTHING, NOTHING, silent)) == (0.0, 0.1)
+
+
+def test_a_one_image_portrait_answer_does_not_clear_and_scores_0_when_shown():
+    portrait = replace(CLIP, portrait=True, has_audio=False)
+    answer = _build(NOTHING, _result(other=0.9, images=1), portrait)
+    assert answer.fused.branch == fusion.NO_MATCH
+    assert (answer.video.clears, answer.video.film_id) == (False, None)
+    assert (answer.video.score, answer.video.film_images) == (0.9, 1)   # why, kept
+    assert query.shown_score(answer) == (0.0, 0.2)
+    # the same clip with two images is a match, and landscape has no such rule
+    assert _build(NOTHING, _result(other=0.9, images=2), portrait).fused.film_id == "film_a"
+    assert _build(NOTHING, _result(images=1), replace(CLIP, has_audio=False)).fused.accepted
+
+
+def test_a_live_video_film_without_an_image_count_fails_loudly(monkeypatch):
+    uncounted = QueryResult("film_a", 10.2, 0.8, line_valid=True, other_films=0.3)
+    monkeypatch.setattr(query, "query_video_index", lambda conn, path: uncounted)
+    with pytest.raises(AssertionError):
+        query.video_path(None, Path("clip.mp4"))
 
 
 # --- JSON ---------------------------------------------------------------------
@@ -231,7 +251,8 @@ def test_min_length_matches_the_real_world_plan():
 
 
 AUDIO_RESULT = QueryResult("film_a", 10.0, 0.5, line_valid=True)
-VIDEO_RESULT = QueryResult("film_a", 10.2, 0.8, line_valid=True, other_films=0.3)
+VIDEO_RESULT = QueryResult("film_a", 10.2, 0.8, line_valid=True, other_films=0.3,
+                           film_images=5)
 
 
 def _fake_matchers(monkeypatch, speed_check=False):

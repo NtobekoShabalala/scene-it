@@ -112,11 +112,14 @@ def _audio_status(report: query.PathReport) -> str:
 
 
 def _result_row(name: str, report: query.PathReport) -> str:
-    """One path's score, signal and threshold; its film and start only if it clears."""
+    """One path's score, signal and threshold (video: also its film images); its
+    film and start only if it clears."""
     na = evaluate.NOT_AVAILABLE
     film, start = (report.film_id, f"{report.start_s:.3f}") if report.clears else (na, na)
     score = na if report.score is None else f"{report.score:.4f}"
-    return f"  {name},{film},{start},{score} ({report.signal}, threshold {report.threshold})"
+    images = "" if report.film_images is None else f", film_images {report.film_images}"
+    return (f"  {name},{film},{start},{score} "
+            f"({report.signal}, threshold {report.threshold}{images})")
 
 
 def _format_answer(clip_name: str, answer: query.ClipAnswer) -> str:

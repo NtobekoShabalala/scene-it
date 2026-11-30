@@ -1838,3 +1838,124 @@ What this does and does not show:
   own top answer was a wrong film that strong.
 - Test video recall is higher than dev on portrait crops. With n = 35 per cell the
   intervals overlap, so this is not evidence of a difference.
+
+---
+
+### 2026-11-30 — Experiment 7: portrait video needs two film images
+
+Change: a portrait video answer clears only if its voting frames land on at least
+`MIN_FILM_IMAGES = 2` distinct film images. Film images: for each voting frame, its best
+match on the line (lowest Hamming, then film frame, then window); the stored hashes of
+these are joined by single linkage at `HAMMING_MAX`; the count is the number of clusters
+(Task 1b-measure's `film_frame_clusters`). Principle: one still picture matched over
+and over is one piece of evidence, not many. The 2 comes from the principle; nothing is
+tuned. Landscape: counted and reported, not applied. Matching, thresholds and the fusion
+branches are unchanged.
+
+Seen before the run: the rule was proposed after looking at these same dev passes
+(531/547 stand-in wrong samples caught), so dev confirms the implementation, not that
+the rule generalises. No test report or clip and no real-world clip is opened.
+
+Command: `caffeinate -i .venv/bin/sceneit evaluate --split dev --seed 1234`; then
+`scripts/compare_decisions.py reports/2026-11-30_0951_dev_queries.csv <after_csv>`;
+`scripts/compare_query_csvs.py --common-columns` on the same pair;
+`scripts/check_film_images.py`; `scripts/check_query_clip.py <after_csv> --seed 1234`.
+Seed: 1234. Data: real, split == dev, 918 queries (315 positive, 603 negative).
+
+Expectations:
+- portrait right answers losing "clears": 1 (one_week_30.0s crop916o, 1 film image,
+  other_films 0.931). Audio clears it (0.722), so fused stays right with the same start;
+  its branch goes agree → audio_only. Video-only fused answers lost: 0/46.
+- decisions identical 917/918; 2 differences, both this clip (video, fused branch);
+- video recall: crop916o 33/35 → 32/35 = 0.914 [0.776–0.970]; all 299/315 → 298/315 =
+  0.946 [0.915–0.966]; every other video cell and every audio cell unchanged;
+- fused recall unchanged, 311/315 = 0.987 [0.968–0.995];
+- branches: agree 198 → 197, audio only 12 → 13, video only 101, none 607, disagree 0;
+- wrong film and false accept: 0 on every path, as before. Dev has no portrait wrong
+  winner, so this is no evidence that the rule prevents one. The rule can only remove
+  video answers. On fused it could change the film only in a `disagree_video` case
+  (audio's own cleared answer would then be reported); dev has none;
+- per-clip values in every column both CSVs have: identical 918/918 except latency;
+- identity: `video_film_images` equals `film_frame_clusters` on every dev portrait P0,
+  346 with a film (62 of the 408 name none: blank on both sides);
+- landscape (information only): 175 right P0, 27 wrong P0 (all negatives; no positive has
+  a wrong landscape P0). No expectation stated;
+- video latency: about unchanged (median 462 ms, p90 860 ms in 6c), no extra SQL.
+
+Everything above was written before the run. A result that differs is reported as it
+comes, and nothing is tuned to it.
+
+#### Results (2026-11-30, one run)
+
+Run: `reports/2026-11-30_1040_dev_queries.csv`, exit 0; evaluate stdout in
+`reports/2026-11-30_1040_dev_evaluate.txt`, the checks below in
+`reports/2026-11-30_1040_film_images.txt`:
+`.venv/bin/python scripts/check_film_images.py --queries-csv reports/2026-11-30_1040_dev_queries.csv --signals-csv reports/2026-11-30_0128_portrait_signals.csv`.
+
+Recall (film; located is identical in every cell). "Before" is
+`reports/2026-11-30_0951_dev_queries.csv`.
+
+| distortion | audio n | audio | video n | video before | video | fused n | fused |
+|---|---|---|---|---|---|---|---|
+| clean | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | 1.000 [0.901–1.000] | 35 | 1.000 [0.901–1.000] |
+| crop916c | 30 | 1.000 [0.886–1.000] | 35 | 0.886 [0.740–0.955] | 0.886 [0.740–0.955] | 35 | 1.000 [0.901–1.000] |
+| crop916o | 30 | 1.000 [0.886–1.000] | 35 | 0.943 [0.814–0.984] | **0.914 [0.776–0.970]** | 35 | 1.000 [0.901–1.000] |
+| grade | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | 1.000 [0.901–1.000] | 35 | 1.000 [0.901–1.000] |
+| resound | 30 | 0.000 [0.000–0.114] | 35 | 1.000 [0.901–1.000] | 1.000 [0.901–1.000] | 35 | 1.000 [0.901–1.000] |
+| speed125 | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | 1.000 [0.901–1.000] | 35 | 1.000 [0.901–1.000] |
+| speed125p | 30 | 1.000 [0.886–1.000] | 35 | 1.000 [0.901–1.000] | 1.000 [0.901–1.000] | 35 | 1.000 [0.901–1.000] |
+| crop916c+speed125p | 30 | 1.000 [0.886–1.000] | 35 | 0.829 [0.673–0.919] | 0.829 [0.673–0.919] | 35 | 1.000 [0.901–1.000] |
+| crop916o+grade+resound | 30 | 0.000 [0.000–0.114] | 35 | 0.886 [0.740–0.955] | 0.886 [0.740–0.955] | 35 | 0.886 [0.740–0.955] |
+| all | 270 | 0.778 [0.724–0.823] | 315 | 0.949 [0.919–0.968] | **0.946 [0.915–0.966]** | 315 | 0.987 [0.968–0.995] |
+
+| | audio | video | fused |
+|---|---|---|---|
+| wrong-film | 0/270 [0.000–0.014] | 0/315 [0.000–0.012] | 0/315 [0.000–0.012] |
+| false-accept | 0/463 [0.000–0.008] | 0/603 [0.000–0.006] | 0/603 [0.000–0.006] |
+| false-accept, landscape / portrait | 0/255 / 0/208 | 0/335 / 0/268 | 0/335 / 0/268 |
+| mean start error (s) | 0.007 | 0.137 | 0.038 |
+
+Every decision that changed (`identical_decisions: 917/918`):
+
+| clip | path | before | after | reason |
+|---|---|---|---|---|
+| one_week_30.0s_crop916o_x23 | video | located, one_week | miss | 1 film image (other_films 0.931, line valid); the opening is a held-still shot |
+| same clip | fused | located, one_week, agree | located, one_week, audio_only | audio clears on its own (0.722); same start, 30.000 s |
+
+- **Branches:** agree 197, audio only 13, video only 101, none 607, disagree 0 / 0.
+- **Values:** identical 918/918 in every column both CSVs have, except latency
+  (`compare_query_csvs.py --common-columns`). 0 audio value changes.
+- **Identity with 1b-measure:** 408/408 portrait clips (346/346 with a film, 62 blank on
+  both sides).
+- **query_clip against evaluate:** `check_query_clip.py` 20/20.
+- **Latency** (M1 8 GB, ms, before → after): video median 450.0 → 451.0, p90 851.9 → 853.0;
+  audio median 1079.5 → 1083.9, p90 1528.5 → 1531.1. Index unchanged: audio 236.0 MB,
+  video 91.7 MB.
+
+Landscape `film_images`, P0 whatever its score (information only, rule not applied):
+
+| group | n | min | median | max | 1 film image |
+|---|---|---|---|---|---|
+| right | 175 | 1 | 6 | 42 | 10/175, 0.057 [0.031–0.102] |
+| wrong (all negatives) | 27 | 1 | 1 | 1 | 27/27, 1.000 [0.875–1.000] |
+
+- The 10 right answers are 2 segments, 5 versions each: tears_of_steel_30.0s and
+  the_skeleton_dance_88.1s, confidence 0.975–1.000. Audio clears 8 of them. The 2 resound
+  versions are answered by video alone, so this rule on landscape would cost 2 fused
+  answers on dev.
+- The 27 wrong answers are 7 segments, all at confidence ≤ 0.05, already below the 0.075
+  threshold: on dev the rule would reject nothing that is accepted today.
+
+Verdict:
+- **Every expectation was met.** The rule is implemented as measured, and its dev cost is
+  one portrait video answer that audio also gives. Fused recall is unchanged.
+- **Not shown:** that it prevents a wrong film. Dev has no portrait wrong answer above the
+  threshold, so 0 wrong films before and after is no evidence. The support is the
+  531/547 stand-in wrong samples of Task 1b-measure, seen before the rule was written.
+- **Known cost outside dev's reach:** a held-still portrait clip without usable audio
+  becomes "no match", and in a disagreement that video would have won, audio's answer is
+  given instead (docs/notes.md, Fusion). The real-world set's held-still clips (its
+  content column) will be the first independent look.
+
+Failures: none against the expectations. The 4 fused misses (crop916o+grade+resound,
+other_films 0.16–0.22) are unchanged.

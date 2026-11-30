@@ -266,7 +266,7 @@ def test_csv_columns_have_one_block_per_path():
         "video_film", "video_start_s", "video_speed", "video_fit", "video_refits",
         "video_confidence", "video_latency_ms",
         "audio_tight_inliers", "audio_query_hashes", "audio_pair_votes",
-    ) + evaluate.CONFIRM_CSV_COLUMNS + evaluate.FUSION_INPUT_CSV_COLUMNS
+    ) + evaluate.CONFIRM_CSV_COLUMNS + evaluate.FUSION_INPUT_CSV_COLUMNS + ("video_film_images",)
     assert evaluate.FUSION_INPUT_CSV_COLUMNS == (
         "audio_line_valid", "video_line_valid", "video_other_films")
     assert evaluate.CONFIRM_CSV_COLUMNS[:3] == ("audio_route", "audio_search_rank", "audio_refine")
@@ -544,17 +544,17 @@ def test_read_queries_csv_round_trips_fusion_inputs(tmp_path, probes):
     rows = [_row(start=10.0), _row(film="film_b", distortion="crop916c", start=20.0)]
     records = [
         _record(rows[0], video=replace(_result(start=10.2, confidence=0.75),
-                                       line_valid=True, other_films=0.4125)),
+                                       line_valid=True, other_films=0.4125, film_images=7)),
         _record(rows[1], portrait=True, returned=None, confidence=0.0,
                 video=replace(_result(returned="film_b", start=20.0, confidence=0.25),
-                              line_valid=False, other_films=0.0625)),
+                              line_valid=False, other_films=0.0625, film_images=1)),
     ]
     records[0] = replace(records[0], audio=replace(records[0].audio, line_valid=True))
     out = tmp_path / "q.csv"
     evaluate.write_queries_csv(records, out)
     with out.open() as fh:
         header = fh.readline().strip().split(",")
-    assert tuple(header[-3:]) == evaluate.FUSION_INPUT_CSV_COLUMNS
+    assert tuple(header[-4:]) == evaluate.FUSION_INPUT_CSV_COLUMNS + ("video_film_images",)
     assert evaluate.read_queries_csv(out, rows, {"film_a": True, "film_b": True}) == records
 
 
@@ -573,6 +573,32 @@ def test_read_queries_csv_exp5_layout_reads_fusion_inputs_as_none(tmp_path, prob
         writer.writerow([cells[c] for c in evaluate.EXP5_QUERY_CSV_COLUMNS])
     (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
     assert record.audio.line_valid is None and record.video.other_films is None
+
+
+def test_read_queries_csv_exp6_layout_is_judged_without_the_film_image_rule(tmp_path, probes):
+    row = _row()
+    out = tmp_path / "exp6.csv"
+    with out.open("w", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(evaluate.EXP6_QUERY_CSV_COLUMNS)
+        cells = {c: "" for c in evaluate.EXP6_QUERY_CSV_COLUMNS}
+        cells.update({"path": row.path.as_posix(), "film_id": "film_a", "true_start": "10.000",
+                      "distortion_type": "clean", "in_catalogue": "true", "portrait": "true",
+                      "video_film": "film_a", "video_start_s": "10.000",
+                      "video_confidence": "0.5", "video_latency_ms": "1.0",
+                      "video_line_valid": "true", "video_other_films": "0.9"})
+        writer.writerow([cells[c] for c in evaluate.EXP6_QUERY_CSV_COLUMNS])
+    (record,) = evaluate.read_queries_csv(out, [row], {"film_a": True})
+    assert record.video.film_images is None
+    assert evaluate.decide(replace(record, portrait=True), VIDEO, THRESHOLDS).accepted
+
+
+def test_a_one_image_portrait_answer_is_a_miss_and_its_noise_score_is_unchanged():
+    video = replace(_result(start=10.0), other_films=0.9, film_images=1)
+    record = _record(_row(), portrait=True, returned=None, confidence=0.0, video=video)
+    assert evaluate.classify(record.row, evaluate.decide(record, VIDEO, THRESHOLDS)) == evaluate.MISS
+    # thresholds are set from this score; the rule must not lower them
+    assert evaluate.judged_score(record, VIDEO, THRESHOLDS) == 0.9
 
 
 # --- fused (experiment 6) --------------------------------------------------------------

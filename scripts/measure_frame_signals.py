@@ -60,10 +60,11 @@ import measure_fusion_signals as f0  # noqa: E402  (sibling script)
 from sceneit import evaluate, media  # noqa: E402
 from sceneit.index import NO_EXCLUSION  # noqa: E402
 from sceneit.ingest import raw_film_path  # noqa: E402
-from sceneit.video_fingerprint import (frame_hashes, hamming, luma,  # noqa: E402
+from sceneit.video_fingerprint import (frame_hashes, luma,  # noqa: E402
                                        to_hash_grid, window_boxes)
-from sceneit.video_index import (HAMMING_MAX, VIDEO_DB_PATH, open_video_db,  # noqa: E402
-                                 result_from_lookup, video_lookup)
+from sceneit.video_index import (VIDEO_DB_PATH, cluster_count,  # noqa: E402, F401
+                                 cluster_labels, open_video_db, result_from_lookup,
+                                 video_lookup)
 
 VIDEO_GROUPS = (f0.LANDSCAPE_GROUP, f0.PORTRAIT_GROUP)
 FRAME_SIGNALS = ("conf", "distinct_films", "distinct_frames", "clusters",
@@ -97,27 +98,6 @@ NO_LIMIT = -math.inf
 def grid_detail(frame_rgb: np.ndarray) -> float:
     """Standard deviation of the frame's 32×32 hash-grid luma."""
     return float(np.std(to_hash_grid(luma(frame_rgb))))
-
-
-def cluster_count(hashes: list[int], max_distance: int = HAMMING_MAX) -> int:
-    """Single-linkage clusters: hashes within max_distance are joined (union-find)."""
-    return len(set(cluster_labels(hashes, max_distance)))
-
-
-def cluster_labels(hashes: list[int], max_distance: int = HAMMING_MAX) -> list[int]:
-    """Cluster label per hash (single linkage, union-find); equal labels = one cluster."""
-    parent = list(range(len(hashes)))
-
-    def root(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    for i, j in combinations(range(len(hashes)), 2):
-        if hamming(hashes[i], hashes[j]) <= max_distance:
-            parent[root(i)] = root(j)
-    return [root(i) for i in range(len(hashes))]
 
 
 def distinct_score(counts: list[int], hashable: int) -> float:

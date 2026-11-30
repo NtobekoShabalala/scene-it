@@ -16,9 +16,9 @@ from sceneit.index import QueryResult
 
 AUDIO_HIT = QueryResult(film_id="film_a", start_s=10.25, confidence=0.5, line_valid=True)
 VIDEO_HIT = QueryResult(film_id="film_a", start_s=10.2, confidence=0.8, line_valid=True,
-                        other_films=0.3)
+                        other_films=0.3, film_images=5)
 VIDEO_WEAK = QueryResult(film_id="film_b", start_s=3.0, confidence=0.02, line_valid=True,
-                         other_films=0.01)
+                         other_films=0.01, film_images=1)
 
 
 class _FakeConnection:
@@ -231,7 +231,7 @@ def test_query_match_output_shape(query_workspace, monkeypatch, capsys):
         "decided_by: agree",
         "results[2]{path,film_id,start_s,score}:",
         "  audio,film_a,10.250,0.5000 (confidence, threshold 0.005)",
-        "  video,film_a,10.200,0.8000 (confidence, threshold 0.1)",
+        "  video,film_a,10.200,0.8000 (confidence, threshold 0.1, film_images 5)",
         "help[1]:",
         "  Run `sceneit evaluate --split dev`",
     ]
@@ -248,7 +248,7 @@ def test_query_no_match_shows_the_best_score_and_no_film(query_workspace, monkey
         "decided_by: none",
         "results[2]{path,film_id,start_s,score}:",
         "  audio,n/a,n/a,0.0001 (confidence, threshold 0.005)",
-        "  video,n/a,n/a,0.0200 (confidence, threshold 0.1)",
+        "  video,n/a,n/a,0.0200 (confidence, threshold 0.1, film_images 1)",
         "help[1]:",
         "  Run `sceneit evaluate --split dev`",
     ]
@@ -281,7 +281,7 @@ def test_query_portrait_video_is_judged_by_other_films(query_workspace, monkeypa
     lines = out.splitlines()
     assert lines[5] == "confidence: 0.3000 (threshold 0.2)"
     assert lines[6] == "paths: audio=no-audio video=hit"
-    assert lines[10] == "  video,film_a,10.200,0.3000 (other_films, threshold 0.2)"
+    assert lines[10] == "  video,film_a,10.200,0.3000 (other_films, threshold 0.2, film_images 5)"
 
 
 def test_query_invalid_line_is_a_miss(query_workspace, monkeypatch, capsys):
@@ -301,10 +301,10 @@ def test_query_json_is_the_clip_answer(query_workspace, monkeypatch, capsys):
                   "branch": "audio_only", "accepted": True},
         "audio": {"film_id": "film_a", "start_s": 10.25, "speed": 1.0, "score": 0.5,
                   "signal": "confidence", "threshold": 0.005, "clears": True,
-                  "line_valid": True},
+                  "line_valid": True, "film_images": None},
         "video": {"film_id": None, "start_s": None, "speed": None, "score": 0.02,
                   "signal": "confidence", "threshold": 0.1, "clears": False,
-                  "line_valid": True},
+                  "line_valid": True, "film_images": 1},
     }
 
 

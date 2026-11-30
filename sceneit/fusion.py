@@ -6,7 +6,8 @@ Decided 2026-11-29, before any fusion result (docs/notes.md, Fusion):
   video other_films (video_index.other_film_matches). A path clears when it
   names a film, its line keeps the clip inside that film (line_valid) and
   its score is at least its threshold (sceneit/fusion_thresholds.py, set by
-  scripts/set_fusion_thresholds.py from dev noise).
+  scripts/set_fusion_thresholds.py from dev noise). Portrait video also
+  needs MIN_FILM_IMAGES distinct film images (experiment 7).
 - Only one path clears → its answer. Both clear and agree (same film,
   starts within START_TOLERANCE_S) → that film, with audio's start (audio's
   start error is ~0.007 s, video's ~0.1 s). Both clear and disagree → the
@@ -23,6 +24,11 @@ from sceneit import fusion_thresholds
 # seconds; also the "located" tolerance of evaluate. Why 2.0 s: close enough
 # to find the scene; chosen before looking at per-clip start errors.
 START_TOLERANCE_S = 2.0
+
+# Distinct film images a portrait video answer must rest on. From a principle,
+# not tuned: one still picture matched over and over is one piece of evidence,
+# not many, so the smallest number that is more than one (experiment 7).
+MIN_FILM_IMAGES = 2
 
 AUDIO_ONLY = "audio_only"
 VIDEO_ONLY = "video_only"
@@ -54,9 +60,10 @@ class PathAnswer:
     score: float | None
     threshold: float
     line_valid: bool | None
+    images_ok: bool = True   # portrait video only: enough_film_images
 
     def clears(self) -> bool:
-        return (self.film is not None and self.line_valid is True
+        return (self.film is not None and self.line_valid is True and self.images_ok
                 and self.score is not None and self.score >= self.threshold)
 
     @property
@@ -73,11 +80,23 @@ def audio_answer(film, start_s, confidence, line_valid,
     return PathAnswer(film, start_s, confidence, thresholds.audio, line_valid)
 
 
-def video_answer(film, start_s, confidence, other_films, line_valid, portrait: bool,
-                 thresholds: Thresholds = DEFAULT_THRESHOLDS) -> PathAnswer:
-    """Portrait queries are judged by other_films, landscape ones by confidence."""
+def enough_film_images(film_images: int | None, portrait: bool) -> bool:
+    """The two-film-images rule (experiment 7): portrait answers only.
+
+    None = not measured (a CSV from before experiment 7): the rule is not
+    applied, so an old run is judged as it was decided. A live answer always
+    has a count (query.video_path asserts it).
+    """
+    return not portrait or film_images is None or film_images >= MIN_FILM_IMAGES
+
+
+def video_answer(film, start_s, confidence, other_films, film_images, line_valid,
+                 portrait: bool, thresholds: Thresholds = DEFAULT_THRESHOLDS) -> PathAnswer:
+    """Portrait queries are judged by other_films and need enough film images;
+    landscape ones are judged by confidence."""
     if portrait:
-        return PathAnswer(film, start_s, other_films, thresholds.portrait, line_valid)
+        return PathAnswer(film, start_s, other_films, thresholds.portrait, line_valid,
+                          enough_film_images(film_images, portrait))
     return PathAnswer(film, start_s, confidence, thresholds.landscape, line_valid)
 
 

@@ -246,6 +246,57 @@ def test_other_film_matches_counts_only_other_films_on_voting_frames():
     assert vi.other_film_matches(matches, line) == (2, 1)
 
 
+# --- film images (experiment 7) --------------------------------------------------
+
+IMAGE_A, IMAGE_B = 0, (1 << 64) - 1   # 64 bits apart: never one image
+
+
+def _lookup(rows):
+    """rows: (film, query time, film time, voter, distance, window, stored hash)."""
+    from sceneit.voting import build_matches
+    return vi.VideoLookup(
+        build_matches(*zip(*(r[:4] for r in rows))), tuple((r[5],) for r in rows),
+        tuple(vi.BestWindow(*r[4:]) for r in rows), hashable=len({r[3] for r in rows}))
+
+
+def _film_images(rows, start_s=10.0):
+    from sceneit.voting import FIT_LINE, LineVote
+    return vi.count_film_images(_lookup(rows), LineVote("a", start_s, 1.0, 2, FIT_LINE))
+
+
+def test_one_still_picture_is_one_film_image():
+    rows = [("a", 0.2 * n, 10.0 + 0.2 * n, n, 8, 1, IMAGE_A ^ n) for n in range(4)]  # near-equal
+    assert _film_images(rows) == 1
+
+
+def test_two_pictures_are_two_film_images():
+    assert _film_images([("a", 0.0, 10.0, 0, 5, 1, IMAGE_A),
+                         ("a", 0.2, 10.2, 1, 5, 1, IMAGE_B)]) == 2
+
+
+def test_film_images_count_only_the_lines_film_near_the_line():
+    assert _film_images([("a", 0.0, 10.0, 0, 5, 1, IMAGE_A),
+                         ("a", 0.2, 50.0, 1, 0, 1, IMAGE_B),    # off the line
+                         ("b", 0.4, 10.4, 2, 0, 1, IMAGE_B)]) == 1
+    assert _film_images([("a", 0.0, 50.0, 0, 5, 1, IMAGE_A)]) == 0   # no voting frame
+
+
+def test_a_voting_frame_lands_on_its_closest_match_then_the_lower_frame_then_window():
+    first = ("a", 0.0, 10.0, 0, 5, 1, IMAGE_A)
+    closest = ("a", 0.2, 10.2, 1, 4, 9, IMAGE_A)
+    assert _film_images([first, closest, ("a", 0.2, 10.0, 1, 5, 1, IMAGE_B)]) == 1
+    tied_later_frame = ("a", 0.2, 10.4, 1, 4, 1, IMAGE_B)
+    assert _film_images([first, tied_later_frame, closest]) == 1
+    assert vi._best_window(7, {3: (2, IMAGE_B), 2: (2, IMAGE_A), 1: (9, 5)}) == vi.BestWindow(
+        2, 2, IMAGE_A)
+
+
+def test_neighbour_hashes_carry_distance_and_unsigned_hash(db):
+    vi._insert_rows(db, [("film", 2, 3, STORED_HASH)])
+    query = _flip_bits(STORED_HASH, [0, 20])
+    assert vi.neighbour_hashes(db, query, portrait=True) == {("film", 2, 3): (2, STORED_HASH)}
+
+
 @_SKIP_FFMPEG
 def test_query_result_carries_other_films_and_line_validity(indexed_film):
     tmp, film, conn, _ = indexed_film
@@ -253,5 +304,6 @@ def test_query_result_carries_other_films_and_line_validity(indexed_film):
     result = vi.query_video_index(conn, clip)
     assert result.line_valid is True                 # one film indexed: nothing elsewhere
     assert result.other_frames == (0,) * len(result.other_frames)
+    assert 1 <= result.film_images <= len(result.other_frames)
     assert result.other_films == pytest.approx(len(result.other_frames) / (CLIP_SECONDS * 5),
                                                rel=0.05)

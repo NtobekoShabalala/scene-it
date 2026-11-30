@@ -53,8 +53,9 @@ import portrait_wrong_film_report as pw  # noqa: E402
 from sceneit import evaluate, media  # noqa: E402
 from sceneit.video_fingerprint import (frame_hashes, hamming, is_flat,  # noqa: E402
                                        luma, to_hash_grid)
-from sceneit.video_index import (HAMMING_MAX, VIDEO_DB_PATH, open_video_db,  # noqa: E402
-                                 result_from_lookup, to_unsigned, video_lookup)
+from sceneit.video_index import (HAMMING_MAX, VIDEO_DB_PATH, match_order,  # noqa: E402
+                                 open_video_db, result_from_lookup, to_unsigned,
+                                 video_lookup)
 
 # Strongest wrong pulls taken from the F0c CSV. Set by the task.
 TOP_WRONG = 6
@@ -190,7 +191,7 @@ def best_candidate(candidates: list[Candidate], voted: bool) -> Candidate | None
     pool = [c for c in candidates if c.on_line] if voted else candidates
     if not pool:
         return None
-    return min(pool, key=lambda c: (c.hamming, c.film_frame, c.window))
+    return min(pool, key=lambda c: match_order(c.hamming, c.film_frame, c.window))
 
 
 def contributions(other_counts: dict[int, int], voting: set[int], hashable: int) -> dict[int, float]:

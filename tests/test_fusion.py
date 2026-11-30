@@ -11,8 +11,9 @@ def _audio(film="a", start=10.0, score=0.5, valid=True):
     return fusion.audio_answer(film, start, score, valid, T)
 
 
-def _video(film="a", start=10.1, confidence=0.5, other=0.3, valid=True, portrait=False):
-    return fusion.video_answer(film, start, confidence, other, valid, portrait, T)
+def _video(film="a", start=10.1, confidence=0.5, other=0.3, valid=True, portrait=False,
+           images=5):
+    return fusion.video_answer(film, start, confidence, other, images, valid, portrait, T)
 
 
 def test_clears_needs_a_film_a_valid_line_and_the_threshold():
@@ -63,6 +64,54 @@ def test_neither_clears_is_no_match():
     fused = fusion.fuse(_audio(valid=False), fusion.NO_ANSWER)
     assert (fused.film, fused.start_s, fused.branch) == (None, None, fusion.NO_MATCH)
     assert not fused.accepted
+
+
+# --- two film images (experiment 7) ---------------------------------------------
+
+
+@pytest.mark.parametrize("images,clears", [(0, False), (1, False), (2, True), (3, True)])
+def test_a_portrait_answer_needs_two_film_images(images, clears):
+    assert _video(portrait=True, images=images).clears() is clears
+
+
+@pytest.mark.parametrize("images", [0, 1, 2, None])
+def test_landscape_answers_ignore_film_images(images):
+    assert _video(portrait=False, images=images).clears()
+    assert _video(portrait=False, images=images) == _video(portrait=False)
+
+
+def test_an_unmeasured_count_is_judged_without_the_rule():
+    assert _video(portrait=True, images=None).clears()   # a CSV from before experiment 7
+
+
+def test_enough_images_do_not_rescue_a_weak_or_invalid_answer():
+    assert not _video(portrait=True, images=9, other=0.19).clears()
+    assert not _video(portrait=True, images=9, valid=False).clears()
+
+
+def test_the_principle_fixes_the_minimum():
+    assert fusion.MIN_FILM_IMAGES == 2
+
+
+@pytest.mark.parametrize("images", [0, 1, 2])
+@pytest.mark.parametrize("audio", [_audio(), _audio(film="b"), _audio(film="b", score=0.011),
+                                   _audio(score=0.0)])
+def test_the_rule_never_changes_the_films_named(audio, images):
+    """Video names the same film at every count. Fused gives the answer it gave
+    without the rule, audio's own cleared answer, or none; never a new film."""
+    without, video = _video(portrait=True, images=None), _video(portrait=True, images=images)
+    assert (video.film, video.start_s, video.score) == (
+        without.film, without.start_s, without.score)
+    allowed = {fusion.fuse(audio, without).film, audio.film if audio.clears() else None}
+    assert fusion.fuse(audio, video).film in allowed
+
+
+def test_a_rejected_video_that_won_a_disagreement_leaves_audios_answer():
+    """The one case where the fused film changes: disagree_video -> audio_only."""
+    audio = _audio(film="b", score=0.011)   # 1.1 x threshold; video is 1.5 x
+    assert fusion.fuse(audio, _video(portrait=True, images=2)).branch == fusion.DISAGREE_VIDEO
+    fused = fusion.fuse(audio, _video(portrait=True, images=1))
+    assert (fused.film, fused.branch) == ("b", fusion.AUDIO_ONLY)
 
 
 def test_default_thresholds_come_from_the_generated_module():

@@ -70,8 +70,14 @@ EXP5_QUERY_CSV_COLUMNS = (
     + CONFIRM_CSV_COLUMNS
 )
 
+# Step F1 up to experiment 7: no film-image count.
+EXP6_QUERY_CSV_COLUMNS = EXP5_QUERY_CSV_COLUMNS + FUSION_INPUT_CSV_COLUMNS
+
+# Distinct film images behind the video answer (experiment 7), last.
+FILM_IMAGES_CSV_COLUMN = "video_film_images"
+
 # One row per query in reports/<date>_<HHMM>_<split>_queries.csv.
-QUERY_CSV_COLUMNS = EXP5_QUERY_CSV_COLUMNS + FUSION_INPUT_CSV_COLUMNS
+QUERY_CSV_COLUMNS = EXP6_QUERY_CSV_COLUMNS + (FILM_IMAGES_CSV_COLUMN,)
 
 # Older layouts read_queries_csv still accepts: experiment 4b (no pair
 # votes; audio confidence was pair votes / hashes), experiment 4 (no refits),
@@ -511,6 +517,7 @@ def write_queries_csv(records: list[QueryRecord], path: Path) -> None:
                 _blank_if_bool(r.audio.line_valid),
                 _blank_if_bool(r.video.line_valid),
                 _blank_if_none(r.video.other_films, ".6f"),
+                _blank_if_none(r.video.film_images),
             ])
 
 
@@ -539,6 +546,7 @@ def _path_result_from_csv(record: dict[str, str], path: str, eligible: bool) -> 
         confirm=_confirm_from_csv(record) if path == AUDIO else None,
         line_valid=_optional_field(record, f"{path}_line_valid", _parse_csv_bool),
         other_films=_optional_field(record, f"{path}_other_films"),
+        film_images=_optional_field(record, f"{path}_film_images", int),
     )
 
 
@@ -551,7 +559,7 @@ def read_queries_csv(
     orientation are re-derived exactly as run_query derives them (source-film
     audio, ffprobe of the clip), so a saved run can be re-scored under a new
     counting rule. Accepts the current columns and the older layouts
-    (EXP5_, EXP4C_, EXP4B_, EXP4_, PRE_SPEED_ and LEGACY_QUERY_CSV_COLUMNS).
+    (EXP6_, EXP5_, EXP4C_, EXP4B_, EXP4_, PRE_SPEED_ and LEGACY_QUERY_CSV_COLUMNS).
     """
     by_path = {row.path.as_posix(): row for row in rows}
     records = []
@@ -560,6 +568,7 @@ def read_queries_csv(
         columns = tuple(reader.fieldnames or ())
         assert columns in (
             QUERY_CSV_COLUMNS,
+            EXP6_QUERY_CSV_COLUMNS,
             EXP5_QUERY_CSV_COLUMNS,
             EXP4C_QUERY_CSV_COLUMNS,
             EXP4B_QUERY_CSV_COLUMNS,

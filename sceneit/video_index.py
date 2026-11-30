@@ -136,6 +136,32 @@ def band_neighbours(band_value: int, radius: int = BAND_RADIUS) -> list[int]:
     return sorted(neighbours)
 
 
+def cluster_labels(hashes: list[int], max_distance: int = HAMMING_MAX) -> list[int]:
+    """Cluster label per hash (single linkage, union-find); equal labels = one cluster."""
+    parent = list(range(len(hashes)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, j in combinations(range(len(hashes)), 2):
+        if hamming(hashes[i], hashes[j]) <= max_distance:
+            parent[root(i)] = root(j)
+    return [root(i) for i in range(len(hashes))]
+
+
+def cluster_count(hashes: list[int], max_distance: int = HAMMING_MAX) -> int:
+    """Single-linkage clusters: hashes within max_distance are joined (union-find)."""
+    return len(set(cluster_labels(hashes, max_distance)))
+
+
+def match_order(distance: int, film_frame: int, window: int) -> tuple[int, int, int]:
+    """Sort key of one query frame's matches: the best match is the smallest."""
+    return distance, film_frame, window
+
+
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
@@ -232,16 +258,17 @@ def _lookup_sql(probe_count: int) -> str:
     )
 
 
-def find_neighbour_windows(
+def neighbour_hashes(
     conn: sqlite3.Connection, query_hash: int, portrait: bool
-) -> set[tuple[str, int, int]]:
-    """(film_id, frame_no, window_no) of stored hashes within HAMMING_MAX of query_hash.
+) -> dict[tuple[str, int, int], tuple[int, int]]:
+    """(film_id, frame_no, window_no) -> (Hamming distance, unsigned stored hash)
+    of every stored hash within HAMMING_MAX of query_hash.
 
     A portrait query is compared with window hashes only, a landscape query
     with full-frame hashes only (window_no FULL_FRAME_WINDOW).
     """
     is_window = _WINDOW_FLAG if portrait else _FULL_FRAME_FLAG
-    matches: set[tuple[str, int, int]] = set()
+    matches: dict[tuple[str, int, int], tuple[int, int]] = {}
     seen_ids: set[int] = set()
     for band_no, band_value in enumerate(bands_of(query_hash)):
         probes = band_neighbours(band_value)
@@ -252,9 +279,18 @@ def find_neighbour_windows(
             if row_id in seen_ids:
                 continue
             seen_ids.add(row_id)
-            if hamming(query_hash, to_unsigned(stored)) <= HAMMING_MAX:
-                matches.add((film_id, frame_no, window_no))
+            unsigned = to_unsigned(stored)
+            distance = hamming(query_hash, unsigned)
+            if distance <= HAMMING_MAX:
+                matches[(film_id, frame_no, window_no)] = (distance, unsigned)
     return matches
+
+
+def find_neighbour_windows(
+    conn: sqlite3.Connection, query_hash: int, portrait: bool
+) -> set[tuple[str, int, int]]:
+    """(film_id, frame_no, window_no) of stored hashes within HAMMING_MAX of query_hash."""
+    return set(neighbour_hashes(conn, query_hash, portrait))
 
 
 def find_neighbours(
@@ -265,20 +301,38 @@ def find_neighbours(
 
 
 @dataclass(frozen=True)
+class BestWindow:
+    """The window through which one match is closest to its query frame."""
+
+    distance: int   # Hamming
+    window: int
+    stored: int     # the window's unsigned stored hash
+
+
+@dataclass(frozen=True)
 class VideoLookup:
     """A clip's index hits: one match per (query frame, film, film frame).
 
     windows[i] holds the sorted window numbers through which match i was
-    found (one or more adjacent windows can match the same film frame).
+    found (one or more adjacent windows can match the same film frame);
+    best[i] is the closest of them (match_order).
     """
 
     matches: Matches
     windows: tuple[tuple[int, ...], ...]
+    best: tuple[BestWindow, ...]
     hashable: int  # query frames with a (non-flat) hash
     frames: int = 0  # every decoded query frame, hashable or not (clip duration)
 
     def __post_init__(self) -> None:
-        assert len(self.windows) == len(self.matches)
+        assert len(self.windows) == len(self.best) == len(self.matches)
+
+
+def _best_window(film_frame: int, found: dict[int, tuple[int, int]]) -> BestWindow:
+    """The best of one film frame's windows: found is window -> (distance, stored)."""
+    window = min(found, key=lambda w: match_order(found[w][0], film_frame, w))
+    distance, stored = found[window]
+    return BestWindow(distance, window, stored)
 
 
 def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
@@ -287,7 +341,7 @@ def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
 
     Neighbours from exclude_films are dropped (treated as not indexed).
     """
-    films, query_times, film_times, voters, windows = [], [], [], [], []
+    films, query_times, film_times, voters, windows, best = [], [], [], [], [], []
     hashable = frames = 0
     for query_frame_no, frame in enumerate(media.video_frames(clip_path)):
         frames += 1
@@ -296,19 +350,20 @@ def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
             continue
         hashable += 1
         (_, query_hash), = hashes
-        by_frame: dict[tuple[str, int], list[int]] = {}
-        for film_id, frame_no, window_no in find_neighbour_windows(
-                conn, query_hash, is_portrait(frame)):
+        by_frame: dict[tuple[str, int], dict[int, tuple[int, int]]] = {}
+        for (film_id, frame_no, window_no), found in neighbour_hashes(
+                conn, query_hash, is_portrait(frame)).items():
             if film_id not in exclude_films:
-                by_frame.setdefault((film_id, frame_no), []).append(window_no)
+                by_frame.setdefault((film_id, frame_no), {})[window_no] = found
         for film_id, frame_no in sorted(by_frame):
             films.append(film_id)
             query_times.append(query_frame_no / media.VIDEO_FPS)
             film_times.append(frame_no / media.VIDEO_FPS)
             voters.append(query_frame_no)
             windows.append(tuple(sorted(by_frame[(film_id, frame_no)])))
+            best.append(_best_window(frame_no, by_frame[(film_id, frame_no)]))
     return VideoLookup(build_matches(films, query_times, film_times, voters),
-                       tuple(windows), hashable, frames)
+                       tuple(windows), tuple(best), hashable, frames)
 
 
 def other_film_matches(matches: Matches, line: LineVote) -> tuple[int, ...]:
@@ -322,6 +377,25 @@ def other_film_matches(matches: Matches, line: LineVote) -> tuple[int, ...]:
     voting = np.unique(matches.voter_id[near_line_mask(matches, line, REFIT_RESIDUAL_S)])
     elsewhere = matches.voter_id[matches.film_index != winner]
     return tuple(int((elsewhere == frame).sum()) for frame in voting)
+
+
+def count_film_images(lookup: VideoLookup, line: LineVote) -> int:
+    """Distinct film images the voting frames land on (docs/notes.md, Fusion).
+
+    Each voting frame (as in other_film_matches) lands on its best match on
+    the line (match_order). The stored hashes landed on are joined by single
+    linkage at HAMMING_MAX; the count is the number of clusters. One still
+    picture matched over and over counts 1.
+    """
+    matches = lookup.matches
+    landed: dict[int, tuple[tuple[int, int, int], int]] = {}   # voter -> (order, hash)
+    for i in np.flatnonzero(near_line_mask(matches, line, REFIT_RESIDUAL_S)):
+        film_frame = round(float(matches.film_time_s[i]) * media.VIDEO_FPS)
+        best = lookup.best[i]
+        found = (match_order(best.distance, film_frame, best.window), best.stored)
+        voter = int(matches.voter_id[i])
+        landed[voter] = min(found, landed.get(voter, found))
+    return cluster_count([stored for _, stored in landed.values()])
 
 
 def query_video_index(
@@ -357,6 +431,7 @@ def result_from_lookup(conn: sqlite3.Connection, lookup: VideoLookup) -> QueryRe
                                     film_seconds(conn, line.film_id)),
         other_films=sum(1.0 / (1 + n) for n in other) / hashable,
         other_frames=other,
+        film_images=count_film_images(lookup, line),
         film_id=line.film_id,
         start_s=line.start_s,
         confidence=confidence,

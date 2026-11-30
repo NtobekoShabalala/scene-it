@@ -422,6 +422,23 @@ before any fusion result.
     with audio's start, since audio's start error is ~0.007 s against video's ~0.1 s;
   - both clear and disagree → the larger score ÷ threshold, a tie going to audio;
   - neither clears → no match.
+- **Two film images (experiment 7, portrait video only):** a portrait answer also needs
+  its voting frames to land on at least `MIN_FILM_IMAGES = 2` distinct film images
+  (`video_index.count_film_images`, judged by `fusion.enough_film_images`).
+  - Each voting frame (a query frame with a match of the named film near the line)
+    lands on its best match on the line: lowest Hamming distance, then film frame, then
+    window. The stored hashes landed on are joined by single linkage at `HAMMING_MAX`;
+    the number of clusters is the number of film images.
+  - Principle: one still picture matched over and over is one piece of evidence, not
+    many. The 2 is the smallest number that is more than one; it is not tuned. This is
+    the burstiness idea below, used as a minimum and not as a weight. Our own rule,
+    not from a paper.
+  - It never changes which film video names; the answer only stops clearing. On the
+    fused answer there is one exception: if both paths cleared, disagreed and video
+    won, rejecting video leaves audio's own cleared answer.
+  - The scores that thresholds are set from (`evaluate.judged_score`) ignore this rule,
+    so it can never lower a threshold.
+  - A CSV from before experiment 7 has no count and is judged without the rule.
 - **Source:** this is late fusion of independent matchers by thresholded scores with
   a normalised tie-break, the simplest form of score-level fusion. No particular
   paper is followed; the normalisation by threshold is our own choice so that the

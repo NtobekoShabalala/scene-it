@@ -144,6 +144,31 @@
     `scripts/check_query_clip.py reports/2026-11-29_2234_dev_queries.csv --seed 1234`:
     20/20.
   - **One known difference from evaluate:** the source-audio gate (see Next).
+- query_clip decode errors (2026-11-30, committed 0f5705e): `media.DecodeError`, raised
+  where ffmpeg decoding fails, is the only error query_clip reports as "unreadable". Any
+  other error propagates (the CLI prints it as `internal`). A failing ffprobe inside a
+  path is not a DecodeError.
+- Experiment 7 / Task 1b-design (2026-11-30):
+  portrait video needs two film images.
+  - **Rule:** `fusion.enough_film_images` (`MIN_FILM_IMAGES = 2`, from the principle, not
+    tuned), used by `fusion.video_answer`. Portrait only; landscape is counted only.
+  - **Code:** `video_index.count_film_images`, `neighbour_hashes`, `BestWindow`;
+    `cluster_labels` / `cluster_count` moved from `scripts/measure_frame_signals.py`;
+    `match_order` shared with `measure_frame_confusion.py`. `film_images` is on
+    QueryResult, PathResult and PathReport (JSON; null for audio), in the CSV as
+    `video_film_images`, and in the CLI score cell. `scripts/check_film_images.py` is new.
+    Suite 730 → 771 passed.
+  - **Old CSVs** have no count and are judged without the rule; a live answer must have one
+    (`query.video_path` asserts it). `evaluate.judged_score` (thresholds) ignores the rule.
+  - **Dev** (`reports/2026-11-30_1040_dev_queries.csv`): every expectation met. 1 clip
+    changed (one_week_30.0s crop916o: video miss, fused still right via audio); video
+    recall 0.949 → 0.946, fused 0.987 unchanged; 0 wrong film, 0 false accept; values
+    918/918, identity 408/408, query_clip 20/20; video median 450 → 451 ms.
+  - **Not shown:** dev has no portrait wrong answer, so no evidence that it prevents one.
+  - **Fused caveat:** in a `disagree_video` case, rejecting video leaves audio's answer (a
+    different film or start). 0 on dev.
+  - **Landscape (information):** 10/175 right answers rest on 1 film image (2 segments; 2
+    are video-only), 27/27 wrong ones do, all already below the threshold.
 
 ## In progress
 - Task RW-1 (2026-11-30): helper scripts for the real-world clip set
@@ -301,8 +326,12 @@
     felix_30.0s crop916o+grade+resound → cosmos (gap 9.2), which the gap misses. The 3
     uncaught have 2 votes at Hamming 10 and other_films ≤ 0.04. Candidate for 1b-design:
     a portrait answer must rest on at least two distinct film images. No value tuned.
+    Built as experiment 7 (see Done).
 
 ## Next
+- Review and commit experiment 7 (the rule), or revert it.
+- Proposed from experiment 7 (not built): `rescore_queries.py` prints a note when a CSV has
+  no `video_film_images` (it is then judged without the rule).
 - Before the real-world pre-registration: make evaluate's fused decision mirror
   query_clip (no source-audio gate in fusion); logged definition change; re-score the
   exp 6c dev CSV and the Milestone 1 test CSV and report any decision that moves
