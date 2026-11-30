@@ -62,6 +62,10 @@ Status: agreed 2026-11-30 (72 clips: full recipes, 2 negative films). Nothing ha
 | R7 | landscape | original | captions, a sticker or watermark, mild grade |
 | R8 | portrait 9:16 crop | muted | short: 3–5 s |
 
+- the_immigrant has no audio track: its R1, R4, R6 and R7 clips keep their
+  picture edits and record `audio = none` (no audio stream, or silence if the
+  editor adds one). They count as audio n = 0, as in the rest of the project.
+  R3 and R5 still get replaced music; R2 and R8 are muted as usual.
 - R2, R3 and R8 are portrait clips with no usable audio: exactly where the
   Milestone 1 felix failure would become a wrong film. They are weighted on purpose.
 - Lengths: R8 3–5 s; R6 about 10 s of source (at 1.5× the clip is under 7 s, and no
@@ -100,7 +104,7 @@ recipe, speed, orientation, audio, content, notes`
 - `true_start_seconds`: source-film time of the clip's first frame, read from the
   editor timeline (accurate to about 0.5 s; START_TOLERANCE_S = 2.0 s still applies).
 - `speed`: playback speed applied (1.0 if none); `orientation`: portrait|landscape;
-  `audio`: original|muted|replaced; `content`: one of the categories above.
+  `audio`: original|muted|replaced|none (none only for a source film with no audio); `content`: one of the categories above.
 - Negatives: `film_id` = the negative film, `in_catalogue` = false,
   `true_start_seconds` still recorded.
 
