@@ -5,12 +5,11 @@
 Every step has one function, and `sceneit evaluate` uses the same ones, so the
 CLI, the GUI and evaluate judge a clip by the same code:
 
-    QueryResult --path_result--> PathResult --path_answer--> PathAnswer --fuse--> Fused
+    QueryResult --path_result--> PathResult --fuse_results--> PathAnswers and Fused
 
-audio_path / video_path run one path and time it. One difference remains:
-evaluate knows the source film, and leaves audio out of fusion when that film
-has no audio track (PathResult.eligible). query_clip cannot know the source,
-so it fuses whatever the clip's own audio gave.
+audio_path / video_path run one path and time it. The fused decision never
+depends on the source film: audio is fused whatever that film has, because
+query_clip cannot know it (PathResult.eligible is only how evaluate counts).
 
 The sqlite connections must be opened in the thread that calls query_clip.
 """
@@ -88,7 +87,8 @@ class PathResult:
     the clip or found no index hits at all. eligible is False when the path
     cannot match the clip even in principle: audio for a source film with no
     audio track (the_immigrant), video for a clip with no video stream.
-    Ineligible clips are left out of that path's n.
+    Ineligible clips are left out of that path's n in evaluate. It never
+    changes a decision: path_answer and fuse_results do not read it.
 
     no_hashes is True for an audio result that was queried but gave no
     hashes at all (e.g. gertie_the_dinosaur's silent track). Such a clip is
@@ -173,17 +173,24 @@ def path_answer(path: str, result: PathResult, portrait: bool,
     """The answer fusion judges for one path: score, threshold and line validity.
 
     Audio: confidence. Video: other_films for portrait queries, confidence
-    for landscape ones. A path that cannot match the clip gives NO_ANSWER.
+    for landscape ones. A path with no result has no film, so it never clears.
     """
     assert path in PATHS, path
-    if not result.eligible:
-        return fusion.NO_ANSWER
     if path == AUDIO:
         return fusion.audio_answer(result.film, result.start_s, result.confidence,
                                    result.line_valid, thresholds)
     return fusion.video_answer(result.film, result.start_s, result.confidence,
                                result.other_films, result.film_images, result.line_valid,
                                portrait, thresholds)
+
+
+def fuse_results(audio: PathResult, video: PathResult, portrait: bool,
+                 thresholds: fusion.Thresholds) -> tuple[dict[str, fusion.PathAnswer],
+                                                         fusion.Fused]:
+    """(each path's answer, the fused decision): the one place results are fused."""
+    answers = {AUDIO: path_answer(AUDIO, audio, portrait, thresholds),
+               VIDEO: path_answer(VIDEO, video, portrait, thresholds)}
+    return answers, fusion.fuse(answers[AUDIO], answers[VIDEO])
 
 
 def judged_score(score: float | None, line_valid: bool | None) -> float:
@@ -318,13 +325,9 @@ def _path_report(path: str, result: PathResult, answer: fusion.PathAnswer,
 
 def build_answer(clip: ClipInfo, audio: PathResult, video: PathResult,
                  thresholds: fusion.Thresholds) -> ClipAnswer:
-    """The fused decision from both paths' results. Both must be eligible: a path
-    that saw nothing has no film, not eligible=False (so its threshold is known)."""
-    assert audio.eligible and video.eligible, (audio, video)
+    """The fused decision from both paths' results, with each path's own report."""
     results = {AUDIO: audio, VIDEO: video}
-    answers = {path: path_answer(path, results[path], clip.portrait, thresholds)
-               for path in PATHS}
-    fused = fusion.fuse(answers[AUDIO], answers[VIDEO])
+    answers, fused = fuse_results(audio, video, clip.portrait, thresholds)
     winner = WINNING_PATH[fused.branch]
     return ClipAnswer(
         clip=clip,

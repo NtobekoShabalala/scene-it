@@ -614,6 +614,18 @@ def test_fused_is_always_eligible_and_counts_video_only_answers():
     assert evaluate.summarise([record], evaluate.FUSED, THRESHOLDS)[0].located == Proportion(1, 1)
 
 
+def test_untested_audio_is_fused_but_stays_out_of_the_audio_column():
+    """the_immigrant with replaced music that matches an indexed film (task D-1)."""
+    record = _record(_row(), returned="film_b", start=50.0, eligible=False)
+    assert evaluate.decide(record, evaluate.FUSED, THRESHOLDS).branch == fusion.AUDIO_ONLY
+    fused = evaluate.summarise([record], evaluate.FUSED, THRESHOLDS)[0]
+    assert fused.wrong_film == Proportion(1, 1)
+    audio = evaluate.summarise([record], AUDIO, THRESHOLDS)[0]
+    assert _classify(record) == evaluate.INELIGIBLE
+    assert audio.recall.n == audio.wrong_film.n == audio.false_accept.n == 0
+    assert evaluate.judged_score(record, AUDIO, THRESHOLDS) is None   # no noise sample
+
+
 def test_fused_false_accept_and_invalid_lines():
     negative = _row(film="negative", in_catalogue=False)
     both = _record(negative, video=_result(start=10.2))

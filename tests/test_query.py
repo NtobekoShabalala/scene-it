@@ -370,12 +370,107 @@ def test_evaluate_and_query_clip_give_the_same_decision(clip, monkeypatch):
         answer.film_id, answer.start_s, answer.branch)
 
 
-def test_the_source_audio_gate_is_the_one_difference(clip, monkeypatch):
-    """A source film without audio: evaluate leaves audio out, query_clip cannot."""
+def test_there_is_no_difference_for_a_source_film_without_audio(clip, monkeypatch):
+    """evaluate knows the source film has no audio; its fused decision ignores that."""
     _fake_matchers(monkeypatch)
     record = evaluate.run_query(None, None, _row(clip), False, T.audio)
-    assert evaluate.fused_answer(record, T).branch == fusion.VIDEO_ONLY
-    assert query.query_clip(clip, None, None, T).fused.branch == fusion.AGREE
+    assert not record.audio.eligible
+    fused = evaluate.fused_answer(record, T)
+    answer = query.query_clip(clip, None, None, T).fused
+    assert (fused.film, fused.start_s, fused.branch) == (
+        answer.film_id, answer.start_s, answer.branch)
+    assert fused.branch == fusion.AGREE
+
+
+@pytest.mark.parametrize("path", query.PATHS)
+def test_eligible_never_changes_an_answer(path):
+    """eligible is how evaluate counts a path, not how the path is judged."""
+    counted, uncounted = _result(), replace(_result(), eligible=False)
+    for portrait in (False, True):
+        assert (query.path_answer(path, uncounted, portrait, T)
+                == query.path_answer(path, counted, portrait, T))
+
+
+# --- paths with no result -----------------------------------------------------
+
+STRONG = _result()   # clears on either path
+
+# Every way a path comes back without an answer; none names a film.
+NO_HASHES = query.path_result(None, eligible=True, latency_ms=5.0)
+NO_RESULT_CASES = {
+    "not queried": evaluate.NOT_QUERIED,
+    "clip without audio stream": query.path_result(None, eligible=True, latency_ms=0.0),
+    "source film without audio, clip without audio":
+        query.path_result(None, eligible=False, latency_ms=5.0),
+    "no hashes": evaluate.count_untested_audio(NO_HASHES),
+    "hashes without index hits": _result(film=None, start=None, confidence=0.0,
+                                         line_valid=None, other=None, images=None),
+    "hashes without index hits, untested":
+        replace(_result(film=None, start=None, confidence=0.0, line_valid=None, other=None,
+                        images=None), eligible=False),
+}
+no_result = pytest.mark.parametrize("empty", NO_RESULT_CASES.values(),
+                                    ids=NO_RESULT_CASES.keys())
+
+
+def test_the_no_result_cases_are_what_they_say():
+    assert all(r.film is None for r in NO_RESULT_CASES.values())
+    assert not evaluate.NOT_QUERIED.eligible
+    untested = NO_RESULT_CASES["no hashes"]
+    assert untested.no_hashes and not untested.eligible and untested.confidence is None
+
+
+@no_result
+@pytest.mark.parametrize("portrait", [False, True])
+@pytest.mark.parametrize("path", query.PATHS)
+def test_a_path_with_no_result_does_not_clear(path, portrait, empty):
+    answer = query.path_answer(path, empty, portrait, T)
+    assert answer.film is None and answer.start_s is None and not answer.clears()
+
+
+def _before_d1(audio, video, portrait):
+    """The fused decision with the gate of before task D-1: an ineligible path
+    gave fusion an answer with no film and an infinite threshold."""
+    gated = fusion.PathAnswer(None, None, None, float("inf"), None)
+    answers = [query.path_answer(path, result, portrait, T) if result.eligible else gated
+               for path, result in ((query.AUDIO, audio), (query.VIDEO, video))]
+    return fusion.fuse(*answers)
+
+
+@no_result
+@pytest.mark.parametrize("portrait", [False, True])
+@pytest.mark.parametrize("other", [STRONG, WEAK, evaluate.NOT_QUERIED],
+                         ids=["clears", "weak", "nothing"])
+def test_fusing_a_path_with_no_result(other, portrait, empty):
+    """The other path's answer or none, and what the gate gave before D-1."""
+    for audio, video, path, branch in (
+            (empty, other, query.VIDEO, fusion.VIDEO_ONLY),
+            (other, empty, query.AUDIO, fusion.AUDIO_ONLY)):
+        record = evaluate.QueryRecord(_row(Path("clip.mp4")), audio, video, portrait)
+        fused = evaluate.fused_answer(record, T)
+        if query.path_answer(path, other, portrait, T).clears():
+            assert fused == fusion.Fused("film_w" if other is WEAK else "film_a", 10.0, branch)
+        else:
+            assert other is not STRONG
+            assert fused == fusion.Fused(None, None, fusion.NO_MATCH)
+        assert fused == _before_d1(audio, video, portrait)
+
+
+@no_result
+def test_a_missing_score_is_shown_and_serialised(empty):
+    """The CLI's "best confidence" and the JSON, for a path with no result."""
+    for has_audio in (True, False):
+        answer = _build(empty, empty, replace(CLIP, has_audio=has_audio))
+        score, threshold = query.shown_score(answer)
+        assert (f"{score:.4f}", threshold) == ("0.0000", T.audio if has_audio else T.landscape)
+        data = json.loads(json.dumps(query.answer_to_dict(answer), allow_nan=False))
+        assert data["fused"] == {"film_id": None, "start_s": None, "speed": None,
+                                 "branch": fusion.NO_MATCH, "accepted": False}
+        for path, own in ((query.AUDIO, T.audio), (query.VIDEO, T.landscape)):
+            assert (data[path]["score"], data[path]["film_id"]) == (empty.confidence, None)
+            assert (data[path]["threshold"], data[path]["clears"]) == (own, False)
+    # beside a weak path, the weak path's score is the best one
+    assert query.shown_score(_build(WEAK, empty)) == (0.001, 0.01)
 
 
 # --- audio_query's on_speed_check -----------------------------------------------

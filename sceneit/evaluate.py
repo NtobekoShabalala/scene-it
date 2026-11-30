@@ -316,11 +316,7 @@ class Decision:
 
 def path_answer(record: QueryRecord, path: str,
                 thresholds: fusion.Thresholds) -> fusion.PathAnswer:
-    """The answer fusion judges for one path of a record (query.path_answer).
-
-    An ineligible path gives NO_ANSWER: the source-audio gate, the one place
-    where evaluate's fused answer can differ from query.query_clip's.
-    """
+    """The answer fusion judges for one path of a record (query.path_answer)."""
     return query.path_answer(path, record.path(path), bool(record.portrait), thresholds)
 
 
@@ -336,8 +332,9 @@ def judged_score(record: QueryRecord, path: str, thresholds: fusion.Thresholds) 
 
 
 def fused_answer(record: QueryRecord, thresholds: fusion.Thresholds) -> fusion.Fused:
-    return fusion.fuse(path_answer(record, AUDIO, thresholds),
-                       path_answer(record, VIDEO, thresholds))
+    """The fused decision, by the same code as query.query_clip."""
+    return query.fuse_results(record.audio, record.video, bool(record.portrait),
+                              thresholds)[1]
 
 
 def decide(record: QueryRecord, path: str, thresholds: fusion.Thresholds) -> Decision:

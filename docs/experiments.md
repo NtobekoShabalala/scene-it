@@ -1959,3 +1959,88 @@ Verdict:
 
 Failures: none against the expectations. The 4 fused misses (crop916o+grade+resound,
 other_films 0.16–0.22) are unchanged.
+
+---
+
+### 2026-11-30 — Definition change: fused decision without the source-audio gate
+
+**Definition change, not a result. No matching, threshold or fusion rule changed and
+nothing was queried again.**
+
+Change: evaluate's fused decision now uses the audio path exactly as `query_clip` (the
+app) does. Before, evaluate left audio out of fusion when the SOURCE film has no audio
+track (the_immigrant). The app cannot know the source film, so it fuses whatever audio
+the clip has, for example replaced music. The real-world set has re-soundtracked
+the_immigrant clips (R3, R5), so the evaluation must judge what the app does.
+- **Audio-only column:** rule unchanged. Clips whose source film has no audio track, and
+  clips whose audio gives no hashes, are audio n = 0.
+- **Code:** one shared path, `query.fuse_results`, used by `query.build_answer` and
+  `evaluate.fused_answer`. `query.path_answer` no longer reads `PathResult.eligible`;
+  `fusion.NO_ANSWER` is deleted.
+- **Re-scoring the test CSV** is allowed: a definition change, and nothing is tuned.
+
+Seen before the re-score (not blind, on test as well as dev): while planning, the saved
+audio scores of the_immigrant clips were read. Audio threshold 0.0021525.
+
+| CSV | the_immigrant clips | audio named a film | highest audio score |
+|---|---|---|---|
+| `2026-11-30_1040_dev` (exp 7) | 45 | 10 | 0.000407 |
+| `2026-11-29_2234_dev` (exp 6c) | 45 | 10 | 0.000407 |
+| `2026-11-29_2323_test` (Milestone 1) | 45 | 10 | 0.000630 |
+
+Command, per CSV (`--split test` for the last), before the edit (code of 24f9eef) and
+after it: `.venv/bin/python scripts/rescore_queries.py --csv <csv> --split <split> --seed 1234`
+and `.venv/bin/python scripts/dump_decisions.py <csv> --split <split>`; then `diff`.
+Seed: 1234. Data: real, saved CSVs only.
+
+Expectation: 0 fused decisions move in all three CSVs; every output is text-identical
+before and after.
+
+Everything above was written before the rule was edited.
+
+#### Results (2026-11-30)
+
+Before: `reports/2026-11-30_1130_d1_before_<csv>_{rescore,decisions}.txt` (old rule, saved
+before the edit). After: `reports/2026-11-30_1130_d1_after_...` (same names).
+
+**Fused decisions that moved: 0 in every CSV.** All six `diff`s are empty (rescore report
+and per-clip decisions, three CSVs).
+
+| CSV | clips | fused decisions moved | untested-audio clips that named a film (now fused) | highest audio score |
+|---|---|---|---|---|
+| 1040 dev | 918 | 0 | 10 | 0.000407 |
+| 2234 dev | 918 | 0 | 10 | 0.000407 |
+| 2323 test | 693 | 0 | 10 | 0.000630 |
+
+Fused, all rows (located equals film recall):
+
+| CSV | fused n | recall before | recall after | wrong-film before | wrong-film after | false-accept n | false-accept before | false-accept after |
+|---|---|---|---|---|---|---|---|---|
+| 1040 dev | 315 | 0.987 [0.968–0.995] | 0.987 [0.968–0.995] | 0/315 [0.000–0.012] | 0/315 [0.000–0.012] | 603 | 0/603 [0.000–0.006] | 0/603 [0.000–0.006] |
+| 2234 dev | 315 | 0.987 [0.968–0.995] | 0.987 [0.968–0.995] | 0/315 [0.000–0.012] | 0/315 [0.000–0.012] | 603 | 0/603 [0.000–0.006] | 0/603 [0.000–0.006] |
+| 2323 test | 315 | 0.994 [0.977–0.998] | 0.994 [0.977–0.998] | 0/315 [0.000–0.012] | 0/315 [0.000–0.012] | 378 | 0/378 [0.000–0.010] | 0/378 [0.000–0.010] |
+
+Audio and video columns: unchanged in every cell, audio n still 270 (45 the_immigrant
+clips out). The fusion branches are unchanged too.
+
+- **Check that the diff can see the rule:** one throwaway run on the 1040 dev CSV with
+  the audio threshold set to 0.00001 (not a result, not saved). The 10 clips: old code
+  video_only 9, none 1; new code disagree_audio 9, audio_only 1.
+- **Tests:** 846 passed. The test that documented the gate now asserts no difference;
+  paths with no result are tested against the old gate's decision.
+
+Verdict:
+- The logged results of experiments 6c and 7 and Milestone 1 stand, under a definition
+  that matches the app. Every expectation was met; it was not blind.
+- **Not shown:** that the new rule is safe on re-soundtracked clips of a film without
+  audio. Only 10 such clips per split exist, all scoring below a third of the audio
+  threshold. If replaced music did match an indexed film, the fused answer could now be
+  a wrong film, as it would be in the app. The real-world set's R3 and R5 clips are the
+  first look at that.
+- **2234 and 2323 have no `video_film_images`:** they are judged without the
+  two-film-images rule, before and after.
+- **Still different from query_clip, by input checking only:** query_clip rejects a clip
+  with no video stream, outside 3–30 s, or too small; evaluate counts what it is given.
+
+Failures: none. Proposal, not built: the audio threshold's noise set leaves these clips
+out, as before. Their scores are below the 0.001435 that set it, so it would not move.

@@ -143,7 +143,7 @@
     from the code before the edit are byte-identical to the new code's on both CSVs.
     `scripts/check_query_clip.py reports/2026-11-29_2234_dev_queries.csv --seed 1234`:
     20/20.
-  - **One known difference from evaluate:** the source-audio gate (see Next).
+  - Its one known difference from evaluate, the source-audio gate, was removed in D-1.
 - query_clip decode errors (2026-11-30, committed 0f5705e): `media.DecodeError`, raised
   where ffmpeg decoding fails, is the only error query_clip reports as "unreadable". Any
   other error propagates (the CLI prints it as `internal`). A failing ffprobe inside a
@@ -327,15 +327,22 @@
     uncaught have 2 votes at Hamming 10 and other_films ≤ 0.04. Candidate for 1b-design:
     a portrait answer must rest on at least two distinct film images. No value tuned.
     Built as experiment 7 (see Done).
+- Task D-1 (2026-11-30): evaluate's fused decision mirrors query_clip.
+  - **Rule:** audio is fused whatever the source film has. The audio column is unchanged:
+    the_immigrant clips are still audio n = 0. Logged as a definition change.
+  - **Code:** `query.fuse_results` is used by `build_answer` and `evaluate.fused_answer`;
+    `path_answer` no longer reads `eligible`; `fusion.NO_ANSWER` deleted.
+    `scripts/dump_decisions.py` is new (per-clip decisions of one CSV, for a diff).
+    Suite 846 passed.
+  - **Re-score** (exp 7 dev, exp 6c dev, Milestone 1 test): 0 fused decisions moved, every
+    output identical before and after. Outputs: `reports/2026-11-30_1130_d1_*`.
+  - **Not shown:** that it is safe when replaced music matches an indexed film. Highest
+    such audio score: dev 0.000407, test 0.000630, against 0.0021525.
+  - `docs/notes.md`: the stale "Accepted" counting rule now describes today's thresholds.
 
 ## Next
-- Review and commit experiment 7 (the rule), or revert it.
 - Proposed from experiment 7 (not built): `rescore_queries.py` prints a note when a CSV has
   no `video_film_images` (it is then judged without the rule).
-- Before the real-world pre-registration: make evaluate's fused decision mirror
-  query_clip (no source-audio gate in fusion); logged definition change; re-score the
-  exp 6c dev CSV and the Milestone 1 test CSV and report any decision that moves
-  (expected none). The real-world set has re-soundtracked the_immigrant clips (R3, R5).
 - Phone-rotation handling in `media.video_size` (needed before the GUI accepts phone
   recordings): it reads stored pixels, while ffmpeg auto-rotates on decode. Untested.
 - One combined ffprobe in `query.read_clip` (measure first). Today four probes:

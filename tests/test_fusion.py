@@ -23,7 +23,7 @@ def test_clears_needs_a_film_a_valid_line_and_the_threshold():
     assert not _audio(valid=False).clears()
     assert not _audio(valid=None).clears()               # unknown validity never clears
     assert not _audio(film=None).clears()
-    assert not fusion.NO_ANSWER.clears()
+    assert not _audio(film=None, start=None, score=None, valid=None).clears()
 
 
 def test_video_score_depends_on_orientation():
@@ -61,7 +61,7 @@ def test_disagreement_tie_goes_to_audio():
 
 
 def test_neither_clears_is_no_match():
-    fused = fusion.fuse(_audio(valid=False), fusion.NO_ANSWER)
+    fused = fusion.fuse(_audio(valid=False), _video(film=None, start=None, confidence=None, valid=None))
     assert (fused.film, fused.start_s, fused.branch) == (None, None, fusion.NO_MATCH)
     assert not fused.accepted
 

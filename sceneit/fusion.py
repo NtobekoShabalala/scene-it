@@ -72,9 +72,6 @@ class PathAnswer:
         return self.score / self.threshold
 
 
-NO_ANSWER = PathAnswer(None, None, None, float("inf"), None)
-
-
 def audio_answer(film, start_s, confidence, line_valid,
                  thresholds: Thresholds = DEFAULT_THRESHOLDS) -> PathAnswer:
     return PathAnswer(film, start_s, confidence, thresholds.audio, line_valid)

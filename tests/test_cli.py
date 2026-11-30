@@ -275,6 +275,22 @@ def test_query_no_index_hits_is_explicit(query_workspace, monkeypatch, capsys):
     assert lines[6] == "  video,n/a,n/a,n/a (confidence, threshold 0.1)"
 
 
+def test_query_with_no_score_on_either_path(query_workspace, monkeypatch, capsys):
+    """A silent track and a video without hashes: nothing to score, no crash."""
+    code, out = _query(monkeypatch, capsys, None, None)
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[1] == "matches: 0 (best confidence 0.0000, threshold 0.005)"
+    assert lines[2] == "paths: audio=no-audio video=miss"
+    assert lines[5] == "  audio,n/a,n/a,n/a (confidence, threshold 0.005)"
+    assert lines[6] == "  video,n/a,n/a,n/a (confidence, threshold 0.1)"
+    code, out = _query(monkeypatch, capsys, None, None, "--json")
+    data = json.loads(out)
+    assert code == 0 and data["fused"]["accepted"] is False
+    assert (data["audio"]["score"], data["video"]["score"]) == (None, None)
+    assert (data["audio"]["threshold"], data["video"]["threshold"]) == (0.005, 0.1)
+
+
 def test_query_portrait_video_is_judged_by_other_films(query_workspace, monkeypatch, capsys):
     monkeypatch.setattr(media, "video_size", lambda path: PORTRAIT_SIZE)
     code, out = _query(monkeypatch, capsys, None, VIDEO_HIT)   # other_films 0.3 > 0.2

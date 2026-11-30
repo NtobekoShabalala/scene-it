@@ -422,6 +422,11 @@ before any fusion result.
     with audio's start, since audio's start error is ~0.007 s against video's ~0.1 s;
   - both clear and disagree → the larger score ÷ threshold, a tie going to audio;
   - neither clears → no match.
+- **Audio is fused whatever the source film has (task D-1).** The app cannot know the
+  source film, so evaluate does not use it either: `query.fuse_results` is the one place
+  both fuse. A clip of a film with no audio track (the_immigrant) with replaced music has
+  its audio judged like any other clip's. `PathResult.eligible` only decides whether a
+  clip counts in a path's own column.
 - **Two film images (experiment 7, portrait video only):** a portrait answer also needs
   its voting frames to land on at least `MIN_FILM_IMAGES = 2` distinct film images
   (`video_index.count_film_images`, judged by `fusion.enough_film_images`).
@@ -503,11 +508,17 @@ n = 0 gives no interval and is printed `n/a`.
 
 ### Counting rules (`sceneit evaluate`)
 
-- Accepted: a film came back with confidence ≥ `CONFIDENCE_THRESHOLD`.
+- Accepted (one path): the path clears (see Fusion). It names a film, its line keeps the
+  clip inside that film, and its score is at least its threshold in
+  `sceneit/fusion_thresholds.py`: audio confidence ≥ `AUDIO_CONFIDENCE_THRESHOLD`,
+  landscape video confidence ≥ `LANDSCAPE_CONFIDENCE_THRESHOLD`, portrait video
+  `other_films` ≥ `PORTRAIT_OTHER_FILMS_THRESHOLD`. Portrait video also needs
+  `MIN_FILM_IMAGES` film images. Accepted (fused): the fusion branch is not "none".
 - Audio recall: positive clips, accepted with the right film. n counts only
   clips whose source film has an audio track, so every the_immigrant clip
   (including its `resound` variants, whose dubbed track is not the film's) is
-  n = 0 for audio, not a miss.
+  n = 0 for audio, not a miss. This is for the audio column only: the fused
+  decision uses that audio, as the app does (task D-1).
 - Wrong-film: positive clip, accepted, wrong film. Same n as recall.
 - False-accept: negative clip (`in_catalogue=false`), accepted. n = negatives.
 - Start error: mean |returned − true start| on correct matches only
