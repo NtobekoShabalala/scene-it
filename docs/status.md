@@ -126,6 +126,28 @@
     2026-11-30).
 
 ## In progress
+- Task RW-1 (2026-11-30): helper scripts for the real-world clip set
+  (docs/real_world_set.md). No matching; nothing has been cut yet.
+  - **Code:** `scripts/realworld_plan.py` (free spans, seeded plan) and
+    `scripts/check_realworld_set.py` (ffprobe checks, plan adherence, `--freeze`).
+    `sceneit/manifest.py` is a pure move of the manifest reader out of `evaluate.py`
+    (which imports it back), because importing `evaluate` loads the matcher. Tests:
+    `test_realworld_plan.py`, `test_check_realworld_set.py`, `test_manifest.py`, and
+    `import_ban.py` (neither script may load the matcher). Suite 501 → 621 passed.
+  - **Plan:** `.venv/bin/python scripts/realworld_plan.py` (seed 1234) →
+    `data/realworld/plan.csv`, 72 rows: 54 seeded starts, 18 by hand (R2, R8).
+    Planned spans of one film never overlap. 4 the_immigrant rows have audio = none
+    (from ffprobe, not the film name).
+  - **Closing cards:** `story_end` finds nothing on the 4 negative files nor on
+    felix, one_week, the_immigrant and the_skeleton_dance (it returns the file end),
+    but frames sampled every 4 s show an end card or a fade to black in all 8. The
+    real-world-only limits are `REALWORLD_END_S` (last clean frame): felix 480, one_week 1332,
+    the_immigrant 1436, the_skeleton_dance 322, two_lip_time 488, lends_a_hand 498,
+    in_the_swim 380, nosferatu 4743 s. `story_end` itself is unchanged.
+  - **Next (user):** pick R2 and R8 footage (`realworld_plan.py --spans` lists the free
+    spans), cut the clips into `data/realworld/clips/`, write
+    `data/realworld/manifest.csv`, run `scripts/check_realworld_set.py`, then
+    `--freeze`. `evaluate --split realworld` waits for the pre-registration.
 - Step F3 (speed-ups that keep every decision): F3a (b53d9ad), F3b (834afc7) and
   F3c (14112fe, experiment 6c) committed.
 - Milestone 1 test run (2026-11-29): pre-registered and committed (664d15c, with

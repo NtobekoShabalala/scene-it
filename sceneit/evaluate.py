@@ -25,21 +25,9 @@ from sceneit.distort import SPEED_FACTOR
 from sceneit.audio_query import query_index
 from sceneit.index import ConfirmInfo
 from sceneit.ingest import raw_film_path
+from sceneit.manifest import MANIFEST_COLUMNS, MANIFEST_PATH, ManifestRow, load_manifest  # noqa: F401
 from sceneit.video_index import query_video_index
 from sceneit.voting import FIT_REJECTED, MAX_REFITS
-
-MANIFEST_PATH = Path("data/manifest.csv")
-
-# Column order fixed by AGENTS.md; load_manifest refuses any other header.
-MANIFEST_COLUMNS = (
-    "path",
-    "film_id",
-    "true_start_seconds",
-    "distortion_type",
-    "in_catalogue",
-    "split",
-    "licence",
-)
 
 REPORTS_DIR = Path("reports")
 
@@ -164,18 +152,6 @@ PORTRAIT = "portrait"
 
 
 @dataclass(frozen=True)
-class ManifestRow:
-    """One query clip as listed in data/manifest.csv."""
-
-    path: Path
-    film_id: str
-    true_start_s: float
-    distortion_type: str
-    in_catalogue: bool
-    split: str
-
-
-@dataclass(frozen=True)
 class PathResult:
     """What one path (audio or video) returned for one clip.
 
@@ -271,32 +247,6 @@ class DistortionSummary:
 # ---------------------------------------------------------------------------
 # Manifest
 # ---------------------------------------------------------------------------
-
-
-def _parse_bool(text: str) -> bool:
-    assert text in ("true", "false"), f"expected true/false, got {text!r}"
-    return text == "true"
-
-
-def load_manifest(path: Path | str, split: str) -> list[ManifestRow]:
-    """Read the manifest and return the rows whose split matches, in file order."""
-    with Path(path).open(newline="") as fh:
-        reader = csv.DictReader(fh)
-        assert tuple(reader.fieldnames or ()) == MANIFEST_COLUMNS, (
-            f"manifest columns {reader.fieldnames} != {list(MANIFEST_COLUMNS)}"
-        )
-        return [
-            ManifestRow(
-                path=Path(record["path"]),
-                film_id=record["film_id"],
-                true_start_s=float(record["true_start_seconds"]),
-                distortion_type=record["distortion_type"],
-                in_catalogue=_parse_bool(record["in_catalogue"]),
-                split=record["split"],
-            )
-            for record in reader
-            if record["split"] == split
-        ]
 
 
 def source_has_audio(film_ids: Iterable[str]) -> dict[str, bool]:
