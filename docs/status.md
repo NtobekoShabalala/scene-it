@@ -125,6 +125,25 @@
   - **Backups:** `data/backup/` deleted after the milestone run (user's call,
     2026-11-30).
 
+- Task Q-1 (2026-11-30): one fused query entry point for the CLI and
+  the GUI. No matching, threshold or fusion rule changed; no experiments.md entry.
+  - **Code:** `sceneit/query.py` (`query_clip` → `ClipAnswer`, `ClipError` codes,
+    `on_stage`; `PathResult`, the path runners and the one `path_answer` builder moved
+    here from evaluate, `cli._answer` deleted). `audio_query` has a progress-only
+    `on_speed_check` hook. `config.DURATION_TOLERANCE_S` is shared with
+    `check_realworld_set.py`.
+  - **CLI:** `sceneit query` prints the fused answer first; `--json` prints the
+    ClipAnswer or `{"error": {"code", "message"}}`. A path that does not clear shows
+    no film, start or speed. Clips must be 3–30 s, ± 0.1 s.
+  - **GUI:** open both sqlite connections in the thread that calls `query_clip`;
+    `on_stage` fires as each stage starts and must not raise a RuntimeError.
+  - **Identity** (`reports/2026-11-30_0951_dev_queries.csv` against exp 6c,
+    `2026-11-29_2234`): decisions 918/918, per-path values 918/918. Decisions dumped
+    from the code before the edit are byte-identical to the new code's on both CSVs.
+    `scripts/check_query_clip.py reports/2026-11-29_2234_dev_queries.csv --seed 1234`:
+    20/20.
+  - **One known difference from evaluate:** the source-audio gate (see Next).
+
 ## In progress
 - Task RW-1 (2026-11-30): helper scripts for the real-world clip set
   (docs/real_world_set.md). No matching; nothing has been cut yet.
@@ -283,6 +302,14 @@
     a portrait answer must rest on at least two distinct film images. No value tuned.
 
 ## Next
+- Before the real-world pre-registration: make evaluate's fused decision mirror
+  query_clip (no source-audio gate in fusion); logged definition change; re-score the
+  exp 6c dev CSV and the Milestone 1 test CSV and report any decision that moves
+  (expected none). The real-world set has re-soundtracked the_immigrant clips (R3, R5).
+- Phone-rotation handling in `media.video_size` (needed before the GUI accepts phone
+  recordings): it reads stored pixels, while ffmpeg auto-rotates on decode. Untested.
+- One combined ffprobe in `query.read_clip` (measure first). Today four probes:
+  reading took a median 151 ms (n = 9, one segment's dev clips).
 - From the milestone 1 test run (future work, nothing changed because of it):
   - **Portrait video named a wrong in-catalogue film above threshold:**
     felix_busts_a_bubble_449.3s crop916c and crop916c+speed125p → cosmos_laundromat,
@@ -522,7 +549,7 @@
     0.16–0.22, below 0.225.
   - **Run:** `reports/2026-11-29_1447_dev_queries.csv`. Entry in docs/experiments.md.
 - Proposed from experiment 6 (not built):
-  - a fused answer in `sceneit query`, which prints both paths today;
+  - a fused answer in `sceneit query`: done (Task Q-1);
   - more negative films, beyond gertie and caminandes: done (data change and
     experiment 6b below).
 - Data change: three more negative films (2026-11-29, not committed).

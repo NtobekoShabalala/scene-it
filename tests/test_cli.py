@@ -1,16 +1,17 @@
 """`sceneit query` and `sceneit evaluate` output shape, including the error and
 empty cases.
 
-query_index, query_video_index and the stream probes are replaced with fakes,
+The matchers (in sceneit.query) and the stream probes are replaced with fakes,
 so these tests need no ffmpeg and no real index.
 """
 
 import csv
+import json
 import sys
 
 import pytest
 
-from sceneit import cli, evaluate, media
+from sceneit import cli, evaluate, media, query
 from sceneit.index import QueryResult
 
 AUDIO_HIT = QueryResult(film_id="film_a", start_s=10.25, confidence=0.5, line_valid=True)
@@ -66,8 +67,8 @@ def workspace(tmp_path, monkeypatch):
         ["n.mp4", "negative", "5.0", "crop916c+speed125p", "false", "dev", "cc"],
     ])
     _fake_databases(tmp_path, monkeypatch)
-    monkeypatch.setattr(evaluate, "query_index", lambda conn, path, **kw: AUDIO_HIT)
-    monkeypatch.setattr(evaluate, "query_video_index", lambda conn, path: VIDEO_HIT)
+    monkeypatch.setattr(query, "query_index", lambda conn, path, **kw: AUDIO_HIT)
+    monkeypatch.setattr(query, "query_video_index", lambda conn, path: VIDEO_HIT)
     monkeypatch.setattr(evaluate, "source_has_audio", lambda ids: {i: True for i in ids})
     monkeypatch.setattr(media, "has_video", lambda path: True)
     monkeypatch.setattr(evaluate, "clip_is_portrait", lambda path: False)
@@ -194,28 +195,40 @@ def test_evaluate_unknown_flag_exits_2(workspace, monkeypatch, capsys):
 # ---------------------------------------------------------------------------
 
 
+LANDSCAPE_SIZE, PORTRAIT_SIZE = (640, 480), (270, 480)
+
+
 @pytest.fixture
 def query_workspace(tmp_path, monkeypatch):
+    """A 10 s landscape clip with audio, and fake indexes."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / "clip.mp4").write_bytes(b"")
     _fake_databases(tmp_path, monkeypatch)
-    monkeypatch.setattr(cli, "film_duration", lambda path: 10.0)
-    monkeypatch.setattr(evaluate, "clip_is_portrait", lambda path: False)
+    monkeypatch.setattr(query, "film_duration", lambda path: 10.0)
+    monkeypatch.setattr(media, "has_video", lambda path: True)
+    monkeypatch.setattr(media, "has_audio", lambda path: True)
+    monkeypatch.setattr(media, "video_size", lambda path: LANDSCAPE_SIZE)
     return tmp_path
 
 
-def _query(monkeypatch, capsys, audio, video):
-    monkeypatch.setattr(cli, "query_index", lambda conn, path, **kw: audio)
-    monkeypatch.setattr(cli, "query_video_index", lambda conn, path: video)
-    return _run(monkeypatch, capsys, "query", "clip.mp4", *DB_ARGS)
+def _query(monkeypatch, capsys, audio, video, *flags):
+    monkeypatch.setattr(query, "query_index", lambda conn, path, **kw: audio)
+    monkeypatch.setattr(query, "query_video_index", lambda conn, path: video)
+    return _run(monkeypatch, capsys, "query", "clip.mp4", *DB_ARGS, *flags)
 
 
-def test_query_both_paths_hit(query_workspace, monkeypatch, capsys):
+def test_query_match_output_shape(query_workspace, monkeypatch, capsys):
     code, out = _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_HIT)
     assert code == 0
     assert out.splitlines() == [
         "query: clip.mp4 (10.0 s)",
+        "matches: 1",
+        "film_id: film_a",
+        "start_s: 10.250",
+        "speed: 1.0000",
+        "confidence: 0.5000 (threshold 0.005)",
         "paths: audio=hit video=hit",
+        "decided_by: agree",
         "results[2]{path,film_id,start_s,score}:",
         "  audio,film_a,10.250,0.5000 (confidence, threshold 0.005)",
         "  video,film_a,10.200,0.8000 (confidence, threshold 0.1)",
@@ -224,65 +237,160 @@ def test_query_both_paths_hit(query_workspace, monkeypatch, capsys):
     ]
 
 
-def test_query_no_audio_and_weak_video(query_workspace, monkeypatch, capsys):
-    code, out = _query(monkeypatch, capsys, None, VIDEO_WEAK)
+def test_query_no_match_shows_the_best_score_and_no_film(query_workspace, monkeypatch, capsys):
+    weak_audio = QueryResult(film_id="film_c", start_s=1.0, confidence=0.0001, line_valid=True)
+    code, out = _query(monkeypatch, capsys, weak_audio, VIDEO_WEAK)
+    assert code == 0
+    assert out.splitlines() == [
+        "query: clip.mp4 (10.0 s)",
+        "matches: 0 (best confidence 0.0200, threshold 0.1)",   # 0.2 of it; audio 0.02
+        "paths: audio=miss video=miss",
+        "decided_by: none",
+        "results[2]{path,film_id,start_s,score}:",
+        "  audio,n/a,n/a,0.0001 (confidence, threshold 0.005)",
+        "  video,n/a,n/a,0.0200 (confidence, threshold 0.1)",
+        "help[1]:",
+        "  Run `sceneit evaluate --split dev`",
+    ]
+
+
+def test_query_no_audio_clip_is_not_an_error(query_workspace, monkeypatch, capsys):
+    monkeypatch.setattr(media, "has_audio", lambda path: False)
+    code, out = _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_HIT)   # audio is never asked
     lines = out.splitlines()
     assert code == 0
-    assert lines[1] == "paths: audio=no-audio video=miss"
-    assert lines[3] == "  audio,n/a,n/a,n/a (confidence, threshold 0.005)"
-    assert lines[4] == "  video,film_b,3.000,0.0200 (confidence, threshold 0.1)"
+    assert lines[5:8] == ["confidence: 0.8000 (threshold 0.1)",
+                          "paths: audio=no-audio video=hit", "decided_by: video_only"]
+    assert lines[9] == "  audio,n/a,n/a,n/a (confidence, threshold 0.005)"
 
 
 def test_query_no_index_hits_is_explicit(query_workspace, monkeypatch, capsys):
     empty = QueryResult(film_id=None, start_s=0.0, confidence=0.0)
     code, out = _query(monkeypatch, capsys, empty, None)
     lines = out.splitlines()
-    assert lines[1] == "paths: audio=miss video=miss"
-    assert lines[3] == "  audio,n/a,n/a,0.0000 (confidence, threshold 0.005)"
-    assert lines[4] == "  video,n/a,n/a,n/a (confidence, threshold 0.1)"
+    assert code == 0
+    assert lines[1] == "matches: 0 (best confidence 0.0000, threshold 0.005)"
+    assert lines[2] == "paths: audio=miss video=miss"
+    assert lines[5] == "  audio,n/a,n/a,0.0000 (confidence, threshold 0.005)"
+    assert lines[6] == "  video,n/a,n/a,n/a (confidence, threshold 0.1)"
 
 
 def test_query_portrait_video_is_judged_by_other_films(query_workspace, monkeypatch, capsys):
-    monkeypatch.setattr(evaluate, "clip_is_portrait", lambda path: True)
+    monkeypatch.setattr(media, "video_size", lambda path: PORTRAIT_SIZE)
     code, out = _query(monkeypatch, capsys, None, VIDEO_HIT)   # other_films 0.3 > 0.2
     lines = out.splitlines()
-    assert lines[1] == "paths: audio=no-audio video=hit"
-    assert lines[4] == "  video,film_a,10.200,0.3000 (other_films, threshold 0.2)"
+    assert lines[5] == "confidence: 0.3000 (threshold 0.2)"
+    assert lines[6] == "paths: audio=no-audio video=hit"
+    assert lines[10] == "  video,film_a,10.200,0.3000 (other_films, threshold 0.2)"
 
 
 def test_query_invalid_line_is_a_miss(query_workspace, monkeypatch, capsys):
     from dataclasses import replace
     code, out = _query(monkeypatch, capsys, replace(AUDIO_HIT, line_valid=False), VIDEO_HIT)
-    assert out.splitlines()[1] == "paths: audio=miss video=hit"
+    lines = out.splitlines()
+    assert lines[6:8] == ["paths: audio=miss video=hit", "decided_by: video_only"]
+    assert lines[9] == "  audio,n/a,n/a,0.5000 (confidence, threshold 0.005)"
+
+
+def test_query_json_is_the_clip_answer(query_workspace, monkeypatch, capsys):
+    code, out = _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_WEAK, "--json")
+    assert code == 0
+    assert json.loads(out) == {
+        "clip": {"duration_s": 10.0, "portrait": False, "has_audio": True},
+        "fused": {"film_id": "film_a", "start_s": 10.25, "speed": 1.0,
+                  "branch": "audio_only", "accepted": True},
+        "audio": {"film_id": "film_a", "start_s": 10.25, "speed": 1.0, "score": 0.5,
+                  "signal": "confidence", "threshold": 0.005, "clears": True,
+                  "line_valid": True},
+        "video": {"film_id": None, "start_s": None, "speed": None, "score": 0.02,
+                  "signal": "confidence", "threshold": 0.1, "clears": False,
+                  "line_valid": True},
+    }
+
+
+def test_query_json_is_one_line_and_repeatable(query_workspace, monkeypatch, capsys):
+    _, first = _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_HIT, "--json")
+    _, second = _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_HIT, "--json")
+    assert first == second and first.count("\n") == 1
+
+
+def test_query_clip_error_text_and_json(query_workspace, monkeypatch, capsys):
+    code, out = _run(monkeypatch, capsys, "query", "nope.mp4", *DB_ARGS)
+    assert (code, out) == (1, "error: clip not found: nope.mp4\nhelp[1]:\n"
+                              "  Provide a valid clip path\n")
+    code, out = _run(monkeypatch, capsys, "query", "nope.mp4", *DB_ARGS, "--json")
+    assert code == 1
+    assert json.loads(out) == {"error": {"code": "not_found",
+                                         "message": "clip not found: nope.mp4"}}
+
+
+def test_query_length_error_names_the_range(query_workspace, monkeypatch, capsys):
+    monkeypatch.setattr(query, "film_duration", lambda path: 45.0)
+    code, out = _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_HIT)
+    assert code == 1
+    assert out.splitlines() == ["error: clip.mp4 is 45.0 s, longer than 30 s", "help[1]:",
+                                "  Provide a clip of 3-30 s"]
 
 
 def test_query_missing_video_index_is_an_error(query_workspace, monkeypatch, capsys):
-    code, out = _run(
-        monkeypatch, capsys, "query", "clip.mp4", "--db", "index.db", "--video-db", "nope.db"
-    )
+    argv = ("query", "clip.mp4", "--db", "index.db", "--video-db", "nope.db")
+    code, out = _run(monkeypatch, capsys, *argv)
     assert code == 1
     assert out.startswith("error: video index not found at nope.db")
-
-
-def test_query_missing_clip_is_an_error(query_workspace, monkeypatch, capsys):
-    code, out = _run(monkeypatch, capsys, "query", "nope.mp4", *DB_ARGS)
+    code, out = _run(monkeypatch, capsys, *argv, "--json")
     assert code == 1
-    assert out.startswith("error: clip not found: nope.mp4\nhelp[1]:")
+    assert json.loads(out)["error"]["code"] == cli.INDEX_MISSING
+
+
+def test_query_other_failures_are_internal_not_clip_errors(query_workspace, monkeypatch, capsys):
+    def no_ffprobe(path):
+        raise FileNotFoundError("ffprobe")
+    monkeypatch.setattr(query, "film_duration", no_ffprobe)
+    code, out = _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_HIT, "--json")
+    assert code == 1
+    assert json.loads(out) == {"error": {"code": "internal", "message": "query failed: ffprobe"}}
+
+
+def test_query_unknown_flag_exits_2(query_workspace, monkeypatch, capsys):
+    code, _ = _run(monkeypatch, capsys, "query", "clip.mp4", "--bogus")
+    assert code == 2
 
 
 def test_query_passes_the_audio_threshold_to_the_cascade(query_workspace, monkeypatch, capsys):
     seen = []
-    monkeypatch.setattr(cli, "query_index",
-                        lambda conn, path, accept_threshold: seen.append(accept_threshold) or AUDIO_HIT)
-    monkeypatch.setattr(cli, "query_video_index", lambda conn, path: VIDEO_HIT)
+    monkeypatch.setattr(query, "query_index", lambda conn, path, accept_threshold, **kw:
+                        seen.append(accept_threshold) or AUDIO_HIT)
+    monkeypatch.setattr(query, "query_video_index", lambda conn, path: VIDEO_HIT)
     _run(monkeypatch, capsys, "query", "clip.mp4", *DB_ARGS, "--threshold", "0.5")
     assert seen == [0.5]
 
 
+def test_cli_and_evaluate_use_the_same_path_answer_builder(
+        query_workspace, monkeypatch, capsys):
+    """Both reach query.path_answer, with the same arguments for the same clip."""
+    seen = []
+    real = query.path_answer
+
+    def recording(path, result, portrait, thresholds):
+        from dataclasses import replace
+        seen.append((path, replace(result, latency_ms=None), portrait, thresholds))
+        return real(path, result, portrait, thresholds)
+    monkeypatch.setattr(query, "path_answer", recording)
+    _query(monkeypatch, capsys, AUDIO_HIT, VIDEO_HIT)
+    from_cli = list(seen)
+    seen.clear()
+    row = evaluate.ManifestRow(path=query_workspace / "clip.mp4", film_id="film_a",
+                               true_start_s=10.0, distortion_type="clean",
+                               in_catalogue=True, split="dev")
+    record = evaluate.run_query(None, None, row, audio_eligible=True, audio_threshold=0.005)
+    evaluate.fused_answer(record, from_cli[0][3])
+    assert len(from_cli) == 2 and seen == from_cli
+
+
 def test_evaluate_passes_the_audio_threshold_to_the_cascade(workspace, monkeypatch, capsys):
     seen = []
-    monkeypatch.setattr(evaluate, "query_index",
-                        lambda conn, path, accept_threshold: seen.append(accept_threshold) or AUDIO_HIT)
+    monkeypatch.setattr(query, "query_index",
+                        lambda conn, path, accept_threshold, **kw: seen.append(accept_threshold) or AUDIO_HIT)
     _run(monkeypatch, capsys, "evaluate", "--split", "dev", *DB_ARGS,
          "--manifest", "manifest.csv", "--threshold", "0.25")
     assert seen == [0.25, 0.25]

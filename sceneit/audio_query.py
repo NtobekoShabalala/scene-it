@@ -34,6 +34,7 @@ and every confirm. Left empty, the query is the normal one.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -190,11 +191,14 @@ def query_decoded_with_speed(conn: sqlite3.Connection, audio: ClipAudio,
                              confirm_count: int = CONFIRM_COUNT,
                              exclude_films: frozenset[str] = NO_EXCLUSION,
                              accept_threshold: float | None = DEFAULT_ACCEPT_THRESHOLD,
+                             on_speed_check: Callable[[], None] | None = None,
                              ) -> QueryResult | None:
     """Steps A, search, confirm, refine and the final choice on a decoded clip.
 
     With accept_threshold set, a step A that already clears it is returned
-    without steps 2-6 (the cascade); None always runs them.
+    without steps 2-6 (the cascade); None always runs them. on_speed_check is
+    called once just before step 2, so only if the cascade did not stop it; it
+    reports progress and cannot change the result.
     """
     a = query_decoded(conn, audio, exclude_films)
     if a is None:
@@ -205,6 +209,8 @@ def query_decoded_with_speed(conn: sqlite3.Connection, audio: ClipAudio,
         if step_a_accepted(checked, accept_threshold):
             return replace(checked, confirm=_confirm_info(a, None, None, ROUTE_CASCADE,
                                                           REFINE_NONE))
+    if on_speed_check is not None:
+        on_speed_check()
     search = search_peaks(conn, audio.peaks, TAPE_STEP_PCT, exclude_films)
     picks = [] if search is None else pick_candidates(
         search.candidates, confirm_count, CANDIDATE_EXCLUSION_STEPS)
@@ -228,12 +234,14 @@ def with_line_validity(conn: sqlite3.Connection, result: QueryResult,
 
 def query_index(conn: sqlite3.Connection, clip_path: Path | str,
                 exclude_films: frozenset[str] = NO_EXCLUSION,
-                accept_threshold: float | None = DEFAULT_ACCEPT_THRESHOLD) -> QueryResult | None:
+                accept_threshold: float | None = DEFAULT_ACCEPT_THRESHOLD,
+                on_speed_check: Callable[[], None] | None = None) -> QueryResult | None:
     """The audio query on a clip file (decoded once). None when the clip has
     no audio or no hashes; otherwise always a result, whatever its confidence.
-    accept_threshold: the cascade's threshold (query_decoded_with_speed)."""
+    accept_threshold, on_speed_check: see query_decoded_with_speed."""
     audio = decode_clip_audio(clip_path)
     if audio is None:
         return None
     return query_decoded_with_speed(conn, audio, exclude_films=exclude_films,
-                                    accept_threshold=accept_threshold)
+                                    accept_threshold=accept_threshold,
+                                    on_speed_check=on_speed_check)

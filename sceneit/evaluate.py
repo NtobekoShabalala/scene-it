@@ -1,12 +1,12 @@
 """Evaluate the matcher on one manifest split.
 
-Runs query_index on every manifest row of a split, keeps one QueryRecord per
-query, and turns the records into the metric tables AGENTS.md asks for:
+Runs both paths (sceneit.query) on every manifest row of a split, keeps one
+QueryRecord per query, and turns the records into the metric tables AGENTS.md asks for:
 recall per path, wrong-film and false-accept rates, start-time error, index
 size and query latency. Every proportion carries n and a Wilson 95% interval.
 
-Audio and video are reported as separate paths; fused prints n/a until the
-fusion rule exists.
+Audio, video and fused are reported as separate paths. Each path is run and
+judged by sceneit.query, the same code as `sceneit query`.
 """
 
 from __future__ import annotations
@@ -15,26 +15,19 @@ import csv
 import math
 import statistics
 import sys
-import time
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
-from sceneit import fusion, media
+from sceneit import fusion, media, query
 from sceneit.distort import SPEED_FACTOR
-from sceneit.audio_query import query_index
 from sceneit.index import ConfirmInfo
 from sceneit.ingest import raw_film_path
 from sceneit.manifest import MANIFEST_COLUMNS, MANIFEST_PATH, ManifestRow, load_manifest  # noqa: F401
-from sceneit.video_index import query_video_index
+from sceneit.query import AUDIO, NOT_QUERIED, PATHS, VIDEO, PathResult, clip_is_portrait
 from sceneit.voting import FIT_REJECTED, MAX_REFITS
 
 REPORTS_DIR = Path("reports")
-
-# The two matching paths, in report order.
-AUDIO = "audio"
-VIDEO = "video"
-PATHS = (AUDIO, VIDEO)
 
 # The fused answer (sceneit.fusion), reported as a third path from experiment 6.
 FUSED = "fused"
@@ -152,38 +145,6 @@ PORTRAIT = "portrait"
 
 
 @dataclass(frozen=True)
-class PathResult:
-    """What one path (audio or video) returned for one clip.
-
-    film / start_s / confidence are None when the path produced no hashes for
-    the clip or found no index hits at all. eligible is False when the path
-    cannot match the clip even in principle: audio for a source film with no
-    audio track (the_immigrant), video for a clip with no video stream.
-    Ineligible clips are left out of that path's n.
-
-    no_hashes is True for an audio result that was queried but gave no
-    hashes at all (e.g. gertie_the_dinosaur's silent track). Such a clip is
-    not tested either, so it is also ineligible (count_untested_audio).
-    """
-
-    eligible: bool
-    film: str | None
-    start_s: float | None
-    confidence: float | None
-    latency_ms: float | None
-    speed: float | None = None          # None in CSVs from before line fitting
-    fit: str | None = None              # sceneit.voting.FIT_*
-    refits: int | None = None           # None in CSVs from before the refit
-    tight_inliers: int | None = None    # audio only
-    query_hashes: int | None = None     # audio only
-    pair_votes: int | None = None       # audio only, from experiment 4c
-    confirm: ConfirmInfo | None = None  # audio only, from experiment 5 (step B1b)
-    no_hashes: bool = False             # audio only: queried, no hashes, so n = 0
-    line_valid: bool | None = None      # from step F1; None without a film or in older CSVs
-    other_films: float | None = None    # video only, from step F1
-
-
-@dataclass(frozen=True)
 class QueryRecord:
     """One manifest row and what each path returned for it.
 
@@ -262,43 +223,6 @@ def source_has_audio(film_ids: Iterable[str]) -> dict[str, bool]:
 # ---------------------------------------------------------------------------
 
 
-def clip_is_portrait(clip: Path | str) -> bool:
-    """True when the clip's video is taller than wide (stored pixels)."""
-    width, height = media.video_size(clip)
-    return width < height
-
-
-def _timed_query(query_fn, conn, clip: Path, eligible: bool) -> PathResult:
-    """Run one path's query on a clip and time it (decode + hash + lookup), in ms.
-
-    An ineligible video clip is not queried (there is nothing to decode). An
-    ineligible audio clip is still queried, as in experiment 1, and comes back
-    empty.
-    """
-    if conn is None:
-        return PathResult(eligible, None, None, None, None)
-    started = time.perf_counter()
-    result = query_fn(conn, clip)
-    latency_ms = (time.perf_counter() - started) * 1000.0
-    has_result = result is not None and result.film_id is not None
-    return PathResult(
-        eligible=eligible,
-        film=result.film_id if has_result else None,
-        start_s=result.start_s if has_result else None,
-        confidence=result.confidence if result is not None else None,
-        latency_ms=latency_ms,
-        speed=result.speed if has_result else None,
-        fit=result.fit if has_result else None,
-        refits=result.refits if has_result else None,
-        tight_inliers=result.tight_inliers if result is not None else None,
-        query_hashes=result.query_hashes if result is not None else None,
-        pair_votes=result.pair_votes if result is not None else None,
-        confirm=getattr(result, "confirm", None) if result is not None else None,
-        line_valid=result.line_valid if has_result else None,
-        other_films=result.other_films if has_result else None,
-    )
-
-
 def count_untested_audio(result: PathResult) -> PathResult:
     """An audio result that was queried but gave no hashes counts as n = 0.
 
@@ -320,20 +244,12 @@ def run_query(
     """Query one clip on both paths. audio_threshold: the audio cascade's
     threshold, the same one the run's fusion judges audio by (F3c)."""
     video_eligible = media.has_video(row.path)
-
-    def audio_query(conn, clip):
-        return query_index(conn, clip, accept_threshold=audio_threshold)
     return QueryRecord(
         row=row,
         portrait=clip_is_portrait(row.path) if video_eligible else None,
         audio=count_untested_audio(
-            _timed_query(audio_query, audio_conn, row.path, audio_eligible)),
-        video=_timed_query(
-            query_video_index,
-            video_conn if video_eligible else None,
-            row.path,
-            video_eligible,
-        ),
+            query.audio_path(audio_conn, row.path, audio_threshold, audio_eligible)),
+        video=query.video_path(video_conn, row.path) if video_eligible else NOT_QUERIED,
     )
 
 
@@ -394,20 +310,12 @@ class Decision:
 
 def path_answer(record: QueryRecord, path: str,
                 thresholds: fusion.Thresholds) -> fusion.PathAnswer:
-    """The answer fusion judges for one path: score, threshold and line validity.
+    """The answer fusion judges for one path of a record (query.path_answer).
 
-    Audio: confidence. Video: other_films for portrait queries, confidence
-    for landscape ones. A path that cannot match the clip gives NO_ANSWER.
+    An ineligible path gives NO_ANSWER: the source-audio gate, the one place
+    where evaluate's fused answer can differ from query.query_clip's.
     """
-    result = record.path(path)
-    if not result.eligible:
-        return fusion.NO_ANSWER
-    if path == AUDIO:
-        return fusion.audio_answer(result.film, result.start_s, result.confidence,
-                                   result.line_valid, thresholds)
-    return fusion.video_answer(result.film, result.start_s, result.confidence,
-                               result.other_films, result.line_valid, bool(record.portrait),
-                               thresholds)
+    return query.path_answer(path, record.path(path), bool(record.portrait), thresholds)
 
 
 def judged_score(record: QueryRecord, path: str, thresholds: fusion.Thresholds) -> float | None:
@@ -416,9 +324,9 @@ def judged_score(record: QueryRecord, path: str, thresholds: fusion.Thresholds) 
     if not record.path(path).eligible:
         return None
     answer = path_answer(record, path, thresholds)
-    if answer.film is None or answer.line_valid is False or answer.score is None:
+    if answer.film is None:
         return 0.0
-    return answer.score
+    return query.judged_score(answer.score, answer.line_valid)
 
 
 def fused_answer(record: QueryRecord, thresholds: fusion.Thresholds) -> fusion.Fused:

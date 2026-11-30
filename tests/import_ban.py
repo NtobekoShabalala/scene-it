@@ -8,7 +8,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
 BANNED = {f"sceneit.{name}" for name in (
-    "voting", "index", "video_index", "audio_query", "fusion", "evaluate", "cli",
+    "voting", "index", "video_index", "audio_query", "fusion", "evaluate", "cli", "query",
     "fingerprint", "video_fingerprint", "speed_search")}
 
 

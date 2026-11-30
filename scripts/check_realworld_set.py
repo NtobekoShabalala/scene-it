@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import realworld_plan as rp  # noqa: E402  (sibling script)
 
 from sceneit import media  # noqa: E402
+from sceneit.config import DURATION_TOLERANCE_S  # noqa: E402
 from sceneit.ingest import film_duration, raw_film_path  # noqa: E402
 from sceneit.manifest import MANIFEST_COLUMNS  # noqa: E402
 
@@ -48,8 +49,6 @@ CONTENT = HARD_CONTENT + ("normal",)
 
 # How far an editor's start may be from the plan's (user, 2026-11-30).
 PLAN_START_TOLERANCE_S = 1.0
-# Exports end on a whole frame and AAC pads the end: up to a few hundredths.
-DURATION_TOLERANCE_S = 0.1
 # "About 10 s of source" for R6: accepted distance from 10 s.
 SPEED_SOURCE_TOLERANCE_S = 2.0
 SPEED_TOLERANCE = 1e-6

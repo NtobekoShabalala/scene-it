@@ -4,19 +4,23 @@ Subcommands:
 
     sceneit query <clip> [--db PATH] [--video-db PATH]
                   [--threshold FLOAT] [--video-threshold FLOAT]
+                  [--portrait-threshold FLOAT] [--json]
     sceneit evaluate --split {dev,test} [--milestone] [--seed N] [--db PATH]
                      [--video-db PATH] [--manifest PATH]
                      [--threshold FLOAT] [--video-threshold FLOAT]
+                     [--portrait-threshold FLOAT]
 
 Output follows the AXI format documented in AGENTS.md:
   stdout = data (the result, or `error:` plus `help[]`)
   stderr = progress only
+  query --json = one JSON object instead (query.answer_to_dict, error_to_dict)
   exit 0 = ok (including no-match), 1 = error, 2 = unknown flag or command
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import random
 import sys
 from datetime import datetime
@@ -24,17 +28,15 @@ from pathlib import Path
 
 import numpy as np
 
-from sceneit import evaluate, fusion
+from sceneit import evaluate, fusion, query
 from sceneit.config import DEFAULT_SEED
-from sceneit.audio_query import query_index
-from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, QueryResult, open_db
-from sceneit.ingest import film_duration
+from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, open_db
 from sceneit.video_index import (
     VIDEO_CONFIDENCE_THRESHOLD,
     VIDEO_DB_PATH,
     open_video_db,
-    query_video_index,
 )
+from sceneit.voting import MAX_CLIP_S
 
 HIT, MISS, NO_AUDIO = "hit", "miss", "no-audio"
 
@@ -42,6 +44,20 @@ _BUILD_HELP = {
     evaluate.AUDIO: "Run `scripts/build_index.py` to build the audio index",
     evaluate.VIDEO: "Run `scripts/build_video_index.py` to build the video index",
 }
+
+# `query` errors that are not about the clip (the clip's own: query.CLIP_ERROR_CODES).
+INDEX_MISSING = "index_missing"
+INTERNAL = "internal"
+
+_LENGTH_HELP = f"Provide a clip of {query.MIN_CLIP_S:g}-{MAX_CLIP_S:g} s"
+_CLIP_HELP = {
+    query.NOT_FOUND: "Provide a valid clip path",
+    query.UNREADABLE: "Check the file with `ffprobe <clip>`",
+    query.NO_VIDEO: "Provide a clip with a video stream",
+    query.TOO_SHORT: _LENGTH_HELP,
+    query.TOO_LONG: _LENGTH_HELP,
+}
+assert set(_CLIP_HELP) == set(query.CLIP_ERROR_CODES)
 
 
 def _print_error(message: str, fix: str) -> int:
@@ -52,20 +68,12 @@ def _print_error(message: str, fix: str) -> int:
     return 1
 
 
-def _missing_index_error(args: argparse.Namespace) -> int | None:
-    """Exit code 1 (after printing why) if either index file is missing."""
+def _missing_index(args: argparse.Namespace) -> tuple[str, str] | None:
+    """(message, fix) if either index file is missing."""
     for path_name, db in ((evaluate.AUDIO, args.db), (evaluate.VIDEO, args.video_db)):
         if not Path(db).exists():
-            return _print_error(f"{path_name} index not found at {db}", _BUILD_HELP[path_name])
+            return f"{path_name} index not found at {db}", _BUILD_HELP[path_name]
     return None
-
-
-# ---------------------------------------------------------------------------
-# query
-# ---------------------------------------------------------------------------
-
-
-CONFIDENCE, OTHER_FILMS = "confidence", "other_films"
 
 
 def _thresholds(args: argparse.Namespace) -> fusion.Thresholds:
@@ -73,43 +81,64 @@ def _thresholds(args: argparse.Namespace) -> fusion.Thresholds:
                              portrait=args.portrait_threshold)
 
 
-def _answer(path: str, result: QueryResult | None, portrait: bool,
-            thresholds: fusion.Thresholds) -> fusion.PathAnswer:
-    """The answer fusion judges (sceneit.fusion); NO_ANSWER without a result."""
-    if result is None:
-        return fusion.NO_ANSWER
-    film = result.film_id
-    start = result.start_s if film is not None else None
-    if path == evaluate.AUDIO:
-        return fusion.audio_answer(film, start, result.confidence, result.line_valid, thresholds)
-    return fusion.video_answer(film, start, result.confidence, result.other_films,
-                               result.line_valid, portrait, thresholds)
+# ---------------------------------------------------------------------------
+# query
+# ---------------------------------------------------------------------------
 
 
-def _path_status(result: QueryResult | None, answer: fusion.PathAnswer, empty: str) -> str:
-    """hit / miss for one path by the fusion rule; `empty` when it produced no hashes."""
-    if result is None:
-        return empty
-    return HIT if answer.clears() else MISS
+def _print_query_error(args: argparse.Namespace, code: str, message: str, fix: str) -> int:
+    """The error as JSON (--json) or AXI; return exit code 1."""
+    if args.json:
+        print(json.dumps(query.error_to_dict(code, message)))
+        return 1
+    return _print_error(message, fix)
 
 
-def _result_row(name: str, result: QueryResult | None, signal: str, threshold: float) -> str:
-    """One path's answer, its score (signal) and threshold."""
+def _match_lines(answer: query.ClipAnswer) -> list[str]:
+    """The decision. Without a match: the best score, never a film name."""
+    score, threshold = query.shown_score(answer)
+    fused = answer.fused
+    if not fused.accepted:
+        return [f"matches: 0 (best confidence {score:.4f}, threshold {threshold})"]
+    return ["matches: 1", f"film_id: {fused.film_id}", f"start_s: {fused.start_s:.3f}",
+            f"speed: {fused.speed:.4f}", f"confidence: {score:.4f} (threshold {threshold})"]
+
+
+def _audio_status(report: query.PathReport) -> str:
+    """no-audio also covers a silent track: no hashes, so nothing to score."""
+    if report.score is None:
+        return NO_AUDIO
+    return HIT if report.clears else MISS
+
+
+def _result_row(name: str, report: query.PathReport) -> str:
+    """One path's score, signal and threshold; its film and start only if it clears."""
     na = evaluate.NOT_AVAILABLE
-    if result is None or result.film_id is None:
-        score = na if result is None else f"{result.confidence:.4f}"
-        return f"  {name},{na},{na},{score} ({signal}, threshold {threshold})"
-    value = result.other_films if signal == OTHER_FILMS else result.confidence
-    return (f"  {name},{result.film_id},{result.start_s:.3f},"
-            f"{value:.4f} ({signal}, threshold {threshold})")
+    film, start = (report.film_id, f"{report.start_s:.3f}") if report.clears else (na, na)
+    score = na if report.score is None else f"{report.score:.4f}"
+    return f"  {name},{film},{start},{score} ({report.signal}, threshold {report.threshold})"
 
 
-def _run_both_paths(args, clip: Path) -> tuple[QueryResult | None, QueryResult | None]:
+def _format_answer(clip_name: str, answer: query.ClipAnswer) -> str:
+    """The AXI output of `sceneit query`: decision, paths, per-path table, help."""
+    return "\n".join([
+        f"query: {clip_name} ({answer.clip.duration_s:.1f} s)",
+        *_match_lines(answer),
+        f"paths: audio={_audio_status(answer.audio)} "
+        f"video={HIT if answer.video.clears else MISS}",
+        f"decided_by: {answer.fused.branch}",
+        f"results[{len(query.PATHS)}]{{path,film_id,start_s,score}}:",
+        *(_result_row(name, answer.path(name)) for name in query.PATHS),
+        "help[1]:",
+        "  Run `sceneit evaluate --split dev`",
+    ])
+
+
+def _run_query_clip(args: argparse.Namespace) -> query.ClipAnswer:
     audio_conn = open_db(args.db, create=False)
     video_conn = open_video_db(args.video_db, create=False)
     try:
-        return (query_index(audio_conn, clip, accept_threshold=_thresholds(args).audio),
-                query_video_index(video_conn, clip))
+        return query.query_clip(args.clip, audio_conn, video_conn, _thresholds(args))
     finally:
         audio_conn.close()
         video_conn.close()
@@ -117,35 +146,20 @@ def _run_both_paths(args, clip: Path) -> tuple[QueryResult | None, QueryResult |
 
 def _query(args: argparse.Namespace) -> int:
     """Run the query subcommand.  Returns an exit code."""
-    clip = Path(args.clip)
-    if not clip.exists():
-        return _print_error(f"clip not found: {clip}", "Provide a valid clip path")
-    try:
-        duration = film_duration(clip)
-    except Exception as exc:
-        return _print_error(f"cannot probe {clip.name}: {exc}", "Check that ffprobe is installed")
-    missing = _missing_index_error(args)
+    missing = _missing_index(args)
     if missing is not None:
-        return missing
+        return _print_query_error(args, INDEX_MISSING, *missing)
     try:
-        audio, video = _run_both_paths(args, clip)
-        portrait = video is not None and evaluate.clip_is_portrait(clip)
-    except Exception as exc:
-        return _print_error(f"query failed: {exc}", "Run `sceneit evaluate --split dev`")
-
-    thresholds = _thresholds(args)
-    audio_answer = _answer(evaluate.AUDIO, audio, portrait, thresholds)
-    video_answer = _answer(evaluate.VIDEO, video, portrait, thresholds)
-    video_signal = OTHER_FILMS if portrait else CONFIDENCE
-    print(f"query: {clip.name} ({duration:.1f} s)")
-    print(f"paths: audio={_path_status(audio, audio_answer, NO_AUDIO)} "
-          f"video={_path_status(video, video_answer, MISS)}")
-    print("results[2]{path,film_id,start_s,score}:")
-    print(_result_row(evaluate.AUDIO, audio, CONFIDENCE, thresholds.audio))
-    print(_result_row(evaluate.VIDEO, video, video_signal, video_answer.threshold
-                      if video is not None else thresholds.landscape))
-    print("help[1]:")
-    print("  Run `sceneit evaluate --split dev`")
+        answer = _run_query_clip(args)
+    except query.ClipError as error:
+        return _print_query_error(args, error.code, str(error), _CLIP_HELP[error.code])
+    except Exception as error:
+        return _print_query_error(args, INTERNAL, f"query failed: {error}",
+                                  "Check that ffmpeg and ffprobe are installed")
+    if args.json:
+        print(json.dumps(query.answer_to_dict(answer)))
+    else:
+        print(_format_answer(Path(args.clip).name, answer))
     return 0
 
 
@@ -171,7 +185,8 @@ def _evaluate_input_error(args: argparse.Namespace) -> int | None:
             f"manifest not found at {args.manifest}",
             "Run `scripts/build_clips.py` then `scripts/apply_distortions.py`",
         )
-    return _missing_index_error(args)
+    missing = _missing_index(args)
+    return None if missing is None else _print_error(*missing)
 
 
 def _run_split(args: argparse.Namespace, rows) -> list[evaluate.QueryRecord]:
@@ -262,6 +277,7 @@ def _add_evaluate_parser(sub: argparse._SubParsersAction) -> None:
 def _add_query_parser(sub: argparse._SubParsersAction) -> None:
     q = sub.add_parser("query", help="Query the audio and video indexes with a clip.")
     q.add_argument("clip", help="Path to the query clip.")
+    q.add_argument("--json", action="store_true", help="Print one JSON object.")
     _add_index_arguments(q)
 
 
