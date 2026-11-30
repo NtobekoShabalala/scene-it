@@ -31,9 +31,12 @@ Status: agreed 2026-11-30 (72 clips: full recipes, 2 negative films). Nothing ha
 - **Negatives:** films never indexed and never queried in any form. The dev and
   test negatives are excluded (they have been seen). 2 new films, chosen to be hard
   (user to download into data/raw/):
-  - another 1920s Felix the Cat cartoon: same series and style, so the hardest
-    test of the felix pull (felix attracts most wrong votes on dev); it must come
-    back "no match";
+  - Felix the Cat cartoons: same series and style, so the hardest test of the
+    felix pull (felix attracts most wrong votes on dev); they must come back "no
+    match". Three episodes are in data/raw/: felix_cat_two_lip_time (1926),
+    felix_cat_lends_a_hand (1922), felix_cat_in_the_swim (1922). Together they count
+    as one negative "film" of 8 clips: R1–R8 once each, the episode for each recipe
+    chosen by seed, so more Felix footage is covered for the same editing;
   - Nosferatu (1922): silent, black and white, intertitles and dark scenes, the
     kinds of picture that produced wrong votes on dev.
   - Two more (a CGI open movie such as Sintel, a colour live-action film with night
@@ -117,6 +120,6 @@ A script `scripts/check_realworld_set.py` (to be built by Claude Code) verifies:
 
 ## Decisions (user, 2026-11-30)
 1. All 8 recipes, 2 negative films: 72 clips (56 positives, 16 negatives).
-2. Negative films: a 1920s Felix the Cat cartoon and Nosferatu; licences deferred,
+2. Negative films: Felix the Cat (3 episodes, 8 clips together) and Nosferatu; licences deferred,
    `unverified`, nothing published.
 3. Replacement music: any track, licence deferred; not the dev/test resound tracks.
