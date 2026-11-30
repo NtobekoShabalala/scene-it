@@ -27,6 +27,11 @@ Status: agreed 2026-11-30 (72 clips: full recipes, 2 negative films). Nothing ha
   - **Fresh footage only.** A clip's source span must stay at least 10 s away from
     every dev and test segment (each segment covers [start, start + 10 s];
     starts are in data/manifest.csv). A helper script lists the free spans per film.
+  - **Exception, the_skeleton_dance (decided 2026-11-30, before any cutting):** its
+    segments sit every 29 s, so a 10 s margin leaves only the last 20 s of the film.
+    For this film only the margin is 4 s (about 125 s free in nine 11 s spans and a
+    26 s tail). Its clips still never overlap queried footage; they are only closer
+    to it. Results for this film are reported with the exception noted.
   - No end credits; the first 30 s are allowed only for the "title card" category.
 - **Negatives:** films never indexed and never queried in any form. The dev and
   test negatives are excluded (they have been seen). 2 new films, chosen to be hard
