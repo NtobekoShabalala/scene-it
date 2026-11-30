@@ -144,10 +144,25 @@
     real-world-only limits are `REALWORLD_END_S` (last clean frame): felix 480, one_week 1332,
     the_immigrant 1436, the_skeleton_dance 322, two_lip_time 488, lends_a_hand 498,
     in_the_swim 380, nosferatu 4743 s. `story_end` itself is unchanged.
-  - **Next (user):** pick R2 and R8 footage (`realworld_plan.py --spans` lists the free
-    spans), cut the clips into `data/realworld/clips/`, write
-    `data/realworld/manifest.csv`, run `scripts/check_realworld_set.py`, then
-    `--freeze`. `evaluate --split realworld` waits for the pre-registration.
+- Task RW-2 (2026-11-30): manifest template, cutting list, manifest
+  checksum. No matching; `sceneit/` and plan.csv unchanged.
+  - **Code:** `scripts/realworld_cutting.py` (new). No flag: writes and prints
+    `data/realworld/cutting_list.csv`, regenerable. `--template`: writes
+    `data/realworld/manifest.csv` once, never over an existing one. Both were run.
+  - **Times:** clock (HH:MM:SS.mmm), film-rate timecode and seconds; seconds are the
+    reference. 29.97 fps is drop-frame, 23.976 non-drop (rule in the docstring).
+  - **Checker:** blank `true_start_seconds` and `content` are named row by row;
+    `--freeze` also hashes the manifest (74 lines). Run now: 163 errors, all expected
+    (72 clips missing, 18 blank starts, 72 blank contents, 0 long clips).
+  - **Tests:** `test_realworld_cutting.py`, more in `test_check_realworld_set.py`.
+    Suite 621 → 663 passed.
+  - **Untested:** whether the editor opens felix_busts_a_bubble.mpg (DVD MPEG-2 with
+    pcm_dvd audio). Try it before cutting.
+  - **Next (user):** cut the clips into `data/realworld/clips/`, pick R2 and R8 footage
+    (`realworld_plan.py --spans`), fill in the manifest (content on every row; correct any
+    start cut elsewhere than planned: the checker cannot see a wrong start), run
+    `scripts/check_realworld_set.py`, then `--freeze`. `evaluate --split realworld`
+    waits for the pre-registration.
 - Step F3 (speed-ups that keep every decision): F3a (b53d9ad), F3b (834afc7) and
   F3c (14112fe, experiment 6c) committed.
 - Milestone 1 test run (2026-11-29): pre-registered and committed (664d15c, with

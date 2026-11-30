@@ -71,7 +71,7 @@ class Row:
 
     path: Path
     film_id: str
-    true_start_s: float
+    true_start_s: float | None  # None: not filled in yet
     distortion_type: str
     in_catalogue: bool
     split: str
@@ -97,6 +97,7 @@ class ClipInfo:
     peak_dbfs: float | None  # None: no audio stream; -inf: digital silence
 
     def source_end_s(self, row: Row) -> float:
+        assert row.true_start_s is not None, f"{row.name}: no start"
         return row.true_start_s + self.duration_s * row.speed
 
 
@@ -128,10 +129,12 @@ def _row(record: dict[str, str]) -> Row:
     name = record["path"]
     assert record["in_catalogue"] in ("true", "false"), f"{name}: in_catalogue not true/false"
     try:
-        start, speed = float(record["true_start_seconds"]), float(record["speed"])
+        start = float(record["true_start_seconds"]) if record["true_start_seconds"] else None
+        speed = float(record["speed"])
     except ValueError:
         raise ValueError(f"{name}: true_start_seconds and speed must be numbers") from None
-    assert math.isfinite(start) and start >= 0, f"{name}: bad true_start_seconds {start}"
+    assert start is None or (math.isfinite(start) and start >= 0), (
+        f"{name}: bad true_start_seconds {start}")
     assert math.isfinite(speed) and speed > 0, f"{name}: bad speed {speed}"
     return Row(Path(name), record["film_id"], start, record["distortion_type"],
                record["in_catalogue"] == "true", record["split"], record["recipe"], speed,
@@ -156,16 +159,20 @@ def peak_dbfs(path: Path) -> float:
     return max(levels, default=-math.inf)
 
 
+def frame_rate(path: Path) -> Fraction:
+    """Average frame rate of the first video stream (0 when ffprobe has none)."""
+    rate = _ffprobe(["-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
+                     "-of", "default=nw=1:nk=1", str(path)]).split()
+    if not rate:
+        raise RuntimeError(f"no video stream in {path}")
+    return Fraction(0) if rate[0].endswith("/0") else Fraction(rate[0])
+
+
 def probe_clip(path: Path) -> ClipInfo:
     """Raises RuntimeError when ffprobe cannot read the clip."""
     frames = _ffprobe(["-select_streams", "v:0", "-read_intervals", f"%+#{DECODE_FRAMES}",
                        "-show_entries", "frame=media_type", "-of", "csv=p=0", str(path)])
-    rate = _ffprobe(["-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
-                     "-of", "default=nw=1:nk=1", str(path)]).split()
-    if not rate:
-        raise RuntimeError("no video stream")
-    fps = 0.0 if rate[0].endswith("/0") else float(Fraction(rate[0]))
-    return ClipInfo(film_duration(path), media.video_size(path), fps,
+    return ClipInfo(film_duration(path), media.video_size(path), float(frame_rate(path)),
                     frames.count("video"),
                     peak_dbfs(path) if media.has_audio(path) else None)
 
@@ -210,16 +217,25 @@ def row_errors(row: Row, source_has_audio: bool) -> list[str]:
     speeds = rp.SPEEDS if row.recipe == rp.SPEED_RECIPE else (rp.NORMAL_SPEED,)
     if not any(abs(row.speed - s) <= SPEED_TOLERANCE for s in speeds):
         errors.append(f"{row.name}: speed {row.speed:g} not in {speeds}")
-    return errors + content_errors(row)
+    return errors + start_errors(row) + content_errors(row)
+
+
+def start_errors(row: Row) -> list[str]:
+    if row.true_start_s is not None:
+        return []
+    return [f"{row.name}: true_start_seconds is blank; fill in the film time, in seconds, "
+            "of the clip's first frame"]
 
 
 def content_errors(row: Row) -> list[str]:
     """Every row needs a content tag; hand-picked recipes need hard content."""
-    if row.content not in CONTENT:
-        return [f"{row.name}: content is {row.content!r}, expected one of {', '.join(CONTENT)}"]
-    if rp.RECIPES[row.recipe].by_hand and row.content not in HARD_CONTENT:
-        return [f"{row.name}: {row.recipe} must be one of {', '.join(HARD_CONTENT)}"]
-    return []
+    allowed = HARD_CONTENT if rp.RECIPES[row.recipe].by_hand else CONTENT
+    if row.content in allowed:
+        return []
+    if not row.content:
+        return [f"{row.name}: content is blank; fill in one of {', '.join(allowed)}"]
+    return [f"{row.name}: content is {row.content!r}; {row.recipe} must be one of "
+            f"{', '.join(allowed)}"]
 
 
 def count_errors(rows: list[Row]) -> list[str]:
@@ -270,7 +286,7 @@ def plan_errors(rows: list[Row], plan: list[rp.PlanRow]) -> list[str]:
             errors.append(f"{row.name}: speed {row.speed:g}, plan has {want.speed:g}")
         start = want.true_start_seconds
         limit = PLAN_START_TOLERANCE_S + rp.FLOAT_SLACK_S
-        if start is not None and abs(row.true_start_s - start) > limit:
+        if None not in (start, row.true_start_s) and abs(row.true_start_s - start) > limit:
             errors.append(f"{row.name}: starts at {row.true_start_s:.3f} s, plan has {start:.3f} s")
     return sorted(errors)
 
@@ -341,7 +357,7 @@ def audio_errors(row: Row, info: ClipInfo) -> list[str]:
 
 def source_span_errors(row: Row, info: ClipInfo, source: SourceInfo) -> list[str]:
     """Positive clips must lie in a free span; title cards may use the opening."""
-    if row.film_id not in rp.INDEXED_FILMS:
+    if row.film_id not in rp.INDEXED_FILMS or row.true_start_s is None:
         return []
     spans = source.title_spans if row.content == TITLE_CARD else source.spans
     end = info.source_end_s(row)
@@ -353,9 +369,10 @@ def source_span_errors(row: Row, info: ClipInfo, source: SourceInfo) -> list[str
 def overlap_errors(rows: list[Row], infos: dict[Path, ClipInfo]) -> list[str]:
     """Clips of one film (negatives included) that share source time."""
     errors = []
-    for film in sorted({r.film_id for r in rows}):
+    placed = [r for r in rows if r.path in infos and r.true_start_s is not None]
+    for film in sorted({r.film_id for r in placed}):
         spans = sorted((r.true_start_s, infos[r.path].source_end_s(r), r.name)
-                       for r in rows if r.film_id == film and r.path in infos)
+                       for r in placed if r.film_id == film)
         last = None
         for span in spans:
             if last and span[0] < last[1] - rp.FLOAT_SLACK_S:
@@ -484,14 +501,14 @@ def main(argv: list[str] | None = None) -> int:
         sources = {film: probe_source(film, starts) for film in films}
     except (OSError, ValueError, AssertionError, RuntimeError) as exc:
         return _print_errors([str(exc)], "Run `.venv/bin/python scripts/realworld_plan.py`, cut "
-                             "the clips, then list them in data/realworld/manifest.csv")
+                             "the clips, then fill in data/realworld/manifest.csv")
     infos, errors = check_all(rows, plan, sources, args.clips)
     print("\n".join(summary_lines(rows, infos)))
     if errors:
         return _print_errors(errors, "Fix the clips or the manifest, then run this check again")
     print("checks: all passed")
     if args.freeze:
-        lines = checksum_lines([r.path for r in rows] + [args.plan])
+        lines = checksum_lines([r.path for r in rows] + [args.plan, args.manifest])
         args.checksums.write_text("\n".join(lines) + "\n")
         print(f"checksums: {args.checksums} ({len(lines)} files)")
     print("help[1]:\n  Run `.venv/bin/python scripts/check_realworld_set.py --freeze` "

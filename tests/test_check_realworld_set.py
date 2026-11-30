@@ -82,7 +82,7 @@ def test_manifest_refuses_other_columns(tmp_path):
             ck.load_realworld_manifest(path)
 
 
-@pytest.mark.parametrize("changes", [{"true_start_s": ""}, {"speed": "fast"},
+@pytest.mark.parametrize("changes", [{"true_start_s": "soon"}, {"speed": "fast"},
                                      {"true_start_s": "nan"}, {"speed": 0}])
 def test_manifest_refuses_bad_numbers(tmp_path, changes):
     path = tmp_path / "m.csv"
@@ -91,7 +91,36 @@ def test_manifest_refuses_bad_numbers(tmp_path, changes):
         ck.load_realworld_manifest(path)
 
 
+def test_blank_start_is_read_as_not_filled_in(tmp_path):
+    path = tmp_path / "m.csv"
+    write_manifest(path, [make_row(true_start_s=None)])
+    assert ck.load_realworld_manifest(path)[0].true_start_s is None
+
+
 # --- rows ---
+
+
+def test_blank_start_names_the_row_and_the_fix():
+    row = make_row("R2", true_start_s=None)
+    assert ck.row_errors(row, True) == [
+        "one_week_R2.mp4: true_start_seconds is blank; fill in the film time, in seconds, "
+        "of the clip's first frame"]
+
+
+def test_blank_content_names_the_row_and_the_allowed_tags():
+    assert ck.content_errors(make_row("R8", content="")) == [
+        "one_week_R8.mp4: content is blank; fill in one of title_card, held_still, dark, plain"]
+    assert ck.content_errors(make_row("R1", content="")) == [
+        "one_week_R1.mp4: content is blank; fill in one of title_card, held_still, dark, "
+        "plain, normal"]
+
+
+def test_checks_that_need_a_start_skip_blank_rows():
+    row = make_row("R1", true_start_s=None)
+    assert ck.plan_errors([row], plan_of([make_row("R1")])) == []
+    assert ck.source_span_errors(row, PORTRAIT, SOURCE) == []
+    assert ck.overlap_errors([row, make_row("R3")], {
+        row.path: PORTRAIT, make_row("R3").path: PORTRAIT}) == []
 
 
 @pytest.mark.parametrize("recipe", list(rp.RECIPES))
@@ -382,8 +411,9 @@ def test_freeze_writes_sorted_checksums_with_the_plan(ready_set):
     assert ck.main(args + ["--freeze"]) == 0
     lines = (folder / "sums.txt").read_text().splitlines()
     paths = [line.split("  ")[1] for line in lines]
-    assert len(lines) == 73 and paths == sorted(paths)
+    assert len(lines) == 74 and paths == sorted(paths)
     assert (folder / "plan.csv").as_posix() in paths
+    assert (folder / "manifest.csv").as_posix() in paths
     for line in lines:
         digest, path = line.split("  ")
         assert digest == hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -404,6 +434,19 @@ def test_freeze_is_refused_when_the_start_left_the_plan(ready_set, capsys):
                    [replace(rows[0], true_start_s=rows[0].true_start_s + 1.5)] + rows[1:])
     assert ck.main(args + ["--freeze"]) == 1
     assert "plan has" in capsys.readouterr().out
+    assert not (folder / "sums.txt").exists()
+
+
+def test_every_blank_is_listed_and_stops_the_freeze(ready_set, capsys):
+    folder, rows, args = ready_set
+    write_manifest(folder / "manifest.csv", [
+        replace(r, content="", true_start_s=None if r.recipe in ("R2", "R8") else r.true_start_s)
+        for r in rows])
+    assert ck.main(args + ["--freeze"]) == 1
+    out = capsys.readouterr().out
+    assert out.count("true_start_seconds is blank") == 18
+    assert out.count("content is blank") == 72
+    assert "errors: 90\n" in out
     assert not (folder / "sums.txt").exists()
 
 
