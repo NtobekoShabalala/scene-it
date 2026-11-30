@@ -372,8 +372,9 @@ def query_clip(clip: Path | str, audio_conn: sqlite3.Connection,
     """The fused answer for one clip; ClipError if the clip cannot be queried.
 
     on_stage(name, elapsed_ms) is called in this thread as each stage starts;
-    elapsed_ms counts from the start of query_clip. It must not raise a
-    RuntimeError: inside a path that would be taken for a decode failure.
+    elapsed_ms counts from the start of query_clip. Only media.DecodeError
+    counts as an unreadable clip; any other error, on_stage's included,
+    propagates unchanged.
     """
     clip = Path(clip)
     started = time.perf_counter()
@@ -392,7 +393,7 @@ def query_clip(clip: Path | str, audio_conn: sqlite3.Connection,
                                on_speed_check=lambda: stage(STAGE_SPEED_CHECK))
         stage(STAGE_PICTURE)
         video = video_path(video_conn, clip)
-    except RuntimeError as error:   # media: ffmpeg could not decode the clip
+    except media.DecodeError as error:
         raise ClipError(UNREADABLE, f"cannot decode {clip.name}: {error}") from error
     stage(STAGE_DECISION)
     return build_answer(info, audio, video, thresholds)

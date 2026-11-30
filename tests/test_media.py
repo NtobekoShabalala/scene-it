@@ -250,3 +250,15 @@ def test_a_corrupt_file_still_raises(tmp_path):
 def test_a_missing_file_still_raises():
     with pytest.raises(RuntimeError):
         list(media.audio_chunks("/nonexistent/no_such_file.mp4"))
+
+
+@_SKIP_FFMPEG
+def test_an_ffmpeg_decode_failure_is_a_decode_error(tmp_path, monkeypatch):
+    """The probes answer (as for a file with a good header), ffmpeg cannot decode."""
+    corrupt = tmp_path / "corrupt.mp4"
+    corrupt.write_bytes(b"not a media file" * 64)
+    monkeypatch.setattr(media, "has_audio", lambda path: True)
+    monkeypatch.setattr(media, "video_size", lambda path: (160, 120))
+    for decode in (media.audio_chunks, media.video_frames):
+        with pytest.raises(media.DecodeError, match="decode failed"):
+            list(decode(corrupt))

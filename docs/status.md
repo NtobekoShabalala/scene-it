@@ -136,7 +136,8 @@
     ClipAnswer or `{"error": {"code", "message"}}`. A path that does not clear shows
     no film, start or speed. Clips must be 3–30 s, ± 0.1 s.
   - **GUI:** open both sqlite connections in the thread that calls `query_clip`;
-    `on_stage` fires as each stage starts and must not raise a RuntimeError.
+    `on_stage` fires as each stage starts. Only `media.DecodeError` becomes
+    "unreadable"; an `on_stage` error propagates unchanged.
   - **Identity** (`reports/2026-11-30_0951_dev_queries.csv` against exp 6c,
     `2026-11-29_2234`): decisions 918/918, per-path values 918/918. Decisions dumped
     from the code before the edit are byte-identical to the new code's on both CSVs.

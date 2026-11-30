@@ -285,14 +285,42 @@ def test_a_clip_error_stops_after_reading(clip, monkeypatch):
     assert seen == ["reading"]
 
 
-def test_a_decode_failure_is_unreadable(clip, monkeypatch):
+def _failing(error):
+    def fail(*args, **kwargs):
+        raise error
+    return fail
+
+
+@pytest.mark.parametrize("matcher", ["query_index", "query_video_index"])
+def test_a_decode_failure_is_unreadable(clip, monkeypatch, matcher):
     _fake_matchers(monkeypatch)
-    def fail(conn, path):
-        raise RuntimeError("ffmpeg video decode failed")
-    monkeypatch.setattr(query, "query_video_index", fail)
+    monkeypatch.setattr(query, matcher, _failing(media.DecodeError("ffmpeg decode failed")))
     with pytest.raises(query.ClipError) as info:
         query.query_clip(clip, None, None, T)
     assert info.value.code == query.UNREADABLE
+
+
+@pytest.mark.parametrize("matcher", ["query_index", "query_video_index"])
+def test_any_other_runtime_error_propagates_unchanged(clip, monkeypatch, matcher):
+    _fake_matchers(monkeypatch)
+    bug = RuntimeError("a matcher bug")
+    monkeypatch.setattr(query, matcher, _failing(bug))
+    with pytest.raises(RuntimeError) as info:
+        query.query_clip(clip, None, None, T)
+    assert info.value is bug
+
+
+@pytest.mark.parametrize("stage", ["reading", "sound", "speed_check", "picture", "decision"])
+def test_an_on_stage_error_propagates_unchanged(clip, monkeypatch, stage):
+    _fake_matchers(monkeypatch, speed_check=True)
+    bug = RuntimeError("a GUI bug")
+
+    def on_stage(name, ms):
+        if name == stage:
+            raise bug
+    with pytest.raises(RuntimeError) as info:
+        query.query_clip(clip, None, None, T, on_stage)
+    assert info.value is bug
 
 
 def test_an_index_fault_is_not_a_clip_error(clip, monkeypatch):

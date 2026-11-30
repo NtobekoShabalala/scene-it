@@ -40,6 +40,10 @@ VIDEO_WIDTH_MULTIPLE = 2
 RGB_CHANNELS = 3
 
 
+class DecodeError(RuntimeError):
+    """ffmpeg could not decode the file's audio or video (a fault of the file)."""
+
+
 def _ffprobe_stream(path: Path | str, selector: str, entries: str) -> str:
     """Return ffprobe's csv output for one stream's entries ('' if no stream).
 
@@ -168,7 +172,7 @@ def audio_chunks(
     if process.returncode != 0:
         if not yielded and not has_audio(path):
             return
-        raise RuntimeError(
+        raise DecodeError(
             f"ffmpeg audio decode failed for {path}: "
             f"{error_output.decode(errors='replace')}"
         )
@@ -238,7 +242,7 @@ def video_frames(path: Path | str) -> Iterator[np.ndarray]:
     # Reached only on normal exhaustion; GeneratorExit from an early break
     # propagates past this point without executing it.
     if process.returncode != 0:
-        raise RuntimeError(
+        raise DecodeError(
             f"ffmpeg video decode failed for {path}: "
             f"{error_output.decode(errors='replace')}"
         )
