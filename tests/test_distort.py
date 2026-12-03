@@ -13,13 +13,13 @@ from sceneit.config import DEFAULT_SEED
 from sceneit.distort import (
     _select_track,
     centred_offset,
-    clip_rng,
     crop_width_for_height,
     offcentre_offset,
     plan_distortions,
     random_offset,
 )
 from sceneit.ingest import CLIP_DURATION_SECONDS as INGEST_CLIP_DURATION
+from sceneit.seeding import clip_rng
 
 _FFMPEG_MISSING = shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None
 _SKIP_FFMPEG = pytest.mark.skipif(
@@ -131,20 +131,6 @@ def test_select_track_raises_when_all_too_short(tmp_path):
     track_durations = {tmp_path / "t.mp3": 5.0}
     with pytest.raises(RuntimeError, match="No audio track"):
         _select_track(rng, track_durations, clip_duration=10.0)
-
-
-def test_clip_rng_stable_for_same_string():
-    """Same relative path string and seed → identical first draw."""
-    r1 = clip_rng("data/distorted/foo_clean.mp4", 42)
-    r2 = clip_rng("data/distorted/foo_clean.mp4", 42)
-    assert r1.integers(10**9) == r2.integers(10**9)
-
-
-def test_clip_rng_differs_for_absolute_vs_relative():
-    """Absolute path → different hash than relative path; must not be confused."""
-    r1 = clip_rng("data/distorted/foo_clean.mp4", 42)
-    r2 = clip_rng("/abs/path/data/distorted/foo_clean.mp4", 42)
-    assert r1.integers(10**9) != r2.integers(10**9)
 
 
 @_SKIP_FFMPEG

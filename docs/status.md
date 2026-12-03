@@ -207,7 +207,48 @@
     (`realworld_plan.py --spans`), fill in the manifest (content on every row; correct any
     start cut elsewhere than planned: the checker cannot see a wrong start), run
     `scripts/check_realworld_set.py`, then `--freeze`. `evaluate --split realworld`
-    waits for the pre-registration.
+    waits for the pre-registration. (Superseded by RW-3: the clips are made by script.)
+- Task RW-3 (2026-12-03): the 72 real-world clips made by script (spec "Change
+  2026-12-03"). **No matching was run on them.** Frozen 2026-12-03 (`docs/realworld_checksums.txt`, 74 files) after the chat reviewed the 8 preview sheets and first/last frames of 4 R1 pans.
+  - **Code:** `scripts/make_realworld_clips.py` (generator) and
+    `scripts/preview_realworld_set.py` (new). `clip_rng` moved unchanged from
+    `sceneit/distort.py` to `sceneit/seeding.py` (distort imports it back) so the
+    real-world scripts no longer load `sceneit.distort`. Proof of a pure move:
+    `realworld_plan.py --plan <scratch> --rebuild` is byte-identical to plan.csv.
+    `tests/import_ban.py` now bans `sceneit.distort` for all five real-world scripts.
+  - **Generator:** one ffmpeg run per row. It seeks 2 s early, then `trim`/`atrim` cut
+    [true_start, true_start + source span] exactly, then the recipe is applied. Seed
+    1234; every parameter is in `notes` (`gen v1: ...`, after the hand-pick note on
+    R2/R8), and is written before any clip. Only `notes` changed in the manifest
+    (diffed). Skips existing clips; `--rebuild`; refuses a frozen set; stops above
+    2 GB. R7 text is drawn by OpenCV (this ffmpeg has no drawtext).
+  - **Music (R3, R5):** 18 excerpts from felix_cat_* and nosferatu, never the clip's own
+    film. None is within 10 s of a negative clip's span, and none overlaps another
+    (checked from the notes). Each one passed: no silence ≥ 1 s at −50 dB, RMS ≥ −40
+    dBFS. Whole files: mean −18.0 to −25.0 dB, at most one 1 s silence. Not checked:
+    that the sound is music rather than speech.
+  - **Seek fix:** the first run used a plain input seek. On felix_busts_a_bubble.mpg
+    (DVD) it landed 0.17–0.30 s late for R1, R2 and R8, so their first frames were
+    missing. A full sequential decode has those frames with no timestamp gap. Fixed
+    with the early seek + trim; all 72 were remade with `--rebuild` (same notes). Now
+    every clip's video starts within one 30 fps frame, and every video length is
+    within 0.034 s of plan.csv's `target_length_s`.
+  - **Result:** 72 clips, 222.7 MB. `check_realworld_set.py`: `checks: all passed`
+    (4 long clips; content title_card 13, held_still 6, dark 7, plain 11, normal 35).
+    Preview: `reports/realworld_preview/R1.jpg` … `R8.jpg`, one middle frame per clip.
+  - **Tests:** `test_make_realworld_clips.py` (graph builders, one ffmpeg run per recipe
+    on a synthetic 3 s source, seeded choices, music spans, notes, import ban),
+    `test_preview_realworld_set.py`, `test_seeding.py`. Suite 846 → 937 passed.
+  - **Found, not fixed (outside RW-3):** `ingest.cut_clip` uses the same plain seek. 6 of
+    10 felix_busts_a_bubble dev/test clean clips (216.4–449.3 s) have video starting
+    0.13–0.33 s late (ffprobe start_time; no other film's 169 clean clips does). Their
+    true start is then off by up to 0.33 s, inside `START_TOLERANCE_S = 2.0`, but it
+    biases mean start error for that film. Proposal: measure the effect on dev from the
+    saved CSVs before deciding whether to re-cut (the test split is spent either way).
+  - **Next:** RW-4, pre-register and run the real-world evaluation once
+    (`evaluate --split realworld` is not built yet). Note for the
+    pre-registration: the plan and R2/R8 picks predate experiment 7, but the
+    freeze came after it.
 - Step F3 (speed-ups that keep every decision): F3a (b53d9ad), F3b (834afc7) and
   F3c (14112fe, experiment 6c) committed.
 - Milestone 1 test run (2026-11-29): pre-registered and committed (664d15c, with

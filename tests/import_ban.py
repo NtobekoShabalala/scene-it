@@ -9,7 +9,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
 BANNED = {f"sceneit.{name}" for name in (
     "voting", "index", "video_index", "audio_query", "fusion", "evaluate", "cli", "query",
-    "fingerprint", "video_fingerprint", "speed_search")}
+    "fingerprint", "video_fingerprint", "speed_search", "distort")}
 
 
 def direct_imports(script: str) -> set[str]:

@@ -8,7 +8,6 @@ for idempotency.
 
 from __future__ import annotations
 
-import hashlib
 import subprocess
 import sys
 import tempfile
@@ -19,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from sceneit import media
-from sceneit.config import DEFAULT_SEED
+from sceneit.seeding import clip_rng
 from sceneit.ingest import CLIP_DURATION_SECONDS, VIDEO_ENCODE_CRF, VIDEO_ENCODE_PRESET
 
 # 1.25× speed is a common social-media distortion; covers both pitch-preserving
@@ -89,33 +88,6 @@ def offcentre_offset(source_w: int, crop_w: int, rng: np.random.Generator) -> in
         return int(rng.integers(0, max_x + 1))
     idx = int(rng.integers(0, total))
     return idx if idx < left_size else right_start + (idx - left_size)
-
-
-# ---------------------------------------------------------------------------
-# RNG factory
-# ---------------------------------------------------------------------------
-
-
-def clip_rng(
-    clip_path: Path | str,
-    seed: int = DEFAULT_SEED,
-    distortion_type: str = "",
-) -> np.random.Generator:
-    """Return a deterministic RNG for one clip (and optionally one distortion type).
-
-    Pass clip_path as the manifest-relative string (e.g.
-    ``"data/distorted/film_30.0s_clean.mp4"``) so the hash is stable
-    regardless of where the project lives.  Uses sha256; hash() is
-    randomised across Python sessions.
-
-    When distortion_type is given, the hash is derived from
-    ``"{clip_path}:{distortion_type}"`` so each distortion gets an
-    independent RNG stream.
-    """
-    combined = f"{clip_path}:{distortion_type}" if distortion_type else str(clip_path)
-    h = int(hashlib.sha256(combined.encode()).hexdigest(), 16)
-    h &= 0xFFFF_FFFF_FFFF_FFFF
-    return np.random.default_rng(seed ^ h)
 
 
 # ---------------------------------------------------------------------------

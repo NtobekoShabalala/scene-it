@@ -530,6 +530,40 @@ n = 0 gives no interval and is printed `n/a`.
   from its saved CSV (`scripts/rescore_queries.py`), with no re-querying.
 - Latency: wall time of `query_index` per clip (decode + fingerprint + SQL).
 
+## Real-world clip generator (`scripts/make_realworld_clips.py`, task RW-3)
+
+Not part of the matcher: it makes the 72 script-made real-world clips
+(docs/real_world_set.md, Change 2026-12-03). Its edits are written from the
+spec's recipe table, not taken from `sceneit/distort.py`.
+
+- **Cut:** `ffmpeg -ss <start − 2 s> -i <film>`, then `trim=start=2:end=2+span`
+  and `setpts=PTS-STARTPTS` (`atrim`/`asetpts` for sound), re-encoded. A
+  plain input-side seek straight to the start (the `ingest.cut_clip` method) is
+  frame-accurate on the MP4 sources. On felix_busts_a_bubble.mpg (DVD MPEG-PS)
+  it landed 0.17–0.28 s late at 383.1, 425.3 and 474.3 s: a full sequential
+  decode has frames there with no timestamp gap, but the seek returned none of
+  them (measured 2026-12-03 with `showinfo`). After a seek, timestamps are
+  relative to the requested point even when the seek lands late, so `trim` by
+  timestamp is exact as long as the pre-roll is longer than the overshoot.
+  The R1 pan expression relies on `t` starting at 0 after `setpts=PTS-STARTPTS`.
+- **Picture:** first `scale` to the display size with `setsar=1` (square
+  pixels), then the recipe: `crop` with an x expression in `t` for the R1 pan,
+  a fixed `crop` for R2/R3/R8, `split` + `gblur` + `overlay` for R4, `eq`,
+  `colorbalance` and `colorchannelmixer` for the grades, `setpts` for R6. The
+  sepia matrix (0.393 0.769 0.189 / 0.349 0.686 0.168 / 0.272 0.534 0.131) is
+  the commonly cited sepia-tone matrix; its original source was not traced. The
+  other grade values were set by eye.
+- **Sound:** R6 with pitch kept uses `atempo`; without, `asetrate` (the samples
+  played faster, like tape). Music for R3/R5 is a second input.
+- **Text (R7):** this ffmpeg has no `drawtext`, so OpenCV's `putText` (Hershey
+  font) draws the caption and watermark into a transparent PNG that ffmpeg
+  overlays.
+- **Music check:** an excerpt is used only if `silencedetect` (−50 dB, 1 s)
+  finds no silence in it and its `astats` RMS level is at least −40 dBFS. This
+  shows sustained sound, not that the sound is music.
+- **Seeds:** `sceneit/seeding.clip_rng(<clip path>, seed, "make_realworld_clips")`
+  for the edit, `":music"` for the excerpt, so one choice cannot shift the other.
+
 ## Open questions
 
 - Real footage is not yet available; everything to date is synthetic.

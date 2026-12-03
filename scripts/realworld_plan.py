@@ -27,7 +27,7 @@ from build_clips import story_end  # noqa: E402  (sibling script)
 
 from sceneit import media  # noqa: E402
 from sceneit.config import DEFAULT_SEED  # noqa: E402
-from sceneit.distort import clip_rng  # noqa: E402
+from sceneit.seeding import clip_rng  # noqa: E402
 from sceneit.ingest import (  # noqa: E402
     CLIP_DURATION_SECONDS,
     INDEXED_FILMS,
