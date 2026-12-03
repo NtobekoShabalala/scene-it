@@ -289,3 +289,10 @@ def test_fill_segment_starts_keeps_the_guard_band():
     new = ingest.fill_segment_starts([30.0, 52.0], 102.0, 20)
     assert new == [41.0]
     assert new[0] - 40.0 >= ingest.MIN_SEGMENT_GAP_SECONDS
+
+
+def test_every_indexed_film_has_a_plain_display_title():
+    assert set(ingest.FILM_TITLES) == set(ingest.INDEXED_FILMS)
+    for title in ingest.FILM_TITLES.values():
+        assert title and title == title.strip()
+        assert not any(character.isdigit() for character in title)   # no years

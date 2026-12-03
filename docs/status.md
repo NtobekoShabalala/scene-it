@@ -293,6 +293,66 @@
     - All 6 are muted portrait clips with 1 film image.
   - **Next:** the user reviews the results and decides on a commit. Proposals are under
     Next; none is built.
+- Task S-1 (2026-12-03): `sceneit serve`, a local HTTP service for the GUI (PWA).
+  Committed. No matching, threshold or fusion change, so no experiments.md entry.
+  - **Contract:** `docs/api.md` is the source of truth. It covers:
+    - GET /health and GET /films;
+    - POST /query: one streaming POST answered as server-sent events, stage events,
+      then `answer` or `error`;
+    - GET /films/{film_id}/frame?t=;
+    - the error code and HTTP status table, CORS, limits, and a JS fetch-stream
+      reader.
+  - **Packages:** 15 added to requirements.txt.
+    - Exactly the 15 planned (dry run first, then a `pip freeze` diff): fastapi 0.165.0,
+      uvicorn 0.55.0, python-multipart 0.0.34, httpx 0.29.0, plus their dependencies.
+    - Among those dependencies, opentelemetry-api 1.45.3 is required by FastAPI. Only
+      the API is installed: no SDK or exporter, so nothing is exported.
+    - pydantic_core is a cp315 arm64 wheel.
+  - **Code:**
+    - `sceneit/serve.py` (new): the app.
+      - Each answer event is `query.answer_to_dict` plus `titles`.
+      - One query and one frame at a time; a second request gets 503 `busy` at once.
+      - A worker thread opens both sqlite connections.
+      - The upload goes to a new dir in the system temp folder (never `data/`) and is
+        deleted before the final event.
+      - Content-Length is checked against 200 MiB before the body is read.
+      - FastAPI's /docs is off.
+    - `sceneit/film_frame.py` (new): frame JPEG.
+      - Seek 2 s early, then an exact trim: the RW-3 fix.
+      - Scaled to display aspect, at most 640 px, never upscaled.
+      - A t past the last frame gives `NoFrameError`.
+    - `cli.py`: `sceneit serve [--host] [--port] [--cors-origin]` plus the index and
+      threshold flags.
+      - FastAPI is imported only for `serve`.
+      - Startup lines are in house format; uvicorn's access log goes to stderr.
+    - `config.py`: the `SERVE_*` defaults, including 4 CORS origins (Vite 5173 and
+      `vite preview` 4173, each on localhost and 127.0.0.1).
+    - `ingest.FILM_TITLES`, `film_durations.all_film_seconds` and `media.frame_rate`
+      (`avg_frame_rate`).
+    - `query.py`: `INTERNAL`, `internal_message` and `STAGES`, now shared with cli.
+  - **Tests:** `test_serve.py`, `test_film_frame.py`, `test_check_serve_identity.py`,
+    plus additions to test_ingest/film_durations/media. Suite 974 → 1091 passed.
+    - The busy test fails with the lock disabled (checked once, then restored).
+  - **Live checks:**
+    - **Identity:** `.venv/bin/python scripts/check_serve_identity.py --url
+      http://127.0.0.1:8765 --seed 1234` → `identical: 5/5`.
+      - Clips: felix_123.2s crop916c and crop916o+grade+resound, gertie_791.5s resound
+        (negative), tears_of_steel_375.3s clean, skeleton_dance_204.2s crop916o.
+      - Branches: agree, video_only, none.
+    - **Busy:** two overlapping uploads gave 503 then 200. No upload directory was left
+      behind.
+    - **Frame:** a one-off check (scratchpad, not kept) against a sequential decode of
+      every frame. The JPEG is the first frame at or after t: 10/10 on
+      felix_busts_a_bubble and 10/10 on one_week.
+      - Felix needed `-fps_mode passthrough` in the reference: its DVD stores 23.976 fps
+        film (11 732 frames) behind a 29.97 avg_frame_rate.
+  - **Found, not changed:**
+    - `media.video_frames` (fps=5) keeps the last source frame of each 0.2 s bin:
+      canonical frame k is source frame 5k+2 on the 25 fps synthetic film.
+    - Index and query sample alike, so start_s is unaffected. Logged for anyone who
+      compares canonical frames with timestamps.
+  - **Next (user):** review, then decide on a commit. Point the PWA at
+    `http://127.0.0.1:8765`.
 - Step F3 (speed-ups that keep every decision): F3a (b53d9ad), F3b (834afc7) and
   F3c (14112fe, experiment 6c) committed.
 - Milestone 1 test run (2026-11-29): pre-registered and committed (664d15c, with
@@ -426,6 +486,19 @@
   - `docs/notes.md`: the stale "Accepted" counting rule now describes today's thresholds.
 
 ## Next
+- From S-1 (proposals, nothing built):
+  - **TestClient warning:** Starlette 1.10 warns that its TestClient wants `httpx2`
+    instead of `httpx`. The tests pass today. Switching means installing a package
+    (ask first).
+  - **Slow test runs:** during S-1, Spotlight (`corespotlightd` at about 180% CPU) and
+    `mediaanalysisd` loaded the machine, probably indexing the test suite's temporary
+    videos (load average 28–35). A full run took about 19 min of wall time against
+    208 s in pytest's own timer.
+    - This may also explain the slow ffprobe run noted under "Unexplained".
+    - Possible fix: exclude the temp folder from Spotlight (System Settings), or run
+      tests under `caffeinate -i`.
+  - **Phone recordings:** the phone-rotation item below matters now that the GUI can
+    upload phone recordings.
 - From the real-world run (RW-4; future work, nothing changed because of it; the set is
   spent, so any change needs a new held-out set to be judged):
   - **Music from outside the catalogue named a catalogue film on audio:**

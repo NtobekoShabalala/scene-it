@@ -8,7 +8,8 @@ import pytest
 from sceneit import index, ingest, synthetic, video_index
 from sceneit.config import DEFAULT_SEED
 from sceneit.film_durations import (DurationMismatchError, MissingDurationError,
-                                    create_films_table, film_seconds, store_film_seconds)
+                                    all_film_seconds, create_films_table, film_seconds,
+                                    store_film_seconds)
 
 _SKIP_FFMPEG = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -71,3 +72,21 @@ def test_video_build_stores_the_ffprobe_duration(tiny_film, tmp_path):
     video_index.build_film_video_index(conn, "f", tiny_film)
     assert film_seconds(conn, "f") == ingest.film_duration(tiny_film)
     conn.close()
+
+
+def test_all_film_seconds_lists_every_film_in_id_order(conn):
+    store_film_seconds(conn, "b", 2.5)
+    store_film_seconds(conn, "a", 1.25)
+    assert all_film_seconds(conn) == {"a": 1.25, "b": 2.5}
+    assert list(all_film_seconds(conn)) == ["a", "b"]
+
+
+def test_all_film_seconds_of_an_empty_table_is_empty(conn):
+    assert all_film_seconds(conn) == {}
+
+
+def test_all_film_seconds_without_the_table_names_the_migration():
+    bare = sqlite3.connect(":memory:")
+    with pytest.raises(MissingDurationError, match="add_film_durations"):
+        all_film_seconds(bare)
+    bare.close()

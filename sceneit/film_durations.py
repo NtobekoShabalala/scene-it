@@ -60,6 +60,20 @@ def store_film_seconds(conn: sqlite3.Connection, film_id: str, seconds: float) -
     return True
 
 
+def all_film_seconds(conn: sqlite3.Connection) -> dict[str, float]:
+    """Every stored duration, {film_id: seconds}, in film_id order.
+
+    Raises MissingDurationError if the index has no films table.
+    """
+    try:
+        rows = conn.execute("SELECT film_id, duration_s FROM films ORDER BY film_id").fetchall()
+    except sqlite3.OperationalError as error:
+        if "no such table" in str(error):
+            raise MissingDurationError(f"index has no films table; {MIGRATION_HINT}") from error
+        raise
+    return {film_id: float(seconds) for film_id, seconds in rows}
+
+
 def film_seconds(conn: sqlite3.Connection, film_id: str) -> float:
     """The stored duration of film_id. Raises MissingDurationError if absent."""
     seconds = stored_film_seconds(conn, film_id)

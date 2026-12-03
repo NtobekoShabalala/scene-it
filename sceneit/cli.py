@@ -9,11 +9,15 @@ Subcommands:
                      [--seed N] [--db PATH] [--video-db PATH] [--manifest PATH]
                      [--threshold FLOAT] [--video-threshold FLOAT]
                      [--portrait-threshold FLOAT]
+    sceneit serve [--host 127.0.0.1] [--port 8765] [--cors-origin URL ...]
+                  [--db PATH] [--video-db PATH] [--threshold FLOAT]
+                  [--video-threshold FLOAT] [--portrait-threshold FLOAT]
 
 Output follows the AXI format documented in AGENTS.md:
   stdout = data (the result, or `error:` plus `help[]`)
   stderr = progress only
   query --json = one JSON object instead (query.answer_to_dict, error_to_dict)
+  serve = startup lines on stdout, then the HTTP service (docs/api.md)
   exit 0 = ok (including no-match), 1 = error, 2 = unknown flag or command
 """
 
@@ -25,11 +29,12 @@ import random
 import sys
 from datetime import datetime
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 
 from sceneit import evaluate, fusion, query, realworld
-from sceneit.config import DEFAULT_SEED
+from sceneit.config import DEFAULT_SEED, SERVE_CORS_ORIGINS, SERVE_HOST, SERVE_PORT
 from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, open_db
 from sceneit.video_index import (
     VIDEO_CONFIDENCE_THRESHOLD,
@@ -45,9 +50,9 @@ _BUILD_HELP = {
     evaluate.VIDEO: "Run `scripts/build_video_index.py` to build the video index",
 }
 
-# `query` errors that are not about the clip (the clip's own: query.CLIP_ERROR_CODES).
+# A `query` error that is not about the clip (the clip's own: query.CLIP_ERROR_CODES;
+# any other failure: query.INTERNAL).
 INDEX_MISSING = "index_missing"
-INTERNAL = "internal"
 
 _LENGTH_HELP = f"Provide a clip of {query.MIN_CLIP_S:g}-{MAX_CLIP_S:g} s"
 _CLIP_HELP = {
@@ -161,7 +166,7 @@ def _query(args: argparse.Namespace) -> int:
     except query.ClipError as error:
         return _print_query_error(args, error.code, str(error), _CLIP_HELP[error.code])
     except Exception as error:
-        return _print_query_error(args, INTERNAL, f"query failed: {error}",
+        return _print_query_error(args, query.INTERNAL, query.internal_message(error),
                                   "Check that ffmpeg and ffprobe are installed")
     if args.json:
         print(json.dumps(query.answer_to_dict(answer)))
@@ -289,6 +294,54 @@ def _evaluate(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# serve
+# ---------------------------------------------------------------------------
+
+# Hosts that only this machine can reach.
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def _serve_input_error(args: argparse.Namespace, origins: tuple[str, ...],
+                       serve: ModuleType) -> int | None:
+    """Exit code 1 (after printing why) if the service cannot start; serve is
+    the sceneit.serve module, imported by the caller."""
+    missing = _missing_index(args)
+    if missing is not None:
+        return _print_error(*missing)
+    foreign = [origin for origin in origins if not serve.is_local_origin(origin)]
+    if foreign:
+        return _print_error(f"CORS origin is not on this machine: {foreign[0]}",
+                            "Pass `--cors-origin http://localhost:<port>`")
+    problem = serve.port_problem(args.host, args.port)
+    if problem is not None:
+        return _print_error(f"cannot listen on {args.host}:{args.port}: {problem}",
+                            "Run `sceneit serve --port <port>`")
+    return None
+
+
+def _serve(args: argparse.Namespace) -> int:
+    """Run the serve subcommand until Ctrl-C.  Returns an exit code."""
+    from sceneit import serve   # here, so that query and evaluate never load FastAPI
+
+    origins = tuple(args.cors_origin) if args.cors_origin else SERVE_CORS_ORIGINS
+    input_error = _serve_input_error(args, origins, serve)
+    if input_error is not None:
+        return input_error
+    settings = serve.ServeSettings(audio_db=Path(args.db), video_db=Path(args.video_db),
+                                   thresholds=_thresholds(args), cors_origins=origins)
+    try:
+        app = serve.create_app(settings)
+    except serve.ServeSetupError as error:
+        return _print_error(error.message, error.fix)
+    if args.host not in LOOPBACK_HOSTS:
+        print(f"warning: --host {args.host} accepts connections from other machines",
+              file=sys.stderr)
+    print(serve.startup_text(app.state.service, args.host, args.port), flush=True)
+    serve.run(app, args.host, args.port)
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # argument parsing
 # ---------------------------------------------------------------------------
 
@@ -344,6 +397,17 @@ def _add_query_parser(sub: argparse._SubParsersAction) -> None:
     _add_index_arguments(q)
 
 
+def _add_serve_parser(sub: argparse._SubParsersAction) -> None:
+    s = sub.add_parser("serve", help="Serve the matcher to the GUI over local HTTP "
+                                     "(see docs/api.md).")
+    s.add_argument("--host", default=SERVE_HOST, help=f"(default: {SERVE_HOST})")
+    s.add_argument("--port", default=SERVE_PORT, type=int, help=f"(default: {SERVE_PORT})")
+    s.add_argument("--cors-origin", action="append", default=None, metavar="URL",
+                   help="a local origin allowed to call the service; repeat for more "
+                        f"(default: {' '.join(SERVE_CORS_ORIGINS)})")
+    _add_index_arguments(s)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="sceneit",
@@ -352,6 +416,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command")
     _add_evaluate_parser(sub)
     _add_query_parser(sub)
+    _add_serve_parser(sub)
 
     args = parser.parse_args()
 
@@ -359,6 +424,8 @@ def main() -> None:
         sys.exit(_query(args))
     elif args.command == "evaluate":
         sys.exit(_evaluate(args))
+    elif args.command == "serve":
+        sys.exit(_serve(args))
     else:
         parser.print_help()
         sys.exit(2)

@@ -49,6 +49,7 @@ STAGE_SOUND = "sound"              # audio step A; not for a clip without audio
 STAGE_SPEED_CHECK = "speed_check"  # audio step B; only if the cascade did not skip it
 STAGE_PICTURE = "picture"
 STAGE_DECISION = "decision"
+STAGES = (STAGE_READING, STAGE_SOUND, STAGE_SPEED_CHECK, STAGE_PICTURE, STAGE_DECISION)
 
 NOT_FOUND = "not_found"
 UNREADABLE = "unreadable"
@@ -56,6 +57,10 @@ NO_VIDEO = "no_video"
 TOO_SHORT = "too_short"
 TOO_LONG = "too_long"
 CLIP_ERROR_CODES = (NOT_FOUND, UNREADABLE, NO_VIDEO, TOO_SHORT, TOO_LONG)
+
+# Any other failure of a query (not the clip's fault), as the CLI and the
+# service report it.
+INTERNAL = "internal"
 
 # The path whose start (and so speed) each fused branch reports (fusion.fuse).
 WINNING_PATH = {
@@ -380,8 +385,14 @@ def answer_to_dict(answer: ClipAnswer) -> dict:
 
 
 def error_to_dict(code: str, message: str) -> dict:
-    """{"error": {"code", "message"}}; code: CLIP_ERROR_CODES, or the CLI's own."""
+    """{"error": {"code", "message"}}; code: CLIP_ERROR_CODES, INTERNAL, or the
+    CLI's or the service's own."""
     return {"error": {"code": code, "message": message}}
+
+
+def internal_message(error: Exception) -> str:
+    """The message of an INTERNAL error, the same in the CLI and the service."""
+    return f"query failed: {error}"
 
 
 # ---------------------------------------------------------------------------

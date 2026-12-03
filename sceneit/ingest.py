@@ -85,6 +85,19 @@ CATALOGUE = (
 # The films that go into the audio and video indexes, in catalogue order.
 INDEXED_FILMS = tuple(film.film_id for film in CATALOGUE if film.in_catalogue)
 
+# Display titles for the GUI (`sceneit serve`), one per indexed film: plain
+# titles written from the film ids, no years. Negatives are never shown.
+FILM_TITLES = {
+    "big_buck_bunny": "Big Buck Bunny",
+    "cosmos_laundromat": "Cosmos Laundromat",
+    "tears_of_steel": "Tears of Steel",
+    "felix_busts_a_bubble": "Felix Busts a Bubble",
+    "one_week": "One Week",
+    "the_immigrant": "The Immigrant",
+    "the_skeleton_dance": "The Skeleton Dance",
+}
+assert set(FILM_TITLES) == set(INDEXED_FILMS)
+
 # Where the user's downloaded films live. Read-only: nothing here is modified.
 RAW_DIR = Path("data/raw")
 

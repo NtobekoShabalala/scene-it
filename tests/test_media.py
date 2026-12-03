@@ -262,3 +262,21 @@ def test_an_ffmpeg_decode_failure_is_a_decode_error(tmp_path, monkeypatch):
     for decode in (media.audio_chunks, media.video_frames):
         with pytest.raises(media.DecodeError, match="decode failed"):
             list(decode(corrupt))
+
+
+@_SKIP_FFMPEG
+@pytest.mark.parametrize("rate, expected", [("10", 10.0), ("30000/1001", 30000 / 1001)])
+def test_frame_rate_is_the_average_frame_rate(tmp_path, rate, expected):
+    path = tmp_path / "rate.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi",
+                    "-i", f"testsrc=duration=1:size=160x120:rate={rate}", str(path)], check=True)
+    assert media.frame_rate(path) == pytest.approx(expected)
+
+
+@_SKIP_FFMPEG
+def test_frame_rate_of_a_file_without_video_fails_loudly(tmp_path):
+    path = tmp_path / "sound.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1",
+                    str(path)], check=True)
+    with pytest.raises(AssertionError, match="no video stream"):
+        media.frame_rate(path)

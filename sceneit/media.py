@@ -94,6 +94,19 @@ def video_size(path: Path | str) -> tuple[int, int]:
     return width, height
 
 
+def frame_rate(path: Path | str) -> float:
+    """Average frames per second of the first video stream (ffprobe avg_frame_rate).
+
+    The average, not r_frame_rate: on interlaced DVD video r_frame_rate is the
+    field rate (felix_busts_a_bubble: 60000/1001 against 30000/1001).
+    """
+    output = _ffprobe_stream(path, "v:0", "avg_frame_rate")
+    assert output, f"no video stream in {path}"
+    numerator, denominator = (int(v) for v in output.splitlines()[0].split("/"))
+    assert denominator > 0 and numerator > 0, f"no frame rate for {path}: {output!r}"
+    return numerator / denominator
+
+
 def scaled_width(source_width: int, source_height: int) -> int:
     """Width after scaling to VIDEO_HEIGHT with the aspect kept, rounded to even."""
     multiple = VIDEO_WIDTH_MULTIPLE
