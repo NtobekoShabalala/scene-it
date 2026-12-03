@@ -37,9 +37,8 @@ from sceneit.ingest import (  # noqa: E402
     raw_film_path,
 )
 from sceneit.manifest import MANIFEST_PATH, load_manifest  # noqa: E402
+from sceneit.realworld import PLAN_PATH, REALWORLD_DIR  # noqa: E402
 
-REALWORLD_DIR = Path("data/realworld")
-PLAN_PATH = REALWORLD_DIR / "plan.csv"
 
 # Negative films of this set, grouped: a group gets one clip per recipe, spread
 # over its files. Never indexed and never queried, so deliberately not in

@@ -123,3 +123,18 @@ def test_report_ends_with_help():
     assert lines[0] == ("milestone_report: x_dev_queries.csv split=dev queries=1 "
                         "positives=1 negatives=0")
     assert lines[-2] == "help[1]:"
+
+
+def test_negative_lines_group_by_a_given_key():
+    records = [_negative("a1", 30.0, audio_conf=STRONG), _negative("a2", 60.0)]
+    lines = mr.negative_lines(records, THRESHOLDS, key=lambda r: "group_x")
+    assert lines[1].startswith("  group_x,audio,1/2,")
+    assert lines[5].startswith("  all,audio,1/2,")
+
+
+def test_failure_and_branch_tables_take_a_name():
+    records = [_negative("n1", 30.0, audio_conf=STRONG)]
+    assert mr.failure_lines(records, THRESHOLDS, name="failures_rule_off")[0].startswith(
+        "failures_rule_off[2]{")
+    assert mr.branch_lines(records, THRESHOLDS, name="b")[0] == (
+        "b[6]{branch,positives,negatives}:")

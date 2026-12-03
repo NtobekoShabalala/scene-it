@@ -61,3 +61,16 @@ def test_a_missing_csv_is_an_error_on_stdout(tmp_path, capsys):
     code = dd.main([str(tmp_path / "none.csv"), "--manifest", str(manifest)])
     out = capsys.readouterr().out
     assert code == 1 and out.startswith("error: ") and "help[1]:" in out
+
+
+def test_without_film_images_judges_a_held_still_portrait_answer_as_before_experiment_7():
+    row = ManifestRow(Path("data/distorted/p.mp4"), "film_a", 10.0, "crop916o", True, "dev")
+    silent = PathResult(False, None, None, None, 100.0)
+    video = PathResult(True, "film_a", 10.2, 0.5, 50.0, line_valid=True, other_films=0.9,
+                       film_images=1)
+    record = QueryRecord(row=row, audio=silent, video=video, portrait=True)
+    on = dd.format_report(Path("q.csv"), [record], T).splitlines()
+    off = dd.format_report(Path("q.csv"), [record], T, rule_off=True).splitlines()
+    assert off[0] == "queries_csv: q.csv (film images ignored)"
+    assert "  p.mp4,ineligible/-,miss/-,miss/-/none,-" in on
+    assert "  p.mp4,ineligible/-,located/film_a,located/film_a/video_only,10.200" in off

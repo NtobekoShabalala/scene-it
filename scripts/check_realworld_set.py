@@ -15,8 +15,6 @@ queries (tests/test_check_realworld_set.py asserts it).
 from __future__ import annotations
 
 import argparse
-import csv
-import hashlib
 import math
 import re
 import subprocess
@@ -32,16 +30,18 @@ import realworld_plan as rp  # noqa: E402  (sibling script)
 from sceneit import media  # noqa: E402
 from sceneit.config import DURATION_TOLERANCE_S  # noqa: E402
 from sceneit.ingest import film_duration, raw_film_path  # noqa: E402
-from sceneit.manifest import MANIFEST_COLUMNS  # noqa: E402
-
-MANIFEST_PATH = rp.REALWORLD_DIR / "manifest.csv"
-CLIPS_DIR = rp.REALWORLD_DIR / "clips"
-CHECKSUMS_PATH = Path("docs/realworld_checksums.txt")
-
-# The project's manifest columns, then the spec's extra ones.
-EXTRA_COLUMNS = ("recipe", "speed", "orientation", "audio", "content", "notes")
-REALWORLD_COLUMNS = MANIFEST_COLUMNS + EXTRA_COLUMNS
-SPLIT = "realworld"
+from sceneit.realworld import (  # noqa: E402, F401  (moved there; names kept here)
+    CHECKSUMS_PATH,
+    CLIPS_DIR,
+    EXTRA_COLUMNS,
+    MANIFEST_PATH,
+    REALWORLD_COLUMNS,
+    SPLIT,
+    Row,
+    checksum_lines,
+    load_realworld_manifest,
+    sha256_of,
+)
 
 TITLE_CARD = "title_card"
 HARD_CONTENT = (TITLE_CARD, "held_still", "dark", "plain")
@@ -59,30 +59,8 @@ SIZE_TOLERANCE_PX = 2
 # Below one 16-bit step (1/32768 = -90.3 dBFS): nothing but digital silence.
 SILENCE_DBFS = -90.0
 DECODE_FRAMES = 5
-HASH_BLOCK_BYTES = 1 << 20
 # ffprobe's filter syntax gives other characters (: , ' [ space) a meaning.
 SAFE_NAME = re.compile(r"[A-Za-z0-9_.+-]+")
-
-
-@dataclass(frozen=True)
-class Row:
-    """One clip as listed in data/realworld/manifest.csv."""
-
-    path: Path
-    film_id: str
-    true_start_s: float | None  # None: not filled in yet
-    distortion_type: str
-    in_catalogue: bool
-    split: str
-    recipe: str
-    speed: float
-    orientation: str
-    audio: str
-    content: str
-
-    @property
-    def name(self) -> str:
-        return self.path.name
 
 
 @dataclass(frozen=True)
@@ -113,31 +91,6 @@ class SourceInfo:
 # ---------------------------------------------------------------------------
 # Reading
 # ---------------------------------------------------------------------------
-
-
-def load_realworld_manifest(path: Path) -> list[Row]:
-    """Every row of the real-world manifest; refuses any other header."""
-    with path.open(newline="") as fh:
-        reader = csv.DictReader(fh)
-        assert tuple(reader.fieldnames or ()) == REALWORLD_COLUMNS, (
-            f"manifest columns {reader.fieldnames} != {list(REALWORLD_COLUMNS)}")
-        return [_row(record) for record in reader]
-
-
-def _row(record: dict[str, str]) -> Row:
-    name = record["path"]
-    assert record["in_catalogue"] in ("true", "false"), f"{name}: in_catalogue not true/false"
-    try:
-        start = float(record["true_start_seconds"]) if record["true_start_seconds"] else None
-        speed = float(record["speed"])
-    except ValueError:
-        raise ValueError(f"{name}: true_start_seconds and speed must be numbers") from None
-    assert start is None or (math.isfinite(start) and start >= 0), (
-        f"{name}: bad true_start_seconds {start}")
-    assert math.isfinite(speed) and speed > 0, f"{name}: bad speed {speed}"
-    return Row(Path(name), record["film_id"], start, record["distortion_type"],
-               record["in_catalogue"] == "true", record["split"], record["recipe"], speed,
-               record["orientation"], record["audio"], record["content"])
 
 
 def _ffprobe(args: list[str], cwd: Path | None = None) -> str:
@@ -442,19 +395,6 @@ def check_all(rows: list[Row], plan: list[rp.PlanRow], sources: dict[str, Source
 # ---------------------------------------------------------------------------
 # Freezing and output
 # ---------------------------------------------------------------------------
-
-
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        while block := fh.read(HASH_BLOCK_BYTES):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def checksum_lines(paths: list[Path]) -> list[str]:
-    """'sha256  path', sorted by path (the format `shasum -a 256 -c` reads)."""
-    return [f"{sha256_of(p)}  {p.as_posix()}" for p in sorted(paths, key=lambda p: p.as_posix())]
 
 
 def summary_lines(rows: list[Row], infos: dict[Path, ClipInfo]) -> list[str]:

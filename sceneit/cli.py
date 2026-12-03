@@ -5,8 +5,8 @@ Subcommands:
     sceneit query <clip> [--db PATH] [--video-db PATH]
                   [--threshold FLOAT] [--video-threshold FLOAT]
                   [--portrait-threshold FLOAT] [--json]
-    sceneit evaluate --split {dev,test} [--milestone] [--seed N] [--db PATH]
-                     [--video-db PATH] [--manifest PATH]
+    sceneit evaluate --split {dev,test,realworld} [--milestone] [--sealed]
+                     [--seed N] [--db PATH] [--video-db PATH] [--manifest PATH]
                      [--threshold FLOAT] [--video-threshold FLOAT]
                      [--portrait-threshold FLOAT]
 
@@ -28,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sceneit import evaluate, fusion, query
+from sceneit import evaluate, fusion, query, realworld
 from sceneit.config import DEFAULT_SEED
 from sceneit.index import CONFIDENCE_THRESHOLD, DB_PATH, open_db
 from sceneit.video_index import (
@@ -60,9 +60,13 @@ _CLIP_HELP = {
 assert set(_CLIP_HELP) == set(query.CLIP_ERROR_CODES)
 
 
-def _print_error(message: str, fix: str) -> int:
-    """Print an AXI error with one help line; return exit code 1."""
+def _print_error(message: str, fix: str, problems: list[str] | None = None) -> int:
+    """Print an AXI error, its problems if any, and one help line; return exit code 1."""
     print(f"error: {message}")
+    if problems:
+        print(f"problems[{len(problems)}]:")
+        for problem in problems:
+            print(f"  {problem}")
     print("help[1]:")
     print(f"  {fix}")
     return 1
@@ -176,18 +180,66 @@ def _seed_everything(seed: int) -> None:
     np.random.seed(seed)
 
 
-def _evaluate_input_error(args: argparse.Namespace) -> int | None:
-    """Return exit code 1 (after printing why) if evaluate cannot start."""
+def _split_flag_error(args: argparse.Namespace) -> int | None:
+    """Exit code 1 if the split is held back and its flag is missing (or misused)."""
     if args.split == "test" and not args.milestone:
         return _print_error(
             "test split is reported only at milestones",
             "Run `sceneit evaluate --split test --milestone`",
         )
-    if not Path(args.manifest).exists():
+    if args.split == realworld.SPLIT and not args.sealed:
         return _print_error(
-            f"manifest not found at {args.manifest}",
+            "realworld split is queried once, as pre-registered",
+            "Run `sceneit evaluate --split realworld --sealed --seed <seed>`",
+        )
+    if args.sealed and args.split != realworld.SPLIT:
+        return _print_error(
+            f"--sealed is for --split realworld only, not {args.split}",
+            f"Run `sceneit evaluate --split {args.split}`",
+        )
+    return None
+
+
+def _realworld_spent() -> list[Path]:
+    """Query CSVs of earlier real-world runs: one existing means the set is spent."""
+    return sorted(evaluate.REPORTS_DIR.glob(f"*_{realworld.SPLIT}_queries.csv"))
+
+
+def _seal_error(manifest: Path) -> int | None:
+    """Exit code 1 unless the frozen real-world set is unchanged and unqueried."""
+    try:
+        rows = realworld.load_realworld_manifest(manifest)
+    except (AssertionError, ValueError, KeyError) as error:
+        return _print_error(f"{manifest} unreadable: {error}",
+                            f"Restore it: `git checkout -- {manifest}`")
+    problems = realworld.seal_errors(realworld.CHECKSUMS_PATH, manifest, rows)
+    if problems:
+        return _print_error(
+            f"real-world set does not match {realworld.CHECKSUMS_PATH}",
+            f"Restore the frozen files; check with `shasum -a 256 -c {realworld.CHECKSUMS_PATH}`",
+            problems)
+    spent = _realworld_spent()
+    if spent:
+        return _print_error(
+            f"real-world set is spent: already queried ({spent[0].as_posix()})",
+            "Report from that CSV: `scripts/realworld_report.py <queries_csv> --split realworld`")
+    return None
+
+
+def _evaluate_input_error(args: argparse.Namespace, manifest: Path) -> int | None:
+    """Return exit code 1 (after printing why) if evaluate cannot start."""
+    flag_error = _split_flag_error(args)
+    if flag_error is not None:
+        return flag_error
+    if not manifest.exists():
+        return _print_error(
+            f"manifest not found at {manifest}",
             "Run `scripts/build_clips.py` then `scripts/apply_distortions.py`",
         )
+    if args.split == realworld.SPLIT:
+        seal_error = _seal_error(manifest)
+        if seal_error is not None:
+            return seal_error
     missing = _missing_index(args)
     return None if missing is None else _print_error(*missing)
 
@@ -206,13 +258,14 @@ def _run_split(args: argparse.Namespace, rows) -> list[evaluate.QueryRecord]:
 
 def _evaluate(args: argparse.Namespace) -> int:
     """Run the evaluate subcommand.  Returns an exit code."""
-    input_error = _evaluate_input_error(args)
+    manifest = Path(args.manifest or evaluate.default_manifest(args.split))
+    input_error = _evaluate_input_error(args, manifest)
     if input_error is not None:
         return input_error
-    rows = evaluate.load_manifest(args.manifest, args.split)
+    rows = evaluate.load_split(manifest, args.split)
     if not rows:
         return _print_error(
-            f"queries: 0 in split={args.split} of {args.manifest}",
+            f"queries: 0 in split={args.split} of {manifest}",
             "Run `scripts/apply_distortions.py` to populate the manifest",
         )
     stamp = datetime.now().strftime(evaluate.REPORT_STAMP_FORMAT)
@@ -222,7 +275,8 @@ def _evaluate(args: argparse.Namespace) -> int:
 
     _seed_everything(args.seed)
     records = _run_split(args, rows)
-    evaluate.write_queries_csv(records, csv_path)
+    labels = evaluate.realworld_labels(manifest) if args.split == realworld.SPLIT else None
+    evaluate.write_queries_csv(records, csv_path, labels)
     thresholds = _thresholds(args)
     index_mb = {
         evaluate.AUDIO: evaluate.index_size_mb(args.db),
@@ -262,17 +316,23 @@ def _add_index_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _add_evaluate_parser(sub: argparse._SubParsersAction) -> None:
     e = sub.add_parser("evaluate", help="Run every manifest query in a split.")
-    e.add_argument("--split", required=True, choices=["dev", "test"])
+    e.add_argument("--split", required=True, choices=["dev", "test", realworld.SPLIT])
     e.add_argument(
         "--milestone",
         action="store_true",
         help="Required with --split test: test numbers are reported at milestones only.",
     )
+    e.add_argument(
+        "--sealed",
+        action="store_true",
+        help="Required with --split realworld: the frozen set is queried once, as "
+             "pre-registered; refused if any checksum differs or it was queried before.",
+    )
     e.add_argument("--seed", type=int, default=DEFAULT_SEED, help=f"(default: {DEFAULT_SEED})")
     e.add_argument(
         "--manifest",
-        default=str(evaluate.MANIFEST_PATH),
-        help=f"(default: {evaluate.MANIFEST_PATH})",
+        default=None,
+        help=f"(default: {evaluate.MANIFEST_PATH}; realworld: {realworld.MANIFEST_PATH})",
     )
     _add_index_arguments(e)
 

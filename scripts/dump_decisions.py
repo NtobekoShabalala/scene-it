@@ -7,7 +7,9 @@ Run from the project root, once before a counting-rule change and once after:
 
 For a change to how saved results are judged (task D-1): compare_decisions.py
 judges two CSVs under today's rule, so it cannot show a change of the rule.
-No clip is queried again. Printed, sorted by clip:
+No clip is queried again. With --without-film-images the run is judged with
+the two-film-images rule off (evaluate.without_film_images), as the code before
+experiment 7 judged it (task RW-4). Printed, sorted by clip:
 - decisions: per clip, the outcome on each path as compare_decisions.py writes
   it, and the fused start;
 - untested_audio: clips left out of the audio column (n = 0) whose audio path
@@ -52,9 +54,16 @@ def untested_audio_lines(records) -> list[str]:
                     for r in untested]
 
 
+RULE_OFF_NOTE = " (film images ignored)"
+
+
 def format_report(csv_path: Path, records,
-                  thresholds: fusion.Thresholds = fusion.DEFAULT_THRESHOLDS) -> str:
-    lines = [f"queries_csv: {csv_path.as_posix()}",
+                  thresholds: fusion.Thresholds = fusion.DEFAULT_THRESHOLDS,
+                  rule_off: bool = False) -> str:
+    if rule_off:
+        records = evaluate.without_film_images(records)
+    note = RULE_OFF_NOTE if rule_off else ""
+    lines = [f"queries_csv: {csv_path.as_posix()}{note}",
              f"thresholds: audio={thresholds.audio} landscape={thresholds.landscape} "
              f"portrait={thresholds.portrait}"]
     lines += untested_audio_lines(records)
@@ -68,12 +77,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("queries_csv", type=Path)
     parser.add_argument("--split", default="dev", choices=["dev", "test"])
     parser.add_argument("--manifest", default=evaluate.MANIFEST_PATH, type=Path)
+    parser.add_argument("--without-film-images", action="store_true",
+                        help="judge with the two-film-images rule off (before experiment 7)")
     args = parser.parse_args(argv)
     try:
         rows = evaluate.load_manifest(args.manifest, args.split)
         film_audio = evaluate.source_has_audio(row.film_id for row in rows)
         records = evaluate.read_queries_csv(args.queries_csv, rows, film_audio)
-        report = format_report(args.queries_csv, records)
+        report = format_report(args.queries_csv, records,
+                               rule_off=args.without_film_images)
     except (OSError, AssertionError, KeyError) as error:
         print(f"error: {error}")
         print("help[1]:\n  Pass a per-query CSV from `sceneit evaluate` on the same split")

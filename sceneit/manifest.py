@@ -34,6 +34,9 @@ class ManifestRow:
     distortion_type: str
     in_catalogue: bool
     split: str
+    # Playback speed against the source, when the manifest records it (the
+    # real-world set, sceneit.realworld); None: it follows from distortion_type.
+    speed: float | None = None
 
 
 def _parse_bool(text: str) -> bool:

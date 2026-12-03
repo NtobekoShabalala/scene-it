@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from sceneit import evaluate, fusion
+from sceneit import evaluate, fusion, realworld
 from sceneit.distort import SPEED_FACTOR
 from sceneit.index import ConfirmInfo
 from sceneit.voting import MAX_REFITS
@@ -670,3 +670,72 @@ def test_judged_score_is_the_fused_score_with_rejections_as_zero():
     none = PathResult(True, None, None, 0.0, 5.0)
     assert evaluate.judged_score(rec(none, False), VIDEO, t) == 0.0        # no film
     assert evaluate.judged_score(rec(ok, False), AUDIO, t) is None         # never saw the clip
+
+
+# --- real-world split (task RW-4) -----------------------------------------------
+
+
+def _realworld_row(start=12.5, recipe="R6", speed=0.8):
+    return realworld.Row(Path(f"data/realworld/clips/{recipe}_a.mp4"), "film_a", start, recipe,
+                         True, realworld.SPLIT, recipe, speed, "landscape", "original", "plain")
+
+
+def test_realworld_row_keeps_the_recipe_and_the_manifest_speed():
+    row = evaluate.realworld_row(_realworld_row())
+    assert row == ManifestRow(Path("data/realworld/clips/R6_a.mp4"), "film_a", 12.5, "R6",
+                              True, realworld.SPLIT, 0.8)
+
+
+def test_realworld_row_refuses_a_row_without_a_start():
+    with pytest.raises(AssertionError):
+        evaluate.realworld_row(_realworld_row(start=None))
+
+
+def test_load_split_reads_the_realworld_manifest(tmp_path):
+    path = tmp_path / "manifest.csv"
+    with path.open("w", newline="") as fh:
+        csv.writer(fh).writerows([realworld.REALWORLD_COLUMNS, [
+            "data/realworld/clips/R6_a.mp4", "film_a", "12.500", "R6", "true", "realworld",
+            "cc", "R6", "0.8", "landscape", "original", "plain", "notes"]])
+    assert evaluate.load_split(path, realworld.SPLIT) == [evaluate.realworld_row(_realworld_row())]
+    assert evaluate.realworld_labels(path) == {
+        "data/realworld/clips/R6_a.mp4": ("R6", "landscape", "original", "plain")}
+
+
+def test_default_manifest_per_split():
+    assert evaluate.default_manifest("dev") == evaluate.MANIFEST_PATH
+    assert evaluate.default_manifest(realworld.SPLIT) == realworld.MANIFEST_PATH
+
+
+def test_row_speed_prefers_the_manifest_speed():
+    assert evaluate.row_speed(_row(distortion="speed125p")) == SPEED_FACTOR
+    assert evaluate.row_speed(evaluate.realworld_row(_realworld_row())) == 0.8
+
+
+def test_speed_error_of_a_realworld_clip_is_against_its_manifest_speed():
+    row = evaluate.realworld_row(_realworld_row(start=10.0))
+    (summary, _) = evaluate.summarise([_record(row, speed=0.81)], AUDIO, THRESHOLDS)
+    assert summary.speed_errors == pytest.approx((0.01,))
+
+
+def test_queries_csv_with_realworld_labels_round_trips(tmp_path, probes):
+    row = evaluate.realworld_row(_realworld_row(start=10.0))
+    records = [_record(row, speed=0.8)]
+    labels = {row.path.as_posix(): ("R6", "landscape", "original", "plain")}
+    out = tmp_path / "q.csv"
+    evaluate.write_queries_csv(records, out, labels)
+    with out.open(newline="") as fh:
+        header, values = list(csv.reader(fh))
+    assert tuple(header) == evaluate.REALWORLD_QUERY_CSV_COLUMNS
+    assert values[-4:] == ["R6", "landscape", "original", "plain"]
+    assert evaluate.read_queries_csv(out, [row], {"film_a": True}) == records
+
+
+def test_without_film_images_switches_off_the_two_film_images_rule():
+    held_still = replace(_result(start=10.0), other_films=0.9, film_images=1)
+    record = _record(_row(), video=held_still, portrait=True, returned=None)
+    (off,) = evaluate.without_film_images([record])
+    assert not evaluate.decide(record, VIDEO, THRESHOLDS).accepted
+    assert evaluate.decide(off, VIDEO, THRESHOLDS).accepted
+    assert off.video.film_images is None and record.video.film_images == 1
+    assert replace(off, video=record.video) == record

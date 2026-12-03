@@ -2044,3 +2044,169 @@ Verdict:
 
 Failures: none. Proposal, not built: the audio threshold's noise set leaves these clips
 out, as before. Their scores are below the 0.001435 that set it, so it would not move.
+
+### 2026-12-03 — Real-world set: script-made edits, pre-registered
+
+Written and committed before any real-world clip is queried. The run happens once.
+Nothing is tuned, changed or re-run because of its results; problems go under Next in
+docs/status.md, and the numbers are reported as they come. Afterwards the set is spent.
+
+Code under test:
+- `sceneit/` at the commit of this entry ("Pre-register the real-world evaluation"), with
+  `sceneit/realworld.py` (the real-world reader and the seal check, moved from
+  `scripts/check_realworld_set.py`), `sceneit evaluate --split realworld --sealed`, the
+  manifest's speed in `ManifestRow.speed`, four label columns in the CSV,
+  `scripts/realworld_report.py` and tests. Matching, thresholds and fusion are those of
+  experiment 7 + D-1: `git diff 114c746 HEAD -- sceneit` shows only the RW-3 `clip_rng`
+  move and this task's reader, CSV columns, speed field and CLI flag.
+- **Pre-run check**, done just before the run and recorded with the results:
+  - `git status --short` is empty;
+  - `git diff --name-only 114c746 HEAD -- sceneit` lists only `cli.py`, `distort.py`,
+    `evaluate.py`, `manifest.py`, `realworld.py` and `seeding.py`;
+  - `shasum -a 256 -c docs/realworld_checksums.txt` gives 74 OK (evaluate checks the same
+    before it queries, and refuses on any difference);
+  - no `reports/*_realworld_queries.csv` and no `reports/*_realworld_evaluate.txt` exist
+    (nobody has queried the set; evaluate also refuses if such a CSV exists).
+- **Crash rule:** if the run stops before the queries CSV is written (a code fault, not a
+  result), only the fault is fixed. The fault is recorded here with its traceback, and
+  the run is started again. Nobody looks at partial output in between. The crashed run's
+  files are named here, and the re-run's pre-run check expects only those. Once the CSV
+  exists, the set is spent.
+
+Checks done before this commit (dev only; no real-world clip queried):
+- **Counting unchanged:** `scripts/rescore_queries.py --csv
+  reports/2026-11-30_1040_dev_queries.csv` prints byte-identical output before and after
+  this task's code.
+- **Rule off = the code before experiment 7:** `scripts/dump_decisions.py
+  reports/2026-11-30_0951_dev_queries.csv` (a run of the code before experiment 7; its
+  CSV has no film-image count) and `scripts/dump_decisions.py
+  reports/2026-11-30_1040_dev_queries.csv --without-film-images` differ only in the
+  `queries_csv:` line. All 918 decisions are identical
+  (`reports/2026-12-03_rw4_dev_decisions_0951.txt`,
+  `reports/2026-12-03_rw4_dev_decisions_1040_rule_off.txt`).
+  - Why it must hold: experiment 7 left every matcher value identical (918/918). It
+    added only `images_ok` to the portrait answer. With no count,
+    `fusion.enough_film_images` returns True, which is the answer before experiment 7.
+  - So one query run gives both "rule on" and "rule off".
+- **Analysis check:** `scripts/realworld_report.py reports/2026-11-30_1040_dev_queries.csv
+  --split dev` reproduces experiment 7 (`reports/2026-12-03_realworld_report_dev_check.txt`):
+  - video 298/315 rule on, 299/315 off; fused 311/315 both;
+  - one change: one_week_30.0s_crop916o_x23 video located → miss (cost), fused branch
+    agree → audio_only;
+  - 0 failures.
+
+Settings: unchanged from experiment 7 and D-1.
+- Thresholds: audio 0.0021525, landscape 0.075, portrait other_films 0.225;
+  `MIN_FILM_IMAGES = 2` for portrait.
+- Audio cascade on.
+- Indexes: `data/audio_index.db`, `data/video_index_stride4.db`.
+
+Command:
+- `caffeinate -i .venv/bin/sceneit evaluate --split realworld --sealed --seed 1234 >
+  reports/<stamp>_realworld_evaluate.txt 2> reports/<stamp>_realworld_stderr.txt`
+  (stderr: progress, and the traceback if it crashes);
+- then, from the CSV only:
+  `.venv/bin/python scripts/realworld_report.py <realworld_csv> --split realworld`.
+  "Rule off" is the same CSV re-scored with film images ignored
+  (`evaluate.without_film_images`).
+
+Seed: 1234
+
+Data: real, split == realworld, 72 clips, never queried.
+- 56 positives: 7 catalogue films × R1–R8.
+- 16 negatives: the felix_cat group (3 episodes, 8 clips) and nosferatu (8 clips),
+  never indexed and never queried.
+- Each clip is its own source span, so per clip = per segment. Clips of one film are
+  still not independent, so false accepts are also given per negative group.
+- Audio n: R2, R8 (muted, no audio stream) and the_immigrant's rows are n = 0.
+  R3/R5 are counted (expected 0, as dev `resound`).
+
+Honest notes:
+- **Script-made edits by the same project** that wrote the matcher: weaker evidence than
+  hand edits. The generator does not import the matcher's distortion code, but the same
+  people know what the matcher handles.
+- **Timing:**
+  - The record (docs/status.md, the task brief) is that the plan and the R2/R8 picks
+    were fixed before experiment 7 was designed:
+    - `plan.csv` with its 54 seeded starts was last written 2026-11-30 08:41;
+    - the 18 hand-picked R2/R8 scenes have contact sheets in `reports/realworld_picks/`,
+      dated 2026-11-30 09:24–09:26;
+    - experiment 7's run is `reports/2026-11-30_1040_dev_queries.csv`.
+  - Git times that morning are out of order (0f5705e, dated 10:36, is the parent of
+    24f9eef, dated 09:19), so they cannot confirm the order.
+  - The picks deliberately target what Tasks 1a-frames and 1b-measure found to give
+    wrong portrait votes: title cards, held-still, plain and dark frames
+    (docs/real_world_set.md).
+  - The clips were generated and frozen on 2026-12-03 (fa544f6), after experiment 7
+    and D-1.
+- **n is small:** 7 positives per recipe (7/7 = [0.646–1.000], 5/7 = [0.359–0.918]).
+  - 16 negatives: 0/16 bounds the false-accept rate only below 0.194;
+    per group, 0/8 only below 0.324.
+  - A recipe difference of one or two clips is noise.
+- **Clip lengths differ from dev** (10 s): R1–R5 and R7 are 8.1–27.2 s, R6 6.7–12.5 s,
+  R8 3.0–5.0 s (plan.csv).
+- **Encoding:** portrait clips are 1080×1920 (the crop is scaled up); landscape clips are
+  fitted into 1920×1080. All are re-encoded H.264 at CRF 23–28, AAC sound.
+- **New edits, no dev analogue:** pan, blurred-fit frame, strong grades, captions and
+  watermark, speeds 0.8/0.9/1.1/1.5, and music from silent-film scores.
+
+Expectations (from dev, experiment 7):
+- audio 1.000 on every distortion that keeps the sound, 210/210;
+- landscape video 175/175; portrait video 123/140 = 0.879;
+- resound audio 0/60;
+- 0 wrong films and 0 false accepts on every path.
+
+Ranges are counts of positives; the totals row is the sum of the rows:
+
+| recipe | audio (n) | video (n = 7) | fused (n = 7) | why |
+|---|---|---|---|---|
+| R1 pan, sound kept | 5–6 (6) | 4–7 | 6–7 | sound untouched (dev 1.000); each frame is still a 9:16 window, dev static crops 0.88–0.91; the_immigrant rests on video |
+| R2 muted portrait, hard | n = 0 | 1–5 | 1–5 | title cards, plain, dark and one held-still: low-texture pictures; held-still and static cards may fall to the two-film-images rule |
+| R3 portrait + music | 0 (6) | 4–7 | 4–7 | dev crop916o+grade+resound 31/35 = 0.886; music from unindexed scores should match nothing |
+| R4 blurred fit, sound kept | 5–6 (6) | 0–2 | 5–6 | no index window holds a shrunk whole frame over a blur; fused = audio; the_immigrant R4 (title card, no sound) expected a miss |
+| R5 strong grade + music | 0 (6) | 5–7 | 5–7 | the hash uses luma ordering; sepia and teal-orange keep luma, high contrast keeps its order; night darkens, and felix's R5 is a title card under night (most at risk). Dev grade 35/35 |
+| R6 speeds 0.8–1.5 | 3–6 (6) | 4–7 | 6–7 | speeds other than 1.25 are untested on both paths; 0.8 and 1.5 sit on the search range's edges (`SPEED_MIN/MAX`); tape speeds rely on step B, stretch on step A |
+| R7 captions + watermark | 5–6 (6) | 4–7 | 6–7 | sound untouched; text bands change the coarse luma picture somewhat (dev grade 35/35 as the nearest) |
+| R8 3–5 s muted, hard | n = 0 | 0–3 | 0–3 | short (15–25 frames at 5 fps), hard content, mostly static: the rule should turn some into "no match" |
+| all positives | 18–24 of 36 | 22–45 of 56 | 33–49 of 56 (0.59–0.88) | sums of the rows above |
+
+- **Wrong films and false accepts:** 0 hoped for on every path.
+  - The riskiest clips are:
+    - portrait felix_cat negatives (same series as felix_busts_a_bubble, where most
+      wrong dev votes landed);
+    - portrait clips without audio (R2, R3, R8);
+    - R3/R5 music matching an indexed film. Under D-1 such a match would reach the fused
+      answer, the_immigrant R3/R5 included.
+- **Rule on vs off:** off can only add video answers.
+  - Expected cost: 0–4 right portrait answers, most likely in R2/R8 (held-still and
+    static cards). Fused loses them only where no audio clears (R2, R3, R8,
+    the_immigrant R1).
+  - Caught: 0–2 portrait wrong films or false accepts. Dev never had one, so any catch is
+    the first evidence.
+- **Latency:** clips are longer and larger than dev.
+  - Audio median 1.0–2.0 s (dev 1084 ms).
+  - Video median 0.4–1.5 s (dev 451 ms).
+
+Counted as a failure worth a note (each gets a line under Next, no fix now):
+- any fused wrong film;
+- any false accept, on any path or fused;
+- fused recall below 0.60: fewer than 34 of 56 (0.60 × 56 = 33.6). This is near the
+  bottom of the expected range, 33/56 = 0.589;
+- any recipe at fused 0/7;
+- audio recall below 16/18 on R1, R4 and R7 together:
+  - these are the 18 clips that keep the film's sound at speed 1 (the_immigrant out);
+  - dev found every such clip, 210/210 (Wilson lower bound 0.982), so more than two
+    misses in 18 is a clear drop;
+  - this floor is stricter than the table's lowest sum for these rows (15), which
+    allows one miss per recipe;
+- median audio latency above 3 s.
+
+Reported:
+- everything `sceneit evaluate` prints;
+- everything `scripts/realworld_report.py` prints:
+  - recall and located recall by recipe, content and film/group;
+  - wrong films per film;
+  - rule on vs off, with every changed clip;
+  - every failure (rule on and off) and every fused miss, with both paths;
+  - false accepts per negative group;
+  - fusion branches and latency.

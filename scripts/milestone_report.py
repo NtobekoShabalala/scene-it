@@ -80,9 +80,9 @@ def failures(records, thresholds=THRESHOLDS) -> list[tuple[str, str, evaluate.Qu
     return found
 
 
-def failure_lines(records, thresholds=THRESHOLDS) -> list[str]:
+def failure_lines(records, thresholds=THRESHOLDS, name="failures") -> list[str]:
     found = failures(records, thresholds)
-    lines = [f"failures[{len(found)}]{{outcome,path,clip,true_film,audio,video,branch}}:"]
+    lines = [f"{name}[{len(found)}]{{outcome,path,clip,true_film,audio,video,branch}}:"]
     for outcome, path, r in found:
         audio = evaluate.path_answer(r, evaluate.AUDIO, thresholds)
         video = evaluate.path_answer(r, evaluate.VIDEO, thresholds)
@@ -108,19 +108,27 @@ def false_accept_counts(records, path: str, portrait: bool | None,
             evaluate.Proportion(len(bad_segments), len(segments)))
 
 
-def _films(records) -> list[str]:
-    return sorted({r.row.film_id for r in records if not r.row.in_catalogue}) + [ALL_FILMS]
+def film_of(record: evaluate.QueryRecord) -> str:
+    return record.row.film_id
+
+
+def _films(records, key=film_of) -> list[str]:
+    return sorted({key(r) for r in records if not r.row.in_catalogue}) + [ALL_FILMS]
 
 
 def _score_text(value: float | None) -> str:
     return "-" if value is None else f"{value:.4f}"
 
 
-def negative_lines(records, thresholds=THRESHOLDS) -> list[str]:
-    """Per negative film and group: clip and segment false accepts, highest score."""
+def negative_lines(records, thresholds=THRESHOLDS, key=film_of) -> list[str]:
+    """Per negative film and group: clip and segment false accepts, highest score.
+
+    key: what a record is grouped by (default its film; the real-world report
+    passes the negative group, so three Felix episodes count as one source).
+    """
     rows = []
-    for film in _films(records):
-        chosen = [r for r in records if film == ALL_FILMS or r.row.film_id == film]
+    for film in _films(records, key):
+        chosen = [r for r in records if film == ALL_FILMS or key(r) == film]
         for name, path, portrait in FA_GROUPS:
             per_clip, per_segment = false_accept_counts(chosen, path, portrait, thresholds)
             negatives = [r for r in chosen
@@ -135,9 +143,9 @@ def negative_lines(records, thresholds=THRESHOLDS) -> list[str]:
     return [header] + rows
 
 
-def branch_lines(records, thresholds=THRESHOLDS) -> list[str]:
+def branch_lines(records, thresholds=THRESHOLDS, name="fusion_branches") -> list[str]:
     counts = Counter(evaluate.fused_answer(r, thresholds).branch for r in records)
-    lines = [f"fusion_branches[{len(fusion.BRANCHES)}]{{branch,positives,negatives}}:"]
+    lines = [f"{name}[{len(fusion.BRANCHES)}]{{branch,positives,negatives}}:"]
     for branch in fusion.BRANCHES:
         pos = sum(1 for r in records if r.row.in_catalogue
                   and evaluate.fused_answer(r, thresholds).branch == branch)
@@ -205,7 +213,7 @@ def format_report(queries_csv: Path, split: str, records, compare_csv: Path | No
 
 
 def load(csv_path: Path, manifest: Path, split: str) -> list[evaluate.QueryRecord]:
-    rows = evaluate.load_manifest(manifest, split)
+    rows = evaluate.load_split(manifest, split)
     film_audio = evaluate.source_has_audio(row.film_id for row in rows)
     return evaluate.read_queries_csv(csv_path, rows, film_audio)
 

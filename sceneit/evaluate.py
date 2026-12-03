@@ -19,7 +19,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
-from sceneit import fusion, media, query
+from sceneit import fusion, media, query, realworld
 from sceneit.distort import SPEED_FACTOR
 from sceneit.index import ConfirmInfo
 from sceneit.ingest import raw_film_path
@@ -78,6 +78,12 @@ FILM_IMAGES_CSV_COLUMN = "video_film_images"
 
 # One row per query in reports/<date>_<HHMM>_<split>_queries.csv.
 QUERY_CSV_COLUMNS = EXP6_QUERY_CSV_COLUMNS + (FILM_IMAGES_CSV_COLUMN,)
+
+# The real-world split adds its manifest's labels, last (task RW-4), so the
+# CSV alone says what each clip was. Not needed to score: read back unused.
+REALWORLD_LABEL_CSV_COLUMNS = (
+    "manifest_recipe", "manifest_orientation", "manifest_audio", "manifest_content")
+REALWORLD_QUERY_CSV_COLUMNS = QUERY_CSV_COLUMNS + REALWORLD_LABEL_CSV_COLUMNS
 
 # Older layouts read_queries_csv still accepts: experiment 4b (no pair
 # votes; audio confidence was pair votes / hashes), experiment 4 (no refits),
@@ -216,6 +222,34 @@ class DistortionSummary:
 # ---------------------------------------------------------------------------
 
 
+def default_manifest(split: str) -> Path:
+    """Where a split's manifest lives: the real-world set keeps its own."""
+    return realworld.MANIFEST_PATH if split == realworld.SPLIT else MANIFEST_PATH
+
+
+def realworld_row(row: realworld.Row) -> ManifestRow:
+    """A real-world manifest row as evaluate counts it: the recipe is its
+    distortion type, and its playback speed comes from the manifest."""
+    assert row.true_start_s is not None, f"{row.name}: no true start"
+    assert row.split == realworld.SPLIT, f"{row.name}: split {row.split}"
+    assert row.distortion_type == row.recipe, f"{row.name}: distortion_type is not the recipe"
+    return ManifestRow(row.path, row.film_id, row.true_start_s, row.distortion_type,
+                       row.in_catalogue, row.split, row.speed)
+
+
+def load_split(manifest: Path | str, split: str) -> list[ManifestRow]:
+    """The rows of one split; the real-world split through its own reader."""
+    if split == realworld.SPLIT:
+        return [realworld_row(r) for r in realworld.load_realworld_manifest(Path(manifest))]
+    return load_manifest(manifest, split)
+
+
+def realworld_labels(manifest: Path | str) -> dict[str, tuple[str, str, str, str]]:
+    """Clip path -> (recipe, orientation, audio, content): REALWORLD_LABEL_CSV_COLUMNS."""
+    return {r.path.as_posix(): (r.recipe, r.orientation, r.audio, r.content)
+            for r in realworld.load_realworld_manifest(Path(manifest))}
+
+
 def source_has_audio(film_ids: Iterable[str]) -> dict[str, bool]:
     """Probe each source film in data/raw/ once: does it have an audio track?"""
     return {
@@ -302,6 +336,11 @@ def true_speed(distortion_type: str) -> float:
     return SPEED_FACTOR if speed_parts else 1.0
 
 
+def row_speed(row: ManifestRow) -> float:
+    """The clip's playback speed: the manifest's when recorded, else true_speed."""
+    return row.speed if row.speed is not None else true_speed(row.distortion_type)
+
+
 @dataclass(frozen=True)
 class Decision:
     """One path's (or the fusion's) verdict on one query, as counted."""
@@ -329,6 +368,16 @@ def judged_score(record: QueryRecord, path: str, thresholds: fusion.Thresholds) 
     if answer.film is None:
         return 0.0
     return query.judged_score(answer.score, answer.line_valid)
+
+
+def without_film_images(records: list[QueryRecord]) -> list[QueryRecord]:
+    """The same records with the two-film-images rule switched off.
+
+    A video result without a film-image count is judged as before experiment 7
+    (fusion.enough_film_images); nothing else changes, so this is how the code
+    before experiment 7 would decide the same query results.
+    """
+    return [replace(r, video=replace(r.video, film_images=None)) for r in records]
 
 
 def fused_answer(record: QueryRecord, thresholds: fusion.Thresholds) -> fusion.Fused:
@@ -376,7 +425,7 @@ def summarise_group(
     ]
     start_errors = tuple(abs(d.start_s - r.row.true_start_s) for r, d in film_correct_pairs)
     speed_errors = tuple(
-        abs(d.speed - true_speed(r.row.distortion_type))
+        abs(d.speed - row_speed(r.row))
         for r, d in film_correct_pairs
         if d.speed is not None
     )
@@ -488,16 +537,21 @@ def _confirm_from_csv(record: dict[str, str]) -> ConfirmInfo | None:
                           for name, parse, _ in CONFIRM_FIELDS})
 
 
-def write_queries_csv(records: list[QueryRecord], path: Path) -> None:
+def write_queries_csv(records: list[QueryRecord], path: Path,
+                      labels: dict[str, tuple[str, ...]] | None = None) -> None:
     """One row per query, columns QUERY_CSV_COLUMNS, in manifest order.
 
+    labels (realworld_labels): add REALWORLD_LABEL_CSV_COLUMNS, one entry per clip.
     Refuses to overwrite: every run keeps its own file.
     """
+    columns = QUERY_CSV_COLUMNS if labels is None else REALWORLD_QUERY_CSV_COLUMNS
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(QUERY_CSV_COLUMNS)
+        writer.writerow(columns)
         for r in records:
+            extra = () if labels is None else labels[r.row.path.as_posix()]
+            assert len(extra) == len(columns) - len(QUERY_CSV_COLUMNS), r.row.path
             writer.writerow([
                 r.row.path.as_posix(),
                 r.row.film_id,
@@ -515,6 +569,7 @@ def write_queries_csv(records: list[QueryRecord], path: Path) -> None:
                 _blank_if_bool(r.video.line_valid),
                 _blank_if_none(r.video.other_films, ".6f"),
                 _blank_if_none(r.video.film_images),
+                *extra,
             ])
 
 
@@ -555,7 +610,8 @@ def read_queries_csv(
     Each CSV row is joined to its manifest row by clip path. Eligibility and
     orientation are re-derived exactly as run_query derives them (source-film
     audio, ffprobe of the clip), so a saved run can be re-scored under a new
-    counting rule. Accepts the current columns and the older layouts
+    counting rule. Accepts the current columns, the real-world ones
+    (REALWORLD_QUERY_CSV_COLUMNS, labels unused) and the older layouts
     (EXP6_, EXP5_, EXP4C_, EXP4B_, EXP4_, PRE_SPEED_ and LEGACY_QUERY_CSV_COLUMNS).
     """
     by_path = {row.path.as_posix(): row for row in rows}
@@ -565,6 +621,7 @@ def read_queries_csv(
         columns = tuple(reader.fieldnames or ())
         assert columns in (
             QUERY_CSV_COLUMNS,
+            REALWORLD_QUERY_CSV_COLUMNS,
             EXP6_QUERY_CSV_COLUMNS,
             EXP5_QUERY_CSV_COLUMNS,
             EXP4C_QUERY_CSV_COLUMNS,

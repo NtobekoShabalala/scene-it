@@ -8,10 +8,11 @@ so these tests need no ffmpeg and no real index.
 import csv
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
-from sceneit import cli, evaluate, media, query
+from sceneit import cli, evaluate, media, query, realworld
 from sceneit.index import QueryResult
 
 AUDIO_HIT = QueryResult(film_id="film_a", start_s=10.25, confidence=0.5, line_valid=True)
@@ -153,6 +154,84 @@ def test_evaluate_refuses_test_split_without_milestone(workspace, monkeypatch, c
     code, out = _run(monkeypatch, capsys, "evaluate", "--split", "test")
     assert code == 1
     assert out.startswith("error: test split is reported only at milestones\nhelp[1]:")
+
+
+# --- the sealed real-world split (task RW-4) ----------------------------------
+
+REALWORLD_CLIP = "data/realworld/clips/R6_a.mp4"
+CHECKSUMS = "docs/realworld_checksums.txt"
+
+
+@pytest.fixture
+def realworld_workspace(workspace):
+    """The dev workspace plus a frozen one-clip real-world set."""
+    clip = workspace / REALWORLD_CLIP
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"clip")
+    manifest = workspace / "data/realworld/manifest.csv"
+    with manifest.open("w", newline="") as fh:
+        csv.writer(fh).writerows([realworld.REALWORLD_COLUMNS, [
+            REALWORLD_CLIP, "film_a", "10.0", "R6", "true", "realworld", "cc", "R6", "0.8",
+            "landscape", "original", "plain", "gen v1"]])
+    (workspace / "data/realworld/plan.csv").write_text("plan\n")
+    (workspace / "docs").mkdir()
+    frozen = realworld.checksum_lines([Path("data/realworld/manifest.csv"),
+                                       Path("data/realworld/plan.csv"), Path(REALWORLD_CLIP)])
+    (workspace / CHECKSUMS).write_text("\n".join(frozen) + "\n")
+    return workspace
+
+
+def _evaluate_realworld(monkeypatch, capsys, *flags):
+    return _run(monkeypatch, capsys, "evaluate", "--split", "realworld", *flags, *DB_ARGS)
+
+
+def test_evaluate_refuses_realworld_without_sealed(realworld_workspace, monkeypatch, capsys):
+    code, out = _evaluate_realworld(monkeypatch, capsys)
+    assert code == 1
+    assert out == ("error: realworld split is queried once, as pre-registered\nhelp[1]:\n"
+                   "  Run `sceneit evaluate --split realworld --sealed --seed <seed>`\n")
+
+
+def test_evaluate_refuses_sealed_on_another_split(realworld_workspace, monkeypatch, capsys):
+    code, out = _run(monkeypatch, capsys, "evaluate", "--split", "dev", "--sealed", *DB_ARGS,
+                     "--manifest", "manifest.csv")
+    assert code == 1
+    assert out.startswith("error: --sealed is for --split realworld only, not dev\nhelp[1]:")
+
+
+def test_evaluate_refuses_realworld_when_a_checksum_differs(realworld_workspace, monkeypatch,
+                                                            capsys):
+    (realworld_workspace / REALWORLD_CLIP).write_bytes(b"clip, edited")
+    code, out = _evaluate_realworld(monkeypatch, capsys, "--sealed")
+    assert code == 1
+    assert out.splitlines()[:4] == [
+        f"error: real-world set does not match {CHECKSUMS}",
+        "problems[1]:",
+        f"  {REALWORLD_CLIP}: sha256 differs from {CHECKSUMS}",
+        "help[1]:",
+    ]
+    assert not (realworld_workspace / "reports").exists()
+
+
+def test_evaluate_refuses_a_spent_realworld_set(realworld_workspace, monkeypatch, capsys):
+    earlier = realworld_workspace / "reports/2026-12-03_1200_realworld_queries.csv"
+    earlier.parent.mkdir()
+    earlier.write_text("")
+    code, out = _evaluate_realworld(monkeypatch, capsys, "--sealed")
+    assert code == 1
+    assert out.startswith("error: real-world set is spent: already queried "
+                          "(reports/2026-12-03_1200_realworld_queries.csv)\nhelp[1]:")
+
+
+def test_evaluate_realworld_writes_the_manifest_labels(realworld_workspace, monkeypatch, capsys):
+    code, out = _evaluate_realworld(monkeypatch, capsys, "--sealed")
+    assert code == 0
+    assert out.startswith("evaluate: split=realworld seed=1234 queries=1 ")
+    (csv_path,) = (realworld_workspace / "reports").glob("*_realworld_queries.csv")
+    with csv_path.open(newline="") as fh:
+        header, values = list(csv.reader(fh))
+    assert tuple(header) == evaluate.REALWORLD_QUERY_CSV_COLUMNS
+    assert values[0] == REALWORLD_CLIP and values[-4:] == ["R6", "landscape", "original", "plain"]
 
 
 def test_evaluate_missing_audio_index_is_an_error(workspace, monkeypatch, capsys):

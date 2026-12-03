@@ -523,6 +523,8 @@ n = 0 gives no interval and is printed `n/a`.
 - False-accept: negative clip (`in_catalogue=false`), accepted. n = negatives.
 - Start error: mean |returned − true start| on correct matches only
   (film-correct, whether or not located).
+- Speed error: against the manifest's `speed` when it records one (the real-world
+  set, `evaluate.row_speed`, task RW-4), else against the speed in `distortion_type`.
 - Located recall (from 2026-11-28, after experiment 2): film recall plus
   |start error| ≤ `START_TOLERANCE_S = 2.0` s. Reason: close enough to find the
   scene; chosen before looking at per-clip start errors. Film recall is still
