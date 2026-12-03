@@ -2210,3 +2210,178 @@ Reported:
   - every failure (rule on and off) and every fused miss, with both paths;
   - false accepts per negative group;
   - fusion branches and latency.
+
+#### Results (2026-12-03, run once; not tuned on)
+
+Pre-run check (2026-12-03 11:44:59, on `0730bc9`, the pre-registration commit):
+- `git status --short` empty;
+- `git diff --name-only 114c746 HEAD -- sceneit` gives exactly `cli.py`, `distort.py`,
+  `evaluate.py`, `manifest.py`, `realworld.py`, `seeding.py`;
+- `shasum -a 256 -c docs/realworld_checksums.txt`: 74 OK, 0 not OK;
+- no `reports/*_realworld_queries.csv`, no `reports/*_realworld_evaluate.txt`.
+
+Passed.
+
+Run: `caffeinate -i .venv/bin/sceneit evaluate --split realworld --sealed --seed 1234`,
+11:45–11:47, exit 0, 72 queries. No crash, so the crash rule was not used.
+- evaluate stdout: `reports/2026-12-03_1145_realworld_evaluate.txt`;
+- stderr (progress lines only): `reports/2026-12-03_1145_realworld_stderr.txt`;
+- per-query rows: `reports/2026-12-03_1145_realworld_queries.csv` (72 rows);
+- `.venv/bin/python scripts/realworld_report.py reports/2026-12-03_1145_realworld_queries.csv --split realworld`
+  → `reports/2026-12-03_1145_realworld_report.txt`.
+
+Recall per recipe, rule on, with the pre-registered range under each cell. Located recall
+equals film recall in every cell of every table (recipe, content, film).
+
+| recipe | audio | expected | video (n = 7) | expected | fused (n = 7) | expected |
+|---|---|---|---|---|---|---|
+| R1 pan, sound kept | 6/6 1.000 [0.610–1.000] | 5–6 | 7/7 1.000 [0.646–1.000] | 4–7 | 7/7 1.000 [0.646–1.000] | 6–7 |
+| R2 muted portrait, hard | n = 0 | n = 0 | 5/7 0.714 [0.359–0.918] | 1–5 | 5/7 0.714 [0.359–0.918] | 1–5 |
+| R3 portrait + music | 0/6 0.000 [0.000–0.390] | 0 | 6/7 0.857 [0.487–0.974] | 4–7 | 6/7 0.857 [0.487–0.974] | 4–7 |
+| R4 blurred fit, sound kept | 6/6 1.000 [0.610–1.000] | 5–6 | 0/7 0.000 [0.000–0.354] | 0–2 | 6/7 0.857 [0.487–0.974] | 5–6 |
+| R5 strong grade + music | 0/6 0.000 [0.000–0.390] | 0 | 7/7 1.000 [0.646–1.000] | 5–7 | 7/7 1.000 [0.646–1.000] | 5–7 |
+| R6 speeds 0.8–1.5 | 6/6 1.000 [0.610–1.000] | 3–6 | 7/7 1.000 [0.646–1.000] | 4–7 | 7/7 1.000 [0.646–1.000] | 6–7 |
+| R7 captions + watermark | 6/6 1.000 [0.610–1.000] | 5–6 | 7/7 1.000 [0.646–1.000] | 4–7 | 7/7 1.000 [0.646–1.000] | 6–7 |
+| R8 3–5 s muted, hard | n = 0 | n = 0 | 3/7 0.429 [0.158–0.750] | 0–3 | 3/7 0.429 [0.158–0.750] | 0–3 |
+| all | 24/36 0.667 [0.503–0.798] | 18–24 | 42/56 0.750 [0.623–0.845] | 22–45 | 48/56 **0.857 [0.743–0.926]** | 33–49 |
+
+By content (rule on):
+
+| content | audio | video | fused |
+|---|---|---|---|
+| dark | 0/2 0.000 [0.000–0.658] | 4/4 1.000 [0.510–1.000] | 4/4 1.000 [0.510–1.000] |
+| held_still | n = 0 | 1/4 0.250 [0.046–0.699] | 1/4 0.250 [0.046–0.699] |
+| normal | 21/29 0.724 [0.543–0.853] | 25/32 0.781 [0.612–0.890] | 31/32 0.969 [0.843–0.994] |
+| plain | 2/3 0.667 [0.208–0.939] | 5/6 0.833 [0.436–0.970] | 5/6 0.833 [0.436–0.970] |
+| title_card | 1/2 0.500 [0.095–0.905] | 7/10 0.700 [0.397–0.892] | 7/10 0.700 [0.397–0.892] |
+
+The audio misses under dark, normal and title_card are the R3/R5 music clips, which are
+expected to miss.
+
+By film (rule on). Each film's two audio misses are its R3 and R5 music clips:
+
+| film | audio | video | fused |
+|---|---|---|---|
+| big_buck_bunny | 4/6 0.667 [0.300–0.903] | 5/8 0.625 [0.306–0.863] | 6/8 0.750 [0.409–0.929] |
+| cosmos_laundromat | 4/6 | 7/8 0.875 [0.529–0.978] | 8/8 1.000 [0.676–1.000] |
+| felix_busts_a_bubble | 4/6 | 6/8 0.750 [0.409–0.929] | 7/8 0.875 [0.529–0.978] |
+| one_week | 4/6 | 5/8 0.625 [0.306–0.863] | 6/8 0.750 [0.409–0.929] |
+| tears_of_steel | 4/6 | 6/8 0.750 | 7/8 0.875 |
+| the_immigrant | n = 0 | 6/8 0.750 | 6/8 0.750 |
+| the_skeleton_dance | 4/6 | 7/8 0.875 | 8/8 1.000 |
+
+Wrong films and false accepts (rule on):
+- **wrong films: audio 1/36 = 0.028 [0.005–0.142]**, video 0/56, fused 0/56 [0.000–0.064].
+  The one is one_week_R5.
+  - Its replacement music is felix_cat_two_lip_time 188.1 s + 18.2 s: a negative Felix
+    episode, never indexed.
+  - Audio named the indexed felix_busts_a_bubble @107.9, confidence 0.00956, 4.4× the audio
+    threshold.
+  - Landscape video named one_week @352.9, confidence 0.978, 13.0× the landscape threshold.
+    Fusion took the larger ratio (`disagree_video`), so the fused answer is right.
+- **false accepts: 0 on every path**, fused 0/16 = 0.000 [0.000–0.194]; audio 0/12, video
+  landscape 0/6, video portrait 0/10. Per group:
+  - felix_cat: 0/8 fused [0.000–0.324]. Highest judged scores: audio 0.0003, landscape
+    0.0217, **portrait 0.3162**. That portrait score is above the 0.225 threshold; only the
+    two-film-images rule stopped it (see below).
+  - nosferatu: 0/8 fused [0.000–0.324]. Highest: audio 0.0003, landscape 0.0000,
+    portrait 0.0253.
+
+Rule on vs off (the same CSV; off = film images ignored):
+
+| | rule on | rule off |
+|---|---|---|
+| video recall | 42/56 0.750 [0.623–0.845] | 47/56 0.839 [0.722–0.913] |
+| fused recall | 48/56 0.857 [0.743–0.926] | 53/56 0.946 [0.854–0.982] |
+| fused wrong films | 0/56 | 0/56 |
+| fused false accepts | 0/16 | 1/16 |
+
+Every changed clip. Video and fused change together on each; audio never changes. All
+these clips are muted portrait clips with 1 film image:
+
+| clip | content | rule on | rule off | other_films | kind |
+|---|---|---|---|---|---|
+| big_buck_bunny_R8 | held_still | miss | located | 1.0000 | cost |
+| tears_of_steel_R8 | held_still | miss | located | 1.0000 | cost |
+| felix_busts_a_bubble_R8 | plain | miss | located | 0.7530 | cost |
+| one_week_R8 | title_card | miss | correct, start 6.4 s off | 0.6000 | cost |
+| the_immigrant_R2 | held_still | miss | located | 0.9898 | cost |
+| felix_cat_in_the_swim_R2 (negative) | held_still | true reject | **false accept**, the_immigrant @591.0 | 0.3162 | caught |
+
+By recipe, the cost is R8 4/7 and R2 1/7. By content, held_still is 1/4 with the rule
+on and 4/4 off.
+
+Fusion branches. Rule on: audio_only 6, video_only 23, agree 18, disagree_audio 0,
+disagree_video 1, none 8 positives + 16 negatives. Rule off: video_only 28 positives
++ 1 negative, none 3 + 15; the rest are unchanged.
+
+Every fused miss (rule on), with both paths:
+
+| clip | audio | video (score / film images) | why |
+|---|---|---|---|
+| big_buck_bunny_R8, tears_of_steel_R8, felix_busts_a_bubble_R8, one_week_R8, the_immigrant_R2 | muted | right film, 1 film image | the rule (table above) |
+| big_buck_bunny_R3 | music, 0.0003 (below threshold) | big_buck_bunny @291.8 (true 291.8), other_films 0.1667 / 7 | portrait score below 0.225 |
+| one_week_R2 | muted | one_week @73.1 (true 71.5), other_films 0.1961 / 1 | portrait score below 0.225 (and the rule) |
+| the_immigrant_R4 | no sound | the_immigrant @41.0, 0.0208 / 1 | blurred fit, as expected |
+
+Start error (film-correct, mean): audio 0.008 s, video 0.117 s, fused 0.058 s; R8 video
+0.324 s. Speed error (mean): R6 audio 0.0001 (n = 6), video 0.0157 (n = 7); R8 video
+0.0709 (n = 3).
+
+Latency (median / p90 ms):
+- audio, all 72: 433.1 / 2227.9, by route:
+  - cascade (n = 20): 310.2 / 514.0;
+  - step B ran (n = 30): 1589.7 / 2912.0;
+  - not queried (no audio stream, n = 22): 75.8 / 82.3;
+- video: 691.0 / 1576.5.
+
+Index: audio 236.0 MB, video 91.7 MB (unchanged). Audio gave no hashes for 12 positives
+and 4 negatives: the muted R2/R8 clips of films with sound, which count as audio n = 0.
+Fit rejected: audio 0, video 8. Refit capped: audio 13, video 5.
+
+Verdict against each pre-registered expectation:
+
+| expectation | result | verdict |
+|---|---|---|
+| per-recipe ranges (24 cells) | all 24 inside; of the 20 cells with a range (4 are fixed: n = 0 or 0), 17 at its top; below the top: R3 video and fused 6 of 4–7, R4 video 0 of 0–2 | met; the ranges were cautious |
+| totals: audio 18–24 of 36, video 22–45, fused 33–49 of 56 | 24, 42, 48 | met |
+| 0 wrong films on every path | audio 1/36 (one_week_R5); video 0/56; fused 0/56 | **not met on audio**; met on video and fused |
+| 0 false accepts on every path | 0/16 fused, 0 on every path | met with the rule; without it, 1 |
+| rule cost 0–4 right portrait answers | 5 (four R8, one R2) | **not met** (one more) |
+| rule caught 0–2 | 1 (felix_cat_in_the_swim_R2) | met; the first catch outside dev |
+| audio median 1.0–2.0 s | 433 ms | **not met (faster)**: 22 of 72 clips have no audio stream (76 ms); clips with sound take 310 ms (cascade) or 1590 ms (step B) |
+| video median 0.4–1.5 s | 691 ms | met |
+
+Failures worth a note (pre-registered criteria): none triggered.
+- any fused wrong film: no (0/56).
+- any false accept, any path or fused: no.
+- fused recall below 0.60: no (0.857).
+- any recipe at fused 0/7: no (lowest R8, 3/7).
+- audio below 16/18 on R1, R4, R7: no (18/18).
+- median audio latency above 3 s: no (433 ms).
+
+Beyond the criteria, two things the run shows (proposals in docs/status.md, Next; none
+built):
+- **Music from a film outside the catalogue can name a film inside it.** felix_cat
+  episode music named felix_busts_a_bubble at 4.4× the audio threshold.
+  - The fused answer was right only because the clip's landscape video was stronger.
+    The same music under a portrait clip with weak video would give a fused wrong film.
+  - In effect, this is an audio false accept for the felix_cat source. The negative
+    counts cannot show it, because the music sits under a positive clip.
+  - A shared score between the Felix episodes is a possible cause; it was not checked.
+- **The two-film-images rule cost 5 right answers and stopped 1 false accept.**
+  - All 6 changed clips are muted portrait clips of one still picture. The video path
+    cannot tell a still picture of the right film from one of another film.
+  - Without audio, nothing else separates them.
+
+What this does and does not show:
+- Script-made edits of the catalogue films are found: fused 0.857 [0.743–0.926].
+  Every recipe whose clips keep sound or moving picture is 6/7 or 7/7. The misses are
+  muted still or low-texture portrait clips, one blurred fit without sound, and one
+  portrait clip with music.
+- Speeds 0.8–1.5 (R6) were found on both paths (6/6 audio, 7/7 video), though only 7
+  clips; the search-range edges held here.
+- With 7 clips per recipe and 16 negatives, no recipe difference of one or two clips
+  means anything. A false-accept rate of up to 0.194 per clip is consistent with 0/16.
+- These are edits made by this project's own script, not hand edits. The set is now
+  spent.

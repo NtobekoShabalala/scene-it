@@ -245,10 +245,54 @@
     true start is then off by up to 0.33 s, inside `START_TOLERANCE_S = 2.0`, but it
     biases mean start error for that film. Proposal: measure the effect on dev from the
     saved CSVs before deciding whether to re-cut (the test split is spent either way).
-  - **Next:** RW-4, pre-register and run the real-world evaluation once
-    (`evaluate --split realworld` is not built yet). Note for the
-    pre-registration: the plan and R2/R8 picks predate experiment 7, but the
-    freeze came after it.
+  - **Next:** RW-4 (done, below).
+- Task RW-4 (2026-12-03): real-world evaluation, pre-registered and run once. **The
+  real-world set is spent.** Results committed with this entry.
+  - **Pre-registration:** committed as `0730bc9` ("Pre-register the real-world
+    evaluation"), with the code under test. The entry is "Real-world set: script-made
+    edits, pre-registered" in docs/experiments.md, with results under it.
+  - **Code (in 0730bc9):**
+    - `sceneit/realworld.py`: the real-world reader and checksum helpers, moved
+      unchanged from `scripts/check_realworld_set.py`, which imports them back. Checker
+      output was identical before and after. New here: `read_checksums` and
+      `seal_errors`.
+    - `sceneit evaluate --split realworld --sealed`. It refuses:
+      - without `--sealed`, and `--sealed` on another split;
+      - on any checksum problem (each one listed);
+      - when a `reports/*_realworld_queries.csv` already exists.
+    - The CSV gains `manifest_recipe/orientation/audio/content`.
+    - `ManifestRow.speed` and `evaluate.row_speed`: R6 speed error is measured against
+      the manifest's speed.
+    - `evaluate.load_split`, `evaluate.without_film_images` (rule off).
+    - `scripts/realworld_report.py` (new).
+    - `milestone_report.negative_lines(key=)`, `failure_lines(name=)`,
+      `branch_lines(name=)`; `milestone_report.load` uses `load_split`.
+    - `dump_decisions.py --without-film-images`.
+    - Suite 937 → 974 passed.
+  - **Checks before the commit (dev only):** rescoring the 1040 dev CSV is byte-identical
+    before and after. With the rule off, the 1040 CSV gives the same 918 decisions as
+    the 0951 CSV from the code before experiment 7. The report reproduces experiment 7
+    (`reports/2026-12-03_realworld_report_dev_check.txt`).
+  - **Run:** 2026-12-03 11:45–11:47, exit 0, 72 queries, no crash.
+    - Pre-run check passed: clean tree, 6 expected `sceneit/` files, 74 checksums OK,
+      no earlier real-world report.
+    - Files: `reports/2026-12-03_1145_realworld_{evaluate.txt,stderr.txt,queries.csv,report.txt}`.
+  - **Results:**
+    - fused 48/56 = 0.857 [0.743–0.926]; video 42/56; audio 24/36.
+    - fused wrong films 0/56; false accepts 0/16 on every path.
+    - Every recipe is inside its pre-registered range, and no failure criterion fired.
+  - **Not met:**
+    - audio wrong film 1/36 (one_week_R5; music from felix_cat_two_lip_time named
+      felix_busts_a_bubble at 4.4× the audio threshold; fusion chose video, 13.0×);
+    - rule cost 5 (expected 0–4);
+    - audio median 433 ms (expected 1.0–2.0 s; 22 of 72 clips have no audio stream).
+  - **Rule on vs off:** fused 48/56 vs 53/56; false accepts 0/16 vs 1/16.
+    - The 5 lost: big_buck_bunny_R8, tears_of_steel_R8, felix_busts_a_bubble_R8,
+      one_week_R8, the_immigrant_R2.
+    - The 1 caught: felix_cat_in_the_swim_R2 → the_immigrant, other_films 0.316.
+    - All 6 are muted portrait clips with 1 film image.
+  - **Next:** the user reviews the results and decides on a commit. Proposals are under
+    Next; none is built.
 - Step F3 (speed-ups that keep every decision): F3a (b53d9ad), F3b (834afc7) and
   F3c (14112fe, experiment 6c) committed.
 - Milestone 1 test run (2026-11-29): pre-registered and committed (664d15c, with
@@ -382,6 +426,21 @@
   - `docs/notes.md`: the stale "Accepted" counting rule now describes today's thresholds.
 
 ## Next
+- From the real-world run (RW-4; future work, nothing changed because of it; the set is
+  spent, so any change needs a new held-out set to be judged):
+  - **Music from outside the catalogue named a catalogue film on audio:**
+    - one_week_R5's music is felix_cat_two_lip_time 188.1 s; audio named
+      felix_busts_a_bubble @107.9 at 0.00956 (4.4× the threshold);
+    - a portrait clip with weak video would have been a fused wrong film;
+    - to study on dev: whether the Felix episodes share score music, and what audio
+      noise from music of a related unindexed film looks like (dev negatives are
+      films, not soundtracks laid under catalogue pictures).
+  - **The two-film-images rule:** 5 right muted portrait answers lost, 1 false accept
+    stopped, all 6 with one still picture. A study (dev only) could ask whether another
+    signal separates a held-still picture of the right film from one of another film.
+  - **Small output issue, outside RW-4:** `sceneit evaluate`'s closing help lines are
+    the same for every split. After a real-world run they suggest
+    `sceneit evaluate --split test --milestone`. Proposal: per-split help lines.
 - Proposed from experiment 7 (not built): `rescore_queries.py` prints a note when a CSV has
   no `video_film_images` (it is then judged without the rule).
 - Phone-rotation handling in `media.video_size` (needed before the GUI accepts phone
