@@ -8,6 +8,24 @@ phones, re-soundtracked, filtered, sped up, captioned.
 
 Status: agreed 2026-11-30 (72 clips: full recipes, 2 negative films). Nothing has been cut yet.
 
+## Change 2026-12-03: clips made by a script (version 1)
+The user has no disk space for a video editor, and wants a working version 1
+first. So the 72 clips are made by a script, from the same plan, manifest and
+hand-picked R2/R8 scenes. Hand-edited clips are deferred to a later field test.
+- Generator: `scripts/make_realworld_clips.py`, its own code (ffmpeg filter
+  graphs). It must not import `sceneit.distort` or any matching code, so the
+  edits are not the ones the matcher was tuned on.
+- Every edit parameter (pan path, blur strength, grade preset, caption text and
+  placement, R6 pitch kept or not, encoder quality, music excerpt) is chosen by
+  seed 1234 per clip and written into the manifest's `notes` before any query.
+- Replacement music (R3, R5): excerpts of the musical scores of the two
+  non-indexed films (the Felix the Cat episodes, nosferatu), taken from parts
+  not used by any negative clip. Not the dev/test resound tracks.
+- Results are reported as "script-made real-world edits": weaker evidence than
+  hand edits, because the same project wrote both the matcher and the edits.
+- Everything below (recipes, sealing, checks, freeze) still applies. Where it
+  says "the user", read "the generator".
+
 ## Sealing rules (non-negotiable)
 - Nobody runs the matcher (`sceneit query`, `sceneit evaluate`, any measure
   script) on these clips until their evaluation is pre-registered in
