@@ -1,0 +1,68 @@
+/* App layout on top of the design system's component styles. */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { color-scheme: light; }
+body { min-height: 100vh; }
+button { font: inherit; }
+img { max-width: 100%; }
+
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+.page { flex: 1; width: 100%; max-width: 1400px; padding: var(--space-8) var(--space-14) var(--space-14); display: flex; flex-direction: column; gap: var(--space-12); }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-6); }
+.stack { display: flex; flex-direction: column; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* App bar extras */
+.si-status--offline .si-dot { background: var(--saffron); }
+
+/* Ready */
+.ready__intro { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-8); }
+.ready__drop { grid-column: 7 / span 6; }
+.page--dragging .si-drop { border: 2px solid var(--green); background: var(--green-wash); }
+
+/* Processing */
+.processing__head { grid-column: span 9; display: flex; flex-direction: column; gap: 20px; }
+.processing__clip { grid-column: 11 / span 2; }
+.processing__foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); padding-top: 20px; flex-wrap: wrap; }
+
+/* Result */
+.result__verdict { grid-column: span 7; display: flex; flex-direction: column; gap: 28px; }
+.result__frame { grid-column: 8 / span 5; }
+.result__nomatch { grid-column: span 8; display: flex; flex-direction: column; gap: 28px; }
+.result__clip { grid-column: 9 / span 4; }
+.frame-img { display: block; width: 100%; aspect-ratio: 4 / 3; background: var(--frame); border-radius: var(--radius-gate); object-fit: contain; }
+.frame-img--portrait { aspect-ratio: 9 / 16; }
+.frame-img--wide { aspect-ratio: 16 / 9; }
+
+/* Errors */
+.error-page { display: flex; flex-direction: column; gap: var(--space-8); max-width: 900px; }
+
+/* History */
+.history-wrap { position: relative; }
+.history__thumb { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; background: var(--frame); border-radius: var(--radius-gate); display: block; }
+.history__preview { position: absolute; left: 46%; width: 260px; transform: rotate(-2deg); box-shadow: 0 24px 48px rgba(0, 0, 0, 0.18); pointer-events: none; border-radius: var(--radius-gate); }
+.history li { grid-template-columns: 72px minmax(0, 1fr) 220px 120px; }
+.history__file { margin-top: 4px; }
+.si-history li:focus-within { border-top-color: var(--ink); }
+
+/* Catalogue */
+.catalogue-row { grid-template-columns: 72px minmax(0, 1fr) 160px 120px; align-items: center; }
+
+/* Phones */
+@media (max-width: 640px) {
+  .page { padding: var(--space-4) 20px var(--space-8); gap: var(--space-8); }
+  .grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  .grid > * { grid-column: 1 / -1 !important; }
+  .ready__drop { display: none; }
+  .processing__clip { display: none; }
+  .result__frame, .result__clip { order: -1; }
+  .si-appbar .si-status { display: none; }
+  .si-nav { gap: var(--space-4); }
+  .si-action { width: 100%; }
+  .si-action .si-pill { flex: 1; }
+  .history__preview { display: none; }
+  .history li { grid-template-columns: minmax(0, 1fr) auto; }
+  .history .si-history__what { font-size: 22px; line-height: 26px; }
+  .catalogue-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .catalogue-row > :first-child, .catalogue-row > :nth-child(3) { display: none; }
+}
