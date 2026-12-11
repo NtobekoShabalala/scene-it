@@ -6,7 +6,22 @@ colour-graded or laid over new music: it names the film, the start time and the
 playback speed, or says "no match". It uses audio and video fingerprints built from
 first principles, with no external AI identification service or cloud matching API.
 
-**Status:** a working prototype on one laptop, with a catalogue of 7 films. Not deployed.
+**Status:** a working prototype that runs on one laptop: the matcher, a local service
+and a web app, with a catalogue of 7 films. Not deployed.
+
+## Screenshots
+
+The web app running against the real matcher on my laptop. The match shown is a clip
+I cut from my own copy of Cosmos Laundromat. The last history row is a 177.6 s clip,
+refused before searching because clips must be 3–30 s.
+
+| | |
+|---|---|
+| ![Ready screen: drop a clip](docs/screenshots/1-ready.png) | ![A match, found by sound](docs/screenshots/2-result.png) |
+| ![History of past clips](docs/screenshots/3-history.png) | ![The 7 films in the catalogue](docs/screenshots/4-catalogue.png) |
+
+Film frames: Cosmos Laundromat © Blender Foundation | gooseberry.blender.org,
+Creative Commons Attribution.
 
 ## Results
 
@@ -41,6 +56,102 @@ What these numbers do not show:
   evidence could have given a wrong film.
 - **Speed.** Median time per clip on a MacBook Air M1 (8 GB): about 1.1 s for sound
   and 0.4 s for picture (Milestone 1).
+- **The web app** has 24 unit tests and has been used with the real matcher, but it
+  has had no measured evaluation of its own.
+
+## Try it yourself
+
+Tested only on macOS (Apple silicon, 8 GB of memory). You need Python 3.15 or newer,
+ffmpeg with ffprobe, and Node 22.18 or newer for the web app.
+
+### 1. Without the films: run the tests
+
+```bash
+git clone https://github.com/NtobekoShabalala/scene-it.git
+cd scene-it
+python3 -m venv .venv                     # must be Python 3.15 or newer
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m pytest                # 1,091 tests passed at commit bed923a
+cd web && npm ci && npm test && cd ..     # 24 web-app tests
+```
+
+The Python tests make their own small synthetic clips, so they need no films.
+
+### 2. With the films: identify clips
+
+The films are not in this repo. Download the 7 catalogue films yourself and save each
+in `data/raw/` under exactly this name:
+
+| file | film |
+|---|---|
+| `big_buck_bunny.mp4` | Big Buck Bunny |
+| `cosmos_laundromat.mp4` | Cosmos Laundromat |
+| `tears_of_steel.mp4` | Tears of Steel |
+| `felix_busts_a_bubble.mp4` | Felix Busts a Bubble |
+| `one_week.mp4` | One Week |
+| `the_immigrant.mp4` | The Immigrant |
+| `the_skeleton_dance.mp4` | The Skeleton Dance |
+
+- Where: the first three are Blender Foundation open movies (studio.blender.org); I
+  downloaded all seven from the Internet Archive (archive.org).
+- Check each film's licence where you download it. This project has not verified them
+  yet ([`docs/sources.md`](docs/sources.md)).
+- `.mpg` also works. Convert any other format, for example
+  `ffmpeg -i <your file> data/raw/one_week.mp4`.
+- The index is built from your copies, so any copy should work. The results above came
+  from mine.
+
+Build the two indexes (about 330 MB together; the picture index took about 1.5 minutes
+on my M1 MacBook Air):
+
+```bash
+.venv/bin/python scripts/build_index.py          # sound: data/audio_index.db
+.venv/bin/python scripts/build_video_index.py    # picture: data/video_index_stride4.db
+```
+
+Make two test clips from 120 s into Big Buck Bunny: a plain 10 s clip, and a
+phone-style one (portrait crop, sped up 1.25×). Then identify them:
+
+```bash
+ffmpeg -ss 120 -t 10 -i data/raw/big_buck_bunny.mp4 -map 0:v:0 -map 0:a:0 plain.mp4
+ffmpeg -ss 120 -t 12.5 -i data/raw/big_buck_bunny.mp4 -map 0:v:0 -map 0:a:0 \
+  -vf "crop=trunc(ih*9/32)*2:ih,setpts=PTS/1.25" -af atempo=1.25 portrait_fast.mp4
+.venv/bin/sceneit query plain.mp4
+.venv/bin/sceneit query portrait_fast.mp4
+```
+
+Each should print `matches: 1`, `film_id: big_buck_bunny` and a `start_s` near 120; the
+second also prints a `speed` near 1.25. To see "no match", try a 3–30 s clip of any film
+that isn't in the catalogue, such as another Blender open movie like Sintel. Phone
+recordings may be read sideways; that is a known gap.
+
+Run the web app, in two terminals:
+
+```bash
+.venv/bin/sceneit serve                   # terminal 1: local service on 127.0.0.1:8765
+cd web && npm ci && npm run dev           # terminal 2: then open http://127.0.0.1:5173
+```
+
+Drop a clip on the page. Everything stays on your machine: the service listens only on
+127.0.0.1 and sends nothing anywhere ([`docs/api.md`](docs/api.md)).
+
+## Where it's going (not built yet)
+
+The goal is that nobody has to save or upload a clip. You're scrolling a social app,
+see a film clip, tap Share and choose Scene-It, and it answers with the film and the
+moment, or "no match". Getting there needs:
+- the matcher running online, not on one laptop;
+- Scene-It in the phone's share menu: as an installed web app where the phone allows
+  it, otherwise through a small native app;
+- for apps that share a link instead of the video, fetching the clip from the link,
+  only on platforms whose terms allow it;
+- a much bigger catalogue (films, then series and anime), where storage and licences
+  are open questions;
+- reading phone videos stored sideways, and a field test with hand-made clips.
+
+Later: a watchlist of saved scenes, and listen and screen-capture modes for clips that
+aren't saved as files.
 
 ## How it works
 
@@ -62,7 +173,8 @@ reimplemented from the papers, not copied from other repositories.
 I built Scene-It alone with Claude: chats in a claude.ai Project, and Claude Code in my
 terminal. I'm a beginner in Python, so Claude Code wrote most of the code and tests and
 ran the experiments. The Claude chats researched methods with me, checked Claude Code's
-plans against the code and re-checked the numbers against the reports.
+plans against the code and re-checked the numbers against the reports. In a separate
+chat, Claude designed the interface with me and wrote the web app's code.
 
 My part: I chose to drop an earlier Gemini-based version and build the fingerprints
 from first principles, and I set the evaluation rules (dev/test split, intervals,
@@ -75,36 +187,18 @@ approved every commit, ran evaluations myself, and checked the clips and the num
 Films, test clips, the music used in tests, fingerprint indexes (`data/`) and run
 reports (`reports/`) are git-ignored and have never been committed. Film licences are
 deferred: [`docs/sources.md`](docs/sources.md) records sources as they are checked and
-is not complete yet. Nothing made from the films is published here.
+is not complete yet. Apart from the credited film frames in the screenshots, nothing
+made from the films is published here.
 
-## Run it
+## Credits
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pip install -e .
-.venv/bin/python -m pytest    # 1,091 tests passed at commit bed923a
-```
-
-Verified on macOS (Apple silicon, 8 GB) with Python 3.15.2 and ffmpeg 9.1. Matching
-also needs the 7 catalogue films in `data/raw/` (named in `sceneit/ingest.py`; not
-included) and the indexes built from them with `scripts/build_index.py` and
-`scripts/build_video_index.py`. Then:
-
-```bash
-.venv/bin/sceneit query <clip>    # film, start and speed, or "matches: 0"
-.venv/bin/sceneit serve           # local HTTP service on 127.0.0.1:8765, see docs/api.md
-```
-
-## Status and next
-
-- **Done:** the matcher (sound, picture, fusion), `sceneit evaluate`, the two held-out
-  runs above, and `sceneit serve`.
-- **In progress:** a web app (PWA) that uses `sceneit serve`. It is not in this repo yet.
-- **Not built yet:** reading phone videos stored sideways, a field test with hand-made
-  clips, a bigger catalogue (storage and licences are open questions), deployment, a
-  watchlist, sharing from a phone's share menu, a listen/screen-capture mode, and link
-  scanning on platforms that allow it.
+- Methods: the papers listed in [`docs/notes.md`](docs/notes.md).
+- Fonts in the web app: Archivo and Fragment Mono, under the SIL Open Font License
+  (licence files in `web/public/fonts/`).
+- Film frames in the screenshots: Cosmos Laundromat © Blender Foundation |
+  gooseberry.blender.org, Creative Commons Attribution.
+- The command-line output rules in `AGENTS.md` are based on the AXI principles
+  (https://axi.md).
 
 ## Layout
 
@@ -112,9 +206,11 @@ included) and the indexes built from them with `scripts/build_index.py` and
 sceneit/             the package
 tests/               pytest, one test per unit of behaviour
 scripts/             helper scripts, not imported by the package
+web/                 the web app (PWA), see web/README.md
 docs/notes.md        algorithm notes and the source of every idea
 docs/experiments.md  one entry per experiment, with its results
 docs/status.md       what is done, in progress and next
 docs/api.md          the local HTTP API (sceneit serve)
+docs/screenshots/    the screenshots above
 data/, reports/      films, clips, indexes and reports (git-ignored)
 ```
