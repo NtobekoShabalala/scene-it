@@ -16,6 +16,7 @@ _spec.loader.exec_module(mr)
 
 # Fixed thresholds so the tests do not depend on the generated module.
 THRESHOLDS = Thresholds(audio=0.01, landscape=0.1, portrait=0.2)
+RULE = mr.evaluate.CsvRule("test", THRESHOLDS)
 STRONG = 0.5   # clears every threshold above
 WEAK = 0.001   # clears none
 
@@ -109,7 +110,7 @@ def test_latency_per_path_and_audio_route():
 def test_compare_puts_dev_then_this_run_per_distortion():
     dev = [_record("d1", audio_conf=STRONG)]
     test = [_record("t1")]
-    lines = mr.compare_lines(dev, test, THRESHOLDS)
+    lines = mr.compare_lines(dev, test, THRESHOLDS, THRESHOLDS)
     assert lines[0].startswith("recall_compare[2]{distortion,dev_audio_n,dev_audio,")
     assert lines[1].startswith("  clean,1,1.000[")
     assert ",1,0.000[0.000-0.793]," in lines[1]
@@ -117,8 +118,7 @@ def test_compare_puts_dev_then_this_run_per_distortion():
 
 
 def test_report_ends_with_help():
-    text = mr.format_report(Path("x_dev_queries.csv"), "dev", [_record("p1")],
-                            thresholds=THRESHOLDS)
+    text = mr.format_report(Path("x_dev_queries.csv"), "dev", [_record("p1")], RULE)
     lines = text.splitlines()
     assert lines[0] == ("milestone_report: x_dev_queries.csv split=dev queries=1 "
                         "positives=1 negatives=0")

@@ -119,4 +119,7 @@ def test_default_thresholds_come_from_the_generated_module():
     assert fusion.DEFAULT_THRESHOLDS == fusion.Thresholds(
         ft.AUDIO_CONFIDENCE_THRESHOLD, ft.LANDSCAPE_CONFIDENCE_THRESHOLD,
         ft.PORTRAIT_OTHER_FILMS_THRESHOLD)
+    assert fusion.ONE_LINE_THRESHOLDS == fusion.Thresholds(
+        ft.AUDIO_CONFIDENCE_THRESHOLD, ft.LANDSCAPE_CONFIDENCE_THRESHOLD,
+        ft.PORTRAIT_ONE_LINE_OTHER_FILMS_THRESHOLD)
     assert ft.AUDIO_CONFIDENCE_THRESHOLD == pytest.approx(ft.THRESHOLD_MARGIN * ft.AUDIO_NOISE_MAX)

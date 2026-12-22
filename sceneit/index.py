@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +26,7 @@ from sceneit.fingerprint import (
     hashes_for_audio,
 )
 from sceneit import fusion_thresholds
+from sceneit.scenes import SceneLine, SoundSearch
 from sceneit.film_durations import FILMS_SCHEMA, store_film_seconds
 from sceneit.ingest import film_duration
 from sceneit.media import SAMPLE_RATE_HZ
@@ -116,6 +117,9 @@ class QueryResult:
     other_films: float | None = None  # video: Σ 1/(1 + other-film matches) over voting frames ÷ hashable
     other_frames: tuple[int, ...] | None = None  # video: other-film matches per voting frame
     film_images: int | None = None    # video: distinct film images the votes land on
+    lines: tuple[SceneLine, ...] = ()  # video: every line that may count (sceneit.scenes)
+    # audio: this result's own matches, kept so that more lines can be looked for.
+    search: SoundSearch | None = field(default=None, compare=False, repr=False)
 
 
 # ---------------------------------------------------------------------------
@@ -346,4 +350,5 @@ def query_hashes_result(
         tight_inliers=tight_inliers,
         query_hashes=total,
         pair_votes=line.votes,
+        search=SoundSearch(matches, line, total, TIGHT_INLIER_TOLERANCE_S),
     )

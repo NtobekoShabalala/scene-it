@@ -401,7 +401,8 @@ before any fusion result.
 - **Evidence per path:**
   - audio: confidence (tight inliers ÷ query hashes);
   - landscape video: confidence;
-  - portrait video: `other_films` (`video_index.other_film_matches`, see F0c below).
+  - portrait video: `other_films` (`video_index.other_film_matches`, see F0c below),
+    since task MS-2 added up over all lines of the film (see Several scenes).
 - **A path clears** when it names a film, its line keeps the clip inside that film
   (`voting.line_inside_film`, one offset bin of tolerance), and its score is at least
   its threshold.
@@ -414,6 +415,14 @@ before any fusion result.
     own result, scored by `evaluate.judged_score`, the same score fusion judges.
     The runner-ups still come from the F0c CSV, because evaluate runs no P1 pass.
     On experiment 6's rows the two routes give identical values.
+  - Since task MS-2, portrait noise is added up too, because the score is. It is the
+    highest wrong-film score in MS-1's saved lines that passes the two-film-images rule:
+    0.1895, which gives 0.284. The image rule has to be part of it. Without it, one still
+    card matched at many timings adds up to 0.540, and the rule rejects that answer.
+  - The old one-line value (0.225, `PORTRAIT_ONE_LINE_…`) is still generated. It only
+    judges CSVs saved before MS-2. `evaluate.csv_rule` picks the thresholds from a CSV's
+    columns, and each report prints the choice as `judged_by`.
+  - The generator reads no threshold, so its result cannot depend on the values it sets.
   - The 1.5 margin is a decision, not a fit. Its purpose is that noise has to be 50%
     stronger than anything seen on dev before it is accepted.
 - **Decision:**
@@ -441,8 +450,8 @@ before any fusion result.
   - It never changes which film video names; the answer only stops clearing. On the
     fused answer there is one exception: if both paths cleared, disagreed and video
     won, rejecting video leaves audio's own cleared answer.
-  - The scores that thresholds are set from (`evaluate.judged_score`) ignore this rule,
-    so it can never lower a threshold.
+  - The one-line scores that thresholds are set from (`evaluate.judged_score`) ignore this
+    rule. The added-up portrait noise uses it (see Thresholds above).
   - A CSV from before experiment 7 has no count and is judged without the rule.
 - **Source:** this is late fusion of independent matchers by thresholded scores with
   a normalised tie-break, the simplest form of score-level fusion. No particular
@@ -520,6 +529,10 @@ n = 0 gives no interval and is printed `n/a`.
   n = 0 for audio, not a miss. This is for the audio column only: the fused
   decision uses that audio, as the app does (task D-1).
 - Wrong-film: positive clip, accepted, wrong film. Same n as recall.
+- Flagged (from task MS-2): positive clip, accepted with the right film, and
+  `several_scenes` is true. It counts as the right film but not as located, because no
+  start is given, and it has no start error. A flagged clip with a wrong film is still a
+  wrong film, and a flagged negative is still a false accept.
 - False-accept: negative clip (`in_catalogue=false`), accepted. n = negatives.
 - Start error: mean |returned − true start| on correct matches only
   (film-correct, whether or not located).
@@ -568,7 +581,7 @@ spec's recipe table, not taken from `sceneit/distort.py`.
 
 ## Pooled evidence over several scenes (`scripts/measure_multiscene.py`, task MS-1)
 
-Measurement only: nothing here is used by `sceneit query`.
+This was the measurement. The part that was built is described under Several scenes.
 
 **Idea.** A clip that cuts between scenes lies on several lines, one per scene. Take the
 best line, remove the frames (picture) or hashes (sound) that voted for it, and vote
@@ -604,6 +617,43 @@ middle of the 5th-95th percentile of its voters' clip times.
 **Practice clips** (`scripts/make_multiscene_clips.py`): cut as in the real-world
 generator above (seek with a pre-roll, `trim` by timestamp), then joined with ffmpeg's
 `concat` filter.
+
+## Several scenes (`sceneit/scenes.py`, task MS-2)
+
+The rule chosen from MS-1's measurement, as the matcher uses it.
+
+**Film.** A portrait clip's film is the one whose lines hold the most evidence together.
+A line counts if its votes lie inside the film and cover at least two moments of the clip.
+Its start and speed come from the film's strongest line. The two-film-images rule counts
+the images of all its lines. Landscape picture and sound still name a film from one line:
+MS-1 found that adding up sound only adds noise.
+
+**Edit or one scene.** `several_scenes` is true when a path that names the fused film shows:
+- a second line of that film, more than `START_TOLERANCE_S` (2 s) away in the film and at
+  another moment of the clip, with at least `MIN_SCENE_FRAMES = 3` frames in the picture,
+  or the audio threshold in the sound; or
+- a second film that clears its own threshold in the same channel. In the picture that is
+  the sum over its lines, in the sound a single line.
+
+"Another moment" is what separates an edit from a film that repeats itself: music or
+animation used twice matches two places at the same moment of the clip.
+
+**Stopping early.**
+- Picture: every line is found, because each one can add evidence. The search ends after
+  12 lines, or when no line has two frames left.
+- Sound: more lines are looked for only if a film is named and the picture has not already
+  shown an edit. The next line must have enough hashes to reach the threshold.
+  `voting.line_possible` first asks whether any line still could, by counting in wide bins
+  that cannot miss one. If none can, the search ends.
+- `tests/test_scenes.py` compares the early stop with a full search on 150 seeded random
+  clips: the verdict is always the same.
+
+**What the answer hides.** In an edit, `start_s` and `speed` are null everywhere, because
+one start is wrong for most of the clip. A path that found another film keeps
+`clears: true` with `film_id: null` (`query.PathReport`).
+
+**Source.** Removing a line's voters and voting again is the sequential fitting described
+under MS-1 (Zuliani, Kenney & Manjunath, 2005). The rules for an edit are our own.
 
 ## Open questions
 

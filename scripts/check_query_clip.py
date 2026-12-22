@@ -10,6 +10,8 @@ distortion for the negatives, then more at random up to CLIP_COUNT. Each is
 queried with query_clip on the real indexes, and its fused film, start (to
 START_DECIMALS, as the CSV stores it) and branch are compared with
 evaluate.fused_answer on the CSV row. Thresholds are the defaults. Dev only.
+A CSV from before task MS-2 is refused: it was decided by another rule, so it
+cannot match live answers.
 """
 from __future__ import annotations
 
@@ -93,13 +95,14 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     args = parser.parse_args()
     try:
+        evaluate.csv_rule(args.queries_csv, only=evaluate.ALL_LINES_RULE)
         rows = evaluate.load_manifest(evaluate.MANIFEST_PATH, SPLIT)
         film_audio = evaluate.source_has_audio(row.film_id for row in rows)
         records = evaluate.read_queries_csv(args.queries_csv, rows, film_audio)
         compared = run(draw(records, CLIP_COUNT, args.seed))
-    except (OSError, AssertionError, KeyError, query.ClipError) as error:
+    except (OSError, AssertionError, KeyError, ValueError, query.ClipError) as error:
         print(f"error: {error}")
-        print("help[1]:\n  Pass a dev per-query CSV from `sceneit evaluate --split dev`")
+        print("help[1]:\n  Run `sceneit evaluate --split dev --seed 1234` and pass its queries CSV")
         return 1
     print(format_report(compared, args.seed), end="")
     return 0 if all(expected == got for _, expected, got in compared) else 1

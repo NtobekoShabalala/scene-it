@@ -8,13 +8,15 @@ Run from the project root:
 For a change that may alter recorded values but must keep every decision
 (the audio cascade, experiment 6c). No clip is queried again: both CSVs are
 read with evaluate.read_queries_csv and judged with evaluate.decide /
-classify under the default thresholds (sceneit/fusion_thresholds.py).
+classify, each under the thresholds that go with it (evaluate.csv_rule).
 
 A decision, per clip and per path (audio, video, fused): eligible,
-accepted, film, outcome (located, correct, miss, wrong film, false accept,
-true reject) and, for fused, the fusion branch. Printed:
+accepted, film, outcome (located, correct, several scenes, miss, wrong film,
+false accept, true reject) and, for fused, the fusion branch. Printed:
 - identical_decisions: clips whose decisions match on every path;
 - decision_differences: every (clip, path) that does not;
+- outcomes_by_distortion: per distortion and path, the right-film, right-time and
+  flagged clips of both runs, with n and Wilson 95% intervals;
 - audio_value_changes: every clip whose audio start, speed or confidence
   changed, with before/after values and whether step A was accepted in the
   after run (route "cascade"); changes_outside_cascade counts the others;
@@ -88,12 +90,27 @@ def paired(before, after) -> list[tuple[evaluate.QueryRecord, evaluate.QueryReco
     return [(b[path], a[path]) for path in sorted(b)]
 
 
-def decision_differences(pairs, thresholds: fusion.Thresholds):
+def decision_differences(pairs, before: fusion.Thresholds, after: fusion.Thresholds):
     """Sorted (clip, path, before key, after key) for every differing decision."""
-    return [(old.row.path.name, path, decision_key(old, path, thresholds),
-             decision_key(new, path, thresholds))
-            for old, new in pairs for path in evaluate.REPORT_PATHS
-            if decision_key(old, path, thresholds) != decision_key(new, path, thresholds)]
+    keys = [(old.row.path.name, path, decision_key(old, path, before),
+             decision_key(new, path, after))
+            for old, new in pairs for path in evaluate.REPORT_PATHS]
+    return [k for k in keys if k[2] != k[3]]
+
+
+def outcome_lines(pairs, before: fusion.Thresholds, after: fusion.Thresholds) -> list[str]:
+    """Right film, right time and flagged, before and after, per distortion and path."""
+    rows = []
+    for path in evaluate.REPORT_PATHS:
+        for b, a in zip(evaluate.summarise([old for old, _ in pairs], path, before),
+                        evaluate.summarise([new for _, new in pairs], path, after)):
+            cells = [f"{getattr(s, name).k}/{getattr(s, name).n}="
+                     f"{evaluate.format_proportion(getattr(s, name))}"
+                     for name in ("recall", "located", "flagged") for s in (b, a)]
+            rows.append(f"  {path},{b.distortion},{','.join(cells)}")
+    return [f"outcomes_by_distortion[{len(rows)}]{{path,distortion,right_film_before,"
+            "right_film_after,right_time_before,right_time_after,flagged_before,"
+            "flagged_after}:"] + rows
 
 
 def _route(result: evaluate.PathResult) -> str:
@@ -140,16 +157,20 @@ def _value_pair(old: float | None, new: float | None, spec: str) -> str:
 
 
 def format_report(before_csv: Path, after_csv: Path, before, after,
-                  thresholds: fusion.Thresholds = fusion.DEFAULT_THRESHOLDS) -> str:
+                  rules: tuple[evaluate.CsvRule, evaluate.CsvRule]) -> str:
+    """rules: (before's, after's), from evaluate.csv_rule."""
     pairs = paired(before, after)
-    diffs = decision_differences(pairs, thresholds)
+    limits = rules[0].thresholds, rules[1].thresholds
+    diffs = decision_differences(pairs, *limits)
     changes = audio_value_changes(pairs)
     lines = [f"before_csv: {before_csv.as_posix()}", f"after_csv: {after_csv.as_posix()}",
-             f"thresholds: audio={thresholds.audio} landscape={thresholds.landscape} "
-             f"portrait={thresholds.portrait}",
+             *(f"{name}_thresholds: audio={t.audio} landscape={t.landscape} "
+               f"portrait={t.portrait}" for name, t in zip(("before", "after"), limits)),
+             *(f"{name}_{rule.text()}" for name, rule in zip(("before", "after"), rules)),
              f"identical_decisions: {len(pairs) - len({d[0] for d in diffs})}/{len(pairs)}",
              f"decision_differences[{len(diffs)}]{{clip,path,before,after}}:"]
     lines += [f"  {clip},{path},{old.text()},{new.text()}" for clip, path, old, new in diffs]
+    lines += outcome_lines(pairs, *limits)
     lines.append(f"changes_outside_cascade: {sum(not c.cascaded for c in changes)}")
     lines.append(f"audio_value_changes[{len(changes)}]"
                  "{clip,distortion,route_before,route_after,start_s,speed,confidence}:")
@@ -186,8 +207,10 @@ def main() -> int:
         film_audio = evaluate.source_has_audio(row.film_id for row in rows)
         before = load(args.before_csv, rows, film_audio)
         after = load(args.after_csv, rows, film_audio)
-        report = format_report(args.before_csv, args.after_csv, before, after)
-    except (OSError, AssertionError, KeyError) as error:
+        report = format_report(args.before_csv, args.after_csv, before, after,
+                               (evaluate.csv_rule(args.before_csv),
+                                evaluate.csv_rule(args.after_csv)))
+    except (OSError, AssertionError, KeyError, ValueError) as error:
         print(f"error: {error}")
         print("help[1]:\n  Compare two per-query CSVs from `sceneit evaluate` on the same split")
         return 1

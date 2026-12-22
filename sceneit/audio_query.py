@@ -116,8 +116,9 @@ def confirm(conn: sqlite3.Connection, samples: np.ndarray, speed: float,
                                  exclude_films=exclude_films)
     if result is None or result.film_id is None:
         return None
+    search = None if result.search is None else replace(result.search, ratio=ratio)
     return Confirmed(search_rank=search_rank, ratio=ratio, slope=result.speed,
-                     result=replace(result, speed=ratio * result.speed))
+                     result=replace(result, speed=ratio * result.speed, search=search))
 
 
 def _confirm_key(c: Confirmed) -> tuple[float, int]:

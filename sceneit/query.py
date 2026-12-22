@@ -5,11 +5,15 @@
 Every step has one function, and `sceneit evaluate` uses the same ones, so the
 CLI, the GUI and evaluate judge a clip by the same code:
 
-    QueryResult --path_result--> PathResult --fuse_results--> PathAnswers and Fused
+    run_paths --> two PathResults --fuse_results--> PathAnswers and Fused
+                                  --several_scenes--> is it an edit?
 
 audio_path / video_path run one path and time it. The fused decision never
 depends on the source film: audio is fused whatever that film has, because
 query_clip cannot know it (PathResult.eligible is only how evaluate counts).
+
+An edit of several scenes (sceneit.scenes, task MS-2) keeps its film, but no
+start time or speed is reported: there is no single one to give.
 
 The sqlite connections must be opened in the thread that calls query_clip.
 """
@@ -19,12 +23,13 @@ import math
 import sqlite3
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import InitVar, asdict, dataclass, field, replace
 from pathlib import Path
 
-from sceneit import fusion, media
+from sceneit import fusion, media, scenes
 from sceneit.audio_query import query_index
 from sceneit.config import DURATION_TOLERANCE_S
+from sceneit.film_durations import film_seconds
 from sceneit.index import ConfirmInfo, QueryResult
 from sceneit.ingest import film_duration
 from sceneit.video_index import query_video_index
@@ -116,6 +121,11 @@ class PathResult:
     line_valid: bool | None = None      # from step F1; None without a film or in older CSVs
     other_films: float | None = None    # video only, from step F1
     film_images: int | None = None      # video only; None in CSVs from before experiment 7
+    # The lines several_scenes looks at. Video: all of them. Audio: only as many as
+    # the answer needed (with_sound_lines). Empty in CSVs from before MS-2.
+    lines: tuple[scenes.SceneLine, ...] = ()
+    # Audio, until with_sound_lines has run: where to look for more lines.
+    search: scenes.SoundSearch | None = field(default=None, compare=False, repr=False)
 
 
 # A path that was not run on the clip.
@@ -142,6 +152,8 @@ def path_result(result: QueryResult | None, eligible: bool, latency_ms: float) -
         line_valid=result.line_valid if has_result else None,
         other_films=result.other_films if has_result else None,
         film_images=result.film_images if has_result else None,
+        lines=result.lines if has_result else (),
+        search=result.search if has_result else None,
     )
 
 
@@ -196,6 +208,69 @@ def fuse_results(audio: PathResult, video: PathResult, portrait: bool,
     answers = {AUDIO: path_answer(AUDIO, audio, portrait, thresholds),
                VIDEO: path_answer(VIDEO, video, portrait, thresholds)}
     return answers, fusion.fuse(answers[AUDIO], answers[VIDEO])
+
+
+def _picture_shows_edit(video: PathResult, film: str, portrait: bool,
+                        thresholds: fusion.Thresholds) -> bool:
+    threshold = thresholds.portrait if portrait else thresholds.landscape
+    return scenes.picture_shows_edit(video.lines, film, threshold)
+
+
+def several_scenes(audio: PathResult, video: PathResult, film: str | None, portrait: bool,
+                   thresholds: fusion.Thresholds) -> bool:
+    """Is the clip, named as film by fuse_results, an edit of several scenes? Never
+    without a film."""
+    return film is not None and (
+        _picture_shows_edit(video, film, portrait, thresholds)
+        or scenes.sound_shows_edit(audio.lines, film, thresholds.audio))
+
+
+def with_sound_lines(conn: sqlite3.Connection, audio: PathResult, video: PathResult,
+                     portrait: bool, thresholds: fusion.Thresholds) -> PathResult:
+    """audio with the lines several_scenes needs, and its matches let go.
+
+    Every further sound line costs a full vote, so they are looked for only when a
+    film is named and the picture has not shown an edit already. The time is added
+    to the audio path's.
+    """
+    if audio.search is None:
+        return audio
+    started = time.perf_counter()
+    search, audio = audio.search, replace(audio, search=None)
+    film = fuse_results(audio, video, portrait, thresholds)[1].film
+    if film is None or _picture_shows_edit(video, film, portrait, thresholds):
+        return audio
+    lines = scenes.sound_lines(search, film, thresholds.audio,
+                               lambda film_id: film_seconds(conn, film_id))
+    spent_ms = (time.perf_counter() - started) * 1000.0
+    return replace(audio, lines=lines, latency_ms=audio.latency_ms + spent_ms)
+
+
+def run_paths(clip: Path, audio_conn: sqlite3.Connection, video_conn: sqlite3.Connection,
+              portrait: bool, thresholds: fusion.Thresholds, *, run_audio: bool = True,
+              run_video: bool = True, audio_eligible: bool = True,
+              stage: Callable[[str], None] = lambda name: None) -> tuple[PathResult, PathResult]:
+    """(audio, video) of one clip, ready for fuse_results and several_scenes. The one
+    way a clip is queried: query_clip and evaluate both call it. stage(name) is
+    called as each stage starts."""
+    audio, video = path_result(None, eligible=True, latency_ms=0.0), NOT_QUERIED
+    if run_audio:
+        stage(STAGE_SOUND)
+        audio = audio_path(audio_conn, clip, thresholds.audio, audio_eligible,
+                           on_speed_check=lambda: stage(STAGE_SPEED_CHECK))
+    if run_video:
+        stage(STAGE_PICTURE)
+        video = video_path(video_conn, clip)
+    stage(STAGE_DECISION)
+    return with_sound_lines(audio_conn, audio, video, portrait, thresholds), video
+
+
+def path_score(path: str, result: PathResult, portrait: bool) -> float | None:
+    """The score path_answer judges a path by, whatever the thresholds."""
+    assert path in PATHS, path
+    if path == AUDIO:
+        return result.confidence
+    return fusion.video_score(result.confidence, result.other_films, portrait)
 
 
 def judged_score(score: float | None, line_valid: bool | None) -> float:
@@ -267,22 +342,33 @@ def read_clip(clip: Path) -> ClipInfo:
 
 @dataclass(frozen=True)
 class FusedAnswer:
-    """The decision. film_id, start_s and speed are None unless accepted."""
+    """The decision. film_id is None unless accepted; start_s and speed are None
+    unless accepted and one scene."""
 
     film_id: str | None
     start_s: float | None
     speed: float | None   # of the path whose start is reported (WINNING_PATH)
     branch: str           # one of fusion.BRANCHES
     accepted: bool
+    several_scenes: bool  # an edit of several scenes: a film, but no single start
 
     def __post_init__(self) -> None:
         assert self.accepted == (self.film_id is not None), self
+        assert self.accepted or not self.several_scenes, self
+        assert (self.start_s is None) == (not self.accepted or self.several_scenes), self
 
 
 @dataclass(frozen=True)
 class PathReport:
     """One path. film_id, start_s and speed are None unless the path clears, so a
-    runner-up film is never shown; the score is kept either way."""
+    runner-up film is never shown; the score is kept either way.
+
+    clears means what it says: the path found a film at or above its threshold. So
+    a film_id is there exactly when it clears, with one exception. In an edit of
+    several scenes the path may have found the clip's other film. That is never
+    shown: clears stays True and film_id is None. hides_other_film says so to the
+    check below; it is not kept and not in the JSON.
+    """
 
     film_id: str | None
     start_s: float | None
@@ -293,9 +379,11 @@ class PathReport:
     clears: bool
     line_valid: bool | None
     film_images: int | None   # video only; kept, like the score, if the path does not clear
+    hides_other_film: InitVar[bool] = False
 
-    def __post_init__(self) -> None:
-        assert self.clears == (self.film_id is not None), self
+    def __post_init__(self, hides_other_film: bool) -> None:
+        assert self.clears or not hides_other_film, self
+        assert (self.film_id is not None) == (self.clears and not hides_other_film), self
 
 
 @dataclass(frozen=True)
@@ -307,24 +395,39 @@ class ClipAnswer:
     audio: PathReport
     video: PathReport
 
+    def __post_init__(self) -> None:
+        """In an edit no path has a start or a film of its own; else each path that
+        clears has both."""
+        for report in (self.audio, self.video):
+            if self.fused.several_scenes:
+                assert report.start_s is None and report.speed is None, report
+                assert report.film_id in (None, self.fused.film_id), report
+            else:
+                assert report.clears == (report.film_id is not None), report
+                assert report.clears == (report.start_s is not None), report
+
     def path(self, name: str) -> PathReport:
         assert name in PATHS, name
         return self.audio if name == AUDIO else self.video
 
 
 def _path_report(path: str, result: PathResult, answer: fusion.PathAnswer,
-                 portrait: bool) -> PathReport:
+                 portrait: bool, edit_of: str | None) -> PathReport:
+    """edit_of: the named film if the clip is an edit of several scenes, else None."""
     clears = answer.clears()
+    hidden = clears and edit_of is not None and answer.film != edit_of
+    timed = clears and edit_of is None
     return PathReport(
-        film_id=answer.film if clears else None,
-        start_s=answer.start_s if clears else None,
-        speed=result.speed if clears else None,
+        film_id=answer.film if clears and not hidden else None,
+        start_s=answer.start_s if timed else None,
+        speed=result.speed if timed else None,
         score=answer.score,
         signal=OTHER_FILMS if path == VIDEO and portrait else CONFIDENCE,
         threshold=answer.threshold,
         clears=clears,
         line_valid=answer.line_valid,
         film_images=result.film_images,
+        hides_other_film=hidden,
     )
 
 
@@ -333,13 +436,16 @@ def build_answer(clip: ClipInfo, audio: PathResult, video: PathResult,
     """The fused decision from both paths' results, with each path's own report."""
     results = {AUDIO: audio, VIDEO: video}
     answers, fused = fuse_results(audio, video, clip.portrait, thresholds)
+    several = several_scenes(audio, video, fused.film, clip.portrait, thresholds)
     winner = WINNING_PATH[fused.branch]
+    timed = winner is not None and not several
     return ClipAnswer(
         clip=clip,
-        fused=FusedAnswer(fused.film, fused.start_s,
-                          None if winner is None else results[winner].speed,
-                          fused.branch, fused.accepted),
-        **{path: _path_report(path, results[path], answers[path], clip.portrait)
+        fused=FusedAnswer(fused.film, fused.start_s if timed else None,
+                          results[winner].speed if timed else None,
+                          fused.branch, fused.accepted, several),
+        **{path: _path_report(path, results[path], answers[path], clip.portrait,
+                              fused.film if several else None)
            for path in PATHS},
     )
 
@@ -369,7 +475,7 @@ def answer_to_dict(answer: ClipAnswer) -> dict:
     """ClipAnswer as plain JSON types. Keys (stable, the GUI reads them):
 
     clip:         duration_s, portrait, has_audio
-    fused:        film_id, start_s, speed, branch, accepted
+    fused:        film_id, start_s, speed, branch, accepted, several_scenes
     audio, video: film_id, start_s, speed, score, signal, threshold, clears,
                   line_valid, film_images
 
@@ -379,7 +485,9 @@ def answer_to_dict(answer: ClipAnswer) -> dict:
     (or, per path, clears); score and line_valid are null when the path had
     nothing to judge. film_images is the count of distinct film images behind
     video's answer, shown whether or not it clears; always null for audio.
-    Errors are error_to_dict.
+    several_scenes: the clip cuts between several scenes. film_id stays, but every
+    start_s and speed is null, and a path that found another film has film_id
+    null with clears still true (PathReport). Errors are error_to_dict.
     """
     return asdict(answer)
 
@@ -421,14 +529,8 @@ def query_clip(clip: Path | str, audio_conn: sqlite3.Connection,
     stage(STAGE_READING)
     info = read_clip(clip)
     try:
-        audio = path_result(None, eligible=True, latency_ms=0.0)
-        if info.has_audio:
-            stage(STAGE_SOUND)
-            audio = audio_path(audio_conn, clip, thresholds.audio,
-                               on_speed_check=lambda: stage(STAGE_SPEED_CHECK))
-        stage(STAGE_PICTURE)
-        video = video_path(video_conn, clip)
+        audio, video = run_paths(clip, audio_conn, video_conn, info.portrait, thresholds,
+                                 run_audio=info.has_audio, stage=stage)
     except media.DecodeError as error:
         raise ClipError(UNREADABLE, f"cannot decode {clip.name}: {error}") from error
-    stage(STAGE_DECISION)
     return build_answer(info, audio, video, thresholds)

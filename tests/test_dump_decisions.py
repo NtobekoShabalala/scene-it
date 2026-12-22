@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from sceneit import fusion
-from sceneit.evaluate import ManifestRow, PathResult, QueryRecord
+from sceneit.evaluate import CsvRule, ManifestRow, PathResult, QueryRecord
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -13,7 +13,7 @@ _spec = importlib.util.spec_from_file_location("dump_decisions", SCRIPTS / "dump
 dd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dd)
 
-T = fusion.Thresholds(audio=0.01, landscape=0.1, portrait=0.2)
+T = CsvRule("test", fusion.Thresholds(audio=0.01, landscape=0.1, portrait=0.2))
 
 
 def _record(name, audio_eligible=True, audio_film="film_a", audio_score=0.5):

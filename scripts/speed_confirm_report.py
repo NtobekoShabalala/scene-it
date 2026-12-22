@@ -16,8 +16,8 @@ what the evaluate report does not:
   with A's and B's tight inliers and hash counts side by side (the passes
   have different hash counts, so their ratios are not like for like).
 
-Outcomes use evaluate.classify with the audio path's acceptance (sceneit.fusion). No clip is
-queried; eligibility is re-derived with ffprobe as `sceneit evaluate` does.
+Outcomes use evaluate.classify with the audio path's acceptance (sceneit.fusion),
+each CSV judged by its own rule (evaluate.csv_rule). No clip is queried or opened.
 """
 from __future__ import annotations
 
@@ -33,9 +33,8 @@ from sceneit.index import CONFIDENCE_THRESHOLD
 CLOSE_CALL_RATIO = 0.8
 
 
-def outcome(record: evaluate.QueryRecord) -> str:
-    return evaluate.classify(record.row, evaluate.decide(record, evaluate.AUDIO,
-                                                          fusion.DEFAULT_THRESHOLDS))
+def outcome(record: evaluate.QueryRecord, thresholds: fusion.Thresholds) -> str:
+    return evaluate.classify(record.row, evaluate.decide(record, evaluate.AUDIO, thresholds))
 
 
 def changed(before: evaluate.PathResult, after: evaluate.PathResult) -> bool:
@@ -97,14 +96,15 @@ def lowest_correct_lines(before, after) -> list[str]:
     return lines
 
 
-def changed_lines(pairs) -> list[str]:
+def changed_lines(pairs, before: evaluate.CsvRule, after: evaluate.CsvRule) -> list[str]:
     rows = [(b, a) for b, a in pairs if changed(b.audio, a.audio)]
     lines = [f"changed[{len(rows)}]{{path,distortion,before,after,"
              "film,start_s,speed,confidence,route,search_rank,refine}:"]
     for b, a in rows:
         info = a.audio.confirm
         lines.append(
-            f"  {a.row.path.name},{a.row.distortion_type},{outcome(b)},{outcome(a)},"
+            f"  {a.row.path.name},{a.row.distortion_type},{outcome(b, before.thresholds)},"
+            f"{outcome(a, after.thresholds)},"
             f"{_fmt(a.audio.film)},{_fmt(a.audio.start_s, '.3f')},{_fmt(a.audio.speed, '.5f')},"
             f"{_fmt(a.audio.confidence, '.4f')},{info.route if info else ''},"
             f"{_fmt(info.search_rank) if info else ''},{info.refine if info else ''}")
@@ -139,6 +139,7 @@ def close_call_lines(after) -> list[str]:
 
 
 def report(before_csv: Path, after_csv: Path, rows) -> str:
+    rules = evaluate.csv_rule(before_csv), evaluate.csv_rule(after_csv)
     film_audio = evaluate.source_has_audio(row.film_id for row in rows)
     before = evaluate.read_queries_csv(before_csv, rows, film_audio)
     after = evaluate.read_queries_csv(after_csv, rows, film_audio)
@@ -147,8 +148,9 @@ def report(before_csv: Path, after_csv: Path, rows) -> str:
     assert all(a.audio.confirm is not None for a in after if a.audio.confidence is not None), \
         "after_csv has no confirm columns: run it with the B1b audio query"
     lines = [f"before_csv: {before_csv.as_posix()}", f"after_csv: {after_csv.as_posix()}",
+             *(f"{name}_{rule.text()}" for name, rule in zip(("before", "after"), rules)),
              f"threshold: {CONFIDENCE_THRESHOLD}", f"queries: {len(after)}"]
-    lines += lowest_correct_lines(before, after) + changed_lines(pairs)
+    lines += lowest_correct_lines(before, after) + changed_lines(pairs, *rules)
     lines += route_lines(after) + close_call_lines(after)
     lines += ["help[1]:", "  Run `.venv/bin/python scripts/speed_confirm_report.py <before_csv> <after_csv>`"]
     return "\n".join(lines) + "\n"

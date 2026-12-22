@@ -94,7 +94,7 @@ def test_pruned_winner_equals_oracle_on_random_sets():
 def test_best_line_equals_oracle_line(monkeypatch):
     sets = _random_sets()[:100]
     pruned = [vt.best_line(m) for m in sets]
-    monkeypatch.setattr(vt, "_winner", oracle.winner)
+    monkeypatch.setattr(vt, "_winner", lambda matches, min_votes: oracle.winner(matches))
     assert pruned == [vt.best_line(m) for m in sets]
 
 
@@ -144,3 +144,10 @@ def test_best_at_speed_is_exact_when_the_bar_is_reachable(best_votes):
         assert result == exact
     else:
         assert result is None or result[0] < best_votes
+
+
+def test_a_minimum_changes_nothing_but_the_lines_below_it():
+    for i, matches in enumerate(_random_sets()[:100]):
+        votes = oracle.winner(matches)[0]
+        assert vt._winner(matches, votes) == oracle.winner(matches), i
+        assert vt._winner(matches, votes + 1) is None, i

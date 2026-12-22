@@ -285,3 +285,29 @@ def test_near_line_mask_keeps_the_film_within_tolerance():
 ])
 def test_line_inside_film_edges(start, speed, clip_s, film_s, expected):
     assert vt.line_inside_film(start, speed, clip_s, film_s) is expected
+
+
+# --- can a line still have this many voters? ------------------------------------
+
+
+def test_a_line_below_the_minimum_is_not_returned():
+    matches = _matches(_line_rows("a", 1.0, 10.0, frames=6))
+    assert vt.best_line(matches, 6) == vt.best_line(matches)
+    assert vt.best_line(matches, 7) is None
+
+
+def test_line_possible_says_no_only_when_it_is_sure():
+    matches = _matches(_line_rows("a", LINE_SPEED, LINE_START_S) + _noise_rows("b"))
+    assert vt.line_possible(matches, LINE_FRAMES, tolerance_s=0.008)
+    assert not vt.line_possible(matches, 10 * LINE_FRAMES, tolerance_s=0.008)
+    assert not vt.line_possible(_matches([]), 1, tolerance_s=0.008)
+
+
+@pytest.mark.parametrize("speed", [vt.SPEED_MIN / vt.SPEED_STEP_RATIO + 1e-6, 0.8, 1.0, 1.0045,
+                                   1.23456, 1.5, vt.SPEED_MAX * vt.SPEED_STEP_RATIO - 1e-6])
+@pytest.mark.parametrize("start", [42.0, 42.05, 42.1, 42.13])
+def test_a_true_line_is_always_possible(speed, start):
+    """At any accepted speed and any place between the bins, for a 30 s clip."""
+    frames = 150
+    matches = _matches(_line_rows("a", speed, start, frames=frames))
+    assert vt.line_possible(matches, frames, tolerance_s=0.008)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from sceneit import evaluate, fusion, realworld
+from sceneit import evaluate, fusion, realworld, scenes
 from sceneit.distort import SPEED_FACTOR
 from sceneit.index import ConfirmInfo
 from sceneit.voting import MAX_REFITS
@@ -250,7 +250,7 @@ def test_load_manifest_rejects_wrong_column_order(tmp_path):
 def test_write_queries_csv_header_and_blank_no_audio_fields(tmp_path):
     out = tmp_path / "reports" / "q.csv"
     records = [_record(_row(), returned=None, confidence=None, eligible=False)]
-    evaluate.write_queries_csv(records, out)
+    evaluate.write_queries_csv(records, out, THRESHOLDS)
     with out.open(newline="") as fh:
         lines = list(csv.reader(fh))
     assert tuple(lines[0]) == evaluate.QUERY_CSV_COLUMNS
@@ -266,7 +266,8 @@ def test_csv_columns_have_one_block_per_path():
         "video_film", "video_start_s", "video_speed", "video_fit", "video_refits",
         "video_confidence", "video_latency_ms",
         "audio_tight_inliers", "audio_query_hashes", "audio_pair_votes",
-    ) + evaluate.CONFIRM_CSV_COLUMNS + evaluate.FUSION_INPUT_CSV_COLUMNS + ("video_film_images",)
+    ) + evaluate.CONFIRM_CSV_COLUMNS + evaluate.FUSION_INPUT_CSV_COLUMNS + (
+        "video_film_images", "several_scenes", "audio_lines", "video_lines")
     assert evaluate.FUSION_INPUT_CSV_COLUMNS == (
         "audio_line_valid", "video_line_valid", "video_other_films")
     assert evaluate.CONFIRM_CSV_COLUMNS[:3] == ("audio_route", "audio_search_rank", "audio_refine")
@@ -274,9 +275,9 @@ def test_csv_columns_have_one_block_per_path():
 
 def test_write_queries_csv_never_overwrites(tmp_path):
     out = tmp_path / "q.csv"
-    evaluate.write_queries_csv([_record(_row())], out)
+    evaluate.write_queries_csv([_record(_row())], out, THRESHOLDS)
     with pytest.raises(FileExistsError):
-        evaluate.write_queries_csv([_record(_row())], out)
+        evaluate.write_queries_csv([_record(_row())], out, THRESHOLDS)
 
 
 def test_queries_csv_path_names_stamp_and_split():
@@ -323,11 +324,11 @@ def test_report_splits_false_accepts_by_orientation(tmp_path):
 
 @pytest.fixture
 def probes(monkeypatch):
-    """Fake ffprobe: every clip has video; portrait when its name says crop."""
-    monkeypatch.setattr(evaluate.media, "has_video", lambda path: True)
-    monkeypatch.setattr(
-        evaluate, "clip_is_portrait", lambda path: "crop" in Path(path).name
-    )
+    """No clip may be opened to read a saved CSV."""
+    def opened(path):
+        raise AssertionError(f"{path} was opened")
+    monkeypatch.setattr(evaluate.media, "has_video", opened)
+    monkeypatch.setattr(evaluate, "clip_is_portrait", opened)
 
 
 def test_read_queries_csv_round_trip(tmp_path, probes):
@@ -341,12 +342,15 @@ def test_read_queries_csv_round_trip(tmp_path, probes):
                 video=_result(returned="film_b", start=20.0, confidence=0.25, ms=8.5)),
     ]
     out = tmp_path / "q.csv"
-    evaluate.write_queries_csv(records, out)
+    evaluate.write_queries_csv(records, out, THRESHOLDS)
     film_audio = {"film_a": True, "film_b": True}
     assert evaluate.read_queries_csv(out, rows, film_audio) == records
 
 
-def test_read_queries_csv_accepts_experiment_2_columns(tmp_path, probes):
+def test_read_queries_csv_accepts_experiment_2_columns(tmp_path, monkeypatch):
+    """The one layout without an orientation column: only here the clip is probed."""
+    monkeypatch.setattr(evaluate.media, "has_video", lambda path: True)
+    monkeypatch.setattr(evaluate, "clip_is_portrait", lambda path: False)
     row = _row()
     out = tmp_path / "exp2.csv"
     with out.open("w", newline="") as fh:
@@ -377,7 +381,7 @@ def test_read_queries_csv_pre_speed_columns_read_speed_as_none(tmp_path, probes)
 
 def test_read_queries_csv_row_missing_from_manifest_fails(tmp_path, probes):
     out = tmp_path / "q.csv"
-    evaluate.write_queries_csv([_record(_row(film="film_a"))], out)
+    evaluate.write_queries_csv([_record(_row(film="film_a"))], out, THRESHOLDS)
     with pytest.raises(AssertionError, match="not in the manifest"):
         evaluate.read_queries_csv(out, [_row(film="other")], {"other": True})
 
@@ -482,7 +486,7 @@ def test_read_queries_csv_round_trips_confirm_info(tmp_path, probes):
                 confirm=b_won),
     ]
     out = tmp_path / "q.csv"
-    evaluate.write_queries_csv(records, out)
+    evaluate.write_queries_csv(records, out, THRESHOLDS)
     assert evaluate.read_queries_csv(out, rows, {"film_a": True, "film_b": True}) == records
 
 
@@ -528,7 +532,7 @@ def test_read_queries_csv_applies_the_no_hashes_rule(tmp_path, probes):
     records = [_record(rows[0], returned=None, confidence=None),
                _record(rows[1], returned=None, confidence=0.0)]
     out = tmp_path / "q.csv"
-    evaluate.write_queries_csv(records, out)
+    evaluate.write_queries_csv(records, out, THRESHOLDS)
     back = evaluate.read_queries_csv(out, rows, {"neg": True})
     assert [r.audio.no_hashes for r in back] == [True, False]
     assert [r.audio.eligible for r in back] == [False, True]
@@ -551,10 +555,11 @@ def test_read_queries_csv_round_trips_fusion_inputs(tmp_path, probes):
     ]
     records[0] = replace(records[0], audio=replace(records[0].audio, line_valid=True))
     out = tmp_path / "q.csv"
-    evaluate.write_queries_csv(records, out)
+    evaluate.write_queries_csv(records, out, THRESHOLDS)
     with out.open() as fh:
         header = fh.readline().strip().split(",")
-    assert tuple(header[-4:]) == evaluate.FUSION_INPUT_CSV_COLUMNS + ("video_film_images",)
+    assert tuple(header[-7:]) == (evaluate.FUSION_INPUT_CSV_COLUMNS + ("video_film_images",)
+                                  + evaluate.SCENES_CSV_COLUMNS)
     assert evaluate.read_queries_csv(out, rows, {"film_a": True, "film_b": True}) == records
 
 
@@ -598,7 +603,7 @@ def test_a_one_image_portrait_answer_is_a_miss_and_its_noise_score_is_unchanged(
     record = _record(_row(), portrait=True, returned=None, confidence=0.0, video=video)
     assert evaluate.classify(record.row, evaluate.decide(record, VIDEO, THRESHOLDS)) == evaluate.MISS
     # thresholds are set from this score; the rule must not lower them
-    assert evaluate.judged_score(record, VIDEO, THRESHOLDS) == 0.9
+    assert evaluate.judged_score(record, VIDEO) == 0.9
 
 
 # --- fused (experiment 6) --------------------------------------------------------------
@@ -623,7 +628,7 @@ def test_untested_audio_is_fused_but_stays_out_of_the_audio_column():
     audio = evaluate.summarise([record], AUDIO, THRESHOLDS)[0]
     assert _classify(record) == evaluate.INELIGIBLE
     assert audio.recall.n == audio.wrong_film.n == audio.false_accept.n == 0
-    assert evaluate.judged_score(record, AUDIO, THRESHOLDS) is None   # no noise sample
+    assert evaluate.judged_score(record, AUDIO) is None   # no noise sample
 
 
 def test_fused_false_accept_and_invalid_lines():
@@ -658,18 +663,17 @@ def test_report_lists_branches_failures_and_disagreements(tmp_path):
 
 
 def test_judged_score_is_the_fused_score_with_rejections_as_zero():
-    t = fusion.Thresholds(audio=0.005, landscape=0.1, portrait=0.2)
     def rec(video, portrait):
         return QueryRecord(row=_row(in_catalogue=False), audio=_result(returned=None, eligible=False),
                            video=video, portrait=portrait)
     ok = PathResult(True, "f", 1.0, 0.4, 5.0, line_valid=True, other_films=0.15)
-    assert evaluate.judged_score(rec(ok, False), VIDEO, t) == 0.4          # landscape: confidence
-    assert evaluate.judged_score(rec(ok, True), VIDEO, t) == 0.15          # portrait: other_films
+    assert evaluate.judged_score(rec(ok, False), VIDEO) == 0.4          # landscape: confidence
+    assert evaluate.judged_score(rec(ok, True), VIDEO) == 0.15          # portrait: other_films
     bad = PathResult(True, "f", 1.0, 0.4, 5.0, line_valid=False, other_films=0.15)
-    assert evaluate.judged_score(rec(bad, True), VIDEO, t) == 0.0          # invalid line
+    assert evaluate.judged_score(rec(bad, True), VIDEO) == 0.0          # invalid line
     none = PathResult(True, None, None, 0.0, 5.0)
-    assert evaluate.judged_score(rec(none, False), VIDEO, t) == 0.0        # no film
-    assert evaluate.judged_score(rec(ok, False), AUDIO, t) is None         # never saw the clip
+    assert evaluate.judged_score(rec(none, False), VIDEO) == 0.0        # no film
+    assert evaluate.judged_score(rec(ok, False), AUDIO) is None         # never saw the clip
 
 
 # --- real-world split (task RW-4) -----------------------------------------------
@@ -723,7 +727,7 @@ def test_queries_csv_with_realworld_labels_round_trips(tmp_path, probes):
     records = [_record(row, speed=0.8)]
     labels = {row.path.as_posix(): ("R6", "landscape", "original", "plain")}
     out = tmp_path / "q.csv"
-    evaluate.write_queries_csv(records, out, labels)
+    evaluate.write_queries_csv(records, out, THRESHOLDS, labels)
     with out.open(newline="") as fh:
         header, values = list(csv.reader(fh))
     assert tuple(header) == evaluate.REALWORLD_QUERY_CSV_COLUMNS
@@ -739,3 +743,96 @@ def test_without_film_images_switches_off_the_two_film_images_rule():
     assert evaluate.decide(off, VIDEO, THRESHOLDS).accepted
     assert off.video.film_images is None and record.video.film_images == 1
     assert replace(off, video=record.video) == record
+
+
+# --- several scenes (task MS-2) -------------------------------------------------
+
+
+def _line(film="film_a", start=10.0, at=(0.0, 4.0), voters=10, evidence=0.05):
+    return scenes.SceneLine(film, start, 1.0, voters, evidence, *at)
+
+
+EDIT_LINES = (_line(), _line(start=300.0, at=(6.0, 9.0), voters=5))
+
+
+def _edit(row=None, **video):
+    """A silent clip whose picture shows two scenes of film_a."""
+    return _record(row or _row(), returned=None, confidence=0.0,
+                   video=replace(_result(**video), lines=EDIT_LINES))
+
+
+def test_an_edit_counts_as_the_right_film_but_not_the_right_time():
+    located = _record(_row(), video=_result())
+    for path in (VIDEO, evaluate.FUSED):
+        group = evaluate.summarise_group("x", [_edit(), located], path, THRESHOLDS)
+        assert (group.recall, group.located, group.flagged) == (
+            Proportion(2, 2), Proportion(1, 2), Proportion(1, 2))
+        assert len(group.start_errors_s) == 1     # an edit gives no start to be wrong about
+
+
+def test_no_path_of_an_edit_gives_a_start_or_a_speed():
+    record = _edit(speed=1.0)
+    for path in (VIDEO, evaluate.FUSED):
+        decision = evaluate.decide(record, path, THRESHOLDS)
+        assert decision.accepted and decision.several_scenes
+        assert (decision.film, decision.start_s, decision.speed) == ("film_a", None, None)
+    assert evaluate.fused_answer(record, THRESHOLDS).start_s is None
+
+
+def test_a_flag_never_hides_a_wrong_film_or_a_false_accept():
+    for row, outcome in ((_row(film="film_z"), evaluate.WRONG_FILM),
+                         (_row(film="film_z", in_catalogue=False), evaluate.FALSE_ACCEPT)):
+        record = _edit(row)
+        decision = evaluate.decide(record, evaluate.FUSED, THRESHOLDS)
+        assert decision.several_scenes and evaluate.classify(row, decision) == outcome
+        report = evaluate._named_failures([record], THRESHOLDS)
+        assert f"  fused,{row.path.name},film_z,film_a,n/a" in report
+
+
+def test_the_report_has_its_own_table_for_flagged_clips(tmp_path):
+    lines = evaluate.format_report("dev", 1234, THRESHOLDS, [_edit()],
+                                   {AUDIO: None, VIDEO: None}, tmp_path / "q.csv").splitlines()
+    start = lines.index("flagged_several_scenes[2]{distortion,audio_n,audio,video_n,video,"
+                        "fused_n,fused}:")
+    assert lines[start + 1] == "  clean,1,0.000[0.000-0.793],1,1.000[0.207-1.000],1,1.000[0.207-1.000]"
+
+
+def test_lines_survive_the_csv_and_the_flag_is_written(tmp_path, probes):
+    record = _edit()
+    out = tmp_path / "q.csv"
+    evaluate.write_queries_csv([record], out, THRESHOLDS)
+    with out.open(newline="") as fh:
+        saved, = csv.DictReader(fh)
+    assert saved["several_scenes"] == "true" and saved["audio_lines"] == "[]"
+    (back,) = evaluate.read_queries_csv(out, [record.row], {"film_a": True})
+    assert back == record and back.video.lines == EDIT_LINES
+
+
+# --- which rule a saved CSV is judged by ----------------------------------------
+
+
+def _header_only(path, columns):
+    with path.open("w", newline="") as fh:
+        csv.writer(fh).writerow(columns)
+    return path
+
+
+@pytest.mark.parametrize("columns", evaluate.ONE_LINE_LAYOUTS)
+def test_a_csv_from_before_ms2_keeps_its_threshold(tmp_path, columns):
+    rule = evaluate.csv_rule(_header_only(tmp_path / "q.csv", columns))
+    assert rule.thresholds == fusion.ONE_LINE_THRESHOLDS
+    assert rule.text().endswith("portrait threshold 0.225")
+
+
+@pytest.mark.parametrize("columns", evaluate.CURRENT_LAYOUTS)
+def test_a_new_csv_is_judged_by_the_added_up_threshold(tmp_path, columns):
+    rule = evaluate.csv_rule(_header_only(tmp_path / "q.csv", columns))
+    assert rule.thresholds == fusion.DEFAULT_THRESHOLDS
+
+
+def test_a_csv_of_the_wrong_kind_is_refused(tmp_path):
+    old = _header_only(tmp_path / "old.csv", evaluate.EXP7_QUERY_CSV_COLUMNS)
+    with pytest.raises(ValueError, match="needed: portrait lines added up"):
+        evaluate.csv_rule(old, only=evaluate.ALL_LINES_RULE)
+    with pytest.raises(ValueError, match="not a queries CSV"):
+        evaluate.csv_rule(_header_only(tmp_path / "x.csv", ("a", "b")))

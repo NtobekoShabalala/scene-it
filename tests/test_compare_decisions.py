@@ -4,7 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
-from sceneit.evaluate import ManifestRow, PathResult, QueryRecord
+from sceneit import fusion
+from sceneit.evaluate import CsvRule, ManifestRow, PathResult, QueryRecord
 from sceneit.index import ConfirmInfo
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -16,6 +17,7 @@ _spec.loader.exec_module(cd)
 
 STRONG = 0.3      # far above the audio threshold
 WEAK = 0.0001     # far below it
+RULE = CsvRule("test", fusion.Thresholds(audio=0.002, landscape=0.1, portrait=0.2))
 
 
 def _info(route):
@@ -33,7 +35,8 @@ def _record(name, confidence=STRONG, start=10.0, route="A", latency=100.0,
 
 
 def _report(before, after):
-    return cd.format_report(Path("b.csv"), Path("a.csv"), before, after).splitlines()
+    return cd.format_report(Path("b.csv"), Path("a.csv"), before, after,
+                            (RULE, RULE)).splitlines()
 
 
 def test_identical_runs_report_no_differences():
@@ -86,3 +89,14 @@ def test_clip_sets_must_match():
         assert "only one CSV" in str(error)
     else:
         raise AssertionError("expected a mismatch")
+
+
+def test_each_run_is_judged_by_its_own_thresholds():
+    """The same audio score clears the threshold before and not the one after."""
+    strict = CsvRule("strict", fusion.Thresholds(audio=0.9, landscape=0.1, portrait=0.2))
+    runs = [_record("x")]
+    lines = cd.format_report(Path("b.csv"), Path("a.csv"), runs, runs, (RULE, strict)).splitlines()
+    assert "identical_decisions: 0/1" in lines
+    assert "after_judged_by: strict, portrait threshold 0.2" in lines
+    row, = [x for x in lines if x.startswith("  audio,clean,")]
+    assert row.startswith("  audio,clean,1/1=1.000[0.207-1.000],0/1=0.000[0.000-0.793],")

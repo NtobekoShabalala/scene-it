@@ -24,6 +24,7 @@ from sceneit import cli, evaluate, fusion, index, ingest, query, serve, syntheti
 from sceneit.config import DEFAULT_SEED, SERVE_CORS_ORIGINS, SERVE_HOST, SERVE_PORT
 from sceneit.film_durations import film_seconds
 from sceneit.index import QueryResult
+from sceneit.scenes import SceneLine
 
 pytestmark = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -639,3 +640,16 @@ def test_query_and_evaluate_do_not_load_fastapi():
         [sys.executable, "-c", "import sys, sceneit.cli; print('fastapi' in sys.modules)"],
         capture_output=True, text=True, cwd=serve.PROJECT_ROOT, check=True).stdout.strip()
     assert loaded == "False"
+
+
+def test_an_edits_other_film_gets_no_title():
+    lines = (SceneLine(FILM_ID, 3.0, 1.0, 20, 0.8, 0.0, 1.5),
+             SceneLine(FILM_ID, 8.0, 1.0, 9, 0.3, 2.5, 3.9))
+    other = dataclasses.replace(AUDIO_HIT, film_id="other_film", confidence=0.003)
+    data = serve.answer_event_data(
+        _answer(audio=other, video=dataclasses.replace(VIDEO_HIT, lines=lines)),
+        {FILM_ID: TITLE, "other_film": "Other"})
+    assert data["fused"]["several_scenes"] is True and data["fused"]["start_s"] is None
+    assert data["audio"]["clears"] is True and data["audio"]["film_id"] is None
+    assert data[serve.TITLES_KEY] == {FILM_ID: TITLE}
+    assert "other_film" not in json.dumps(data)

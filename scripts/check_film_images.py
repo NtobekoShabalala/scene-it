@@ -14,7 +14,8 @@ Run from the project root:
   START_TOLERANCE_S) and wrong, whatever its score. Information only: the rule is
   not applied to landscape.
 
-Inputs named *test* are refused.
+Inputs named *test* are refused. So is a queries CSV from task MS-2 on: Task
+1b-measure counted the images of one line, and those CSVs count all lines.
 """
 from __future__ import annotations
 
@@ -138,6 +139,7 @@ def format_report(rows, signals, thresholds: fusion.Thresholds) -> str:
     return "\n".join([
         f"film_images: queries={len(rows)} portrait={len(portrait_rows(rows, True))} "
         f"min_film_images={fusion.MIN_FILM_IMAGES}",
+        evaluate.ONE_LINE_RULE.text(),
         *identity_lines(identity(rows, signals)),
         *pw.table("rejected_by_rule", "clip,true_film,film,other_films,film_images", rejected),
         *landscape_lines(rows),
@@ -158,8 +160,9 @@ def main(argv: list[str] | None = None) -> int:
         if pw.refused(path):
             return pw.error(f"{path} looks like a test-split file; the test split is spent", fix)
     try:
+        rule = evaluate.csv_rule(args.queries_csv, only=evaluate.ONE_LINE_RULE)
         print(format_report(read_csv(args.queries_csv), read_csv(args.signals_csv),
-                            fusion.DEFAULT_THRESHOLDS), end="")
+                            rule.thresholds), end="")
     except (OSError, KeyError, ValueError, AssertionError) as problem:
         return pw.error(str(problem), fix)
     return 0

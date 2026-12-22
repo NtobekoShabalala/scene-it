@@ -250,9 +250,8 @@ def best_pair_at_slope(matches: Matches, speed: float,
 
     Ties go to the lowest (film, bin). None when there are no matches.
     Exact whenever this speed holds a pair with at least best_votes distinct
-    voters (best_votes must be a real pair's exact count, or 0). Otherwise it
-    may return a lower pair or None: such a speed cannot win. best_votes = 0
-    is always exact.
+    voters. Otherwise it may return a lower pair or None: such a speed cannot
+    win. best_votes = 0 is always exact.
     """
     if len(matches) == 0:
         return None
@@ -270,24 +269,72 @@ def best_pair_at_slope(matches: Matches, speed: float,
     return votes, film, cell + shift
 
 
-def _winner(matches: Matches) -> tuple[int, int, int, int]:
+def _winner(matches: Matches, min_votes: int = 0) -> tuple[int, int, int, int] | None:
     """(votes, film index, grid step k, first bin) over all grid speeds.
 
     Tie-break: most votes, then lowest film_id, then speed nearest 1.0
     (smallest |k|), then lowest bin, then lower speed. Never row order.
     The best count so far is shared across speeds to skip pairs that cannot
     win; the choice is the min of the same key, whatever the speed order.
+    None when no pair has min_votes distinct voters.
     """
     candidates = []
-    best_votes = 0
+    best_votes = min_votes
     for k in _speed_order():
         best = _best_at_speed(matches, k, best_votes)
         if best is None:
             continue
         votes, film, first_bin = best
         best_votes = max(best_votes, votes)
-        candidates.append(((-votes, film, abs(k), first_bin, k), (votes, film, k, first_bin)))
-    return min(candidates)[1]
+        if votes >= min_votes:
+            candidates.append(((-votes, film, abs(k), first_bin, k), (votes, film, k, first_bin)))
+    return min(candidates)[1] if candidates else None
+
+
+# ---------------------------------------------------------------------------
+# Can any line still have this many voters?
+# ---------------------------------------------------------------------------
+
+
+def _widest_slope_gap(k: int, steps: list[int]) -> float:
+    """The furthest an accepted slope can be from grid step k while k is the
+    nearest one: half a step inside the grid, and at its ends up to the limit
+    of _within_speed_range."""
+    speed = SPEED_STEP_RATIO**k
+    above = (SPEED_MAX * SPEED_STEP_RATIO - speed if k == steps[-1]
+             else (SPEED_STEP_RATIO**(k + 1) - speed) / 2)
+    below = (speed - SPEED_MIN / SPEED_STEP_RATIO if k == steps[0]
+             else (speed - SPEED_STEP_RATIO**(k - 1)) / 2)
+    return max(above, below)
+
+
+def _pairs_covering(width_s: float) -> int:
+    """Bin pairs that hold every offset of a stretch width_s wide, wherever it
+    starts: it touches at most floor(width / bin) + 2 bins."""
+    return math.ceil((math.floor(width_s / OFFSET_BIN_S) + 2) / 2)
+
+
+def line_possible(matches: Matches, voters: int, tolerance_s: float) -> bool:
+    """False only if no line best_line can return, now or once more voters are
+    removed, has `voters` distinct voters within tolerance_s of it.
+
+    Why it is safe: seen from the nearest grid speed, the matches of such a
+    line lie in a stretch of offsets no wider than 2 × tolerance_s + slope gap
+    × the clip's span of query times. A few bin pairs cover that stretch, so
+    one of them holds at least voters ÷ pairs. If no pair does, no line does.
+    """
+    assert voters >= 1, voters
+    if len(matches) == 0:
+        return False
+    span_s = float(matches.query_time_s.max() - matches.query_time_s.min())
+    steps = grid_steps()
+    for k in _speed_order():
+        pairs = _pairs_covering(2 * tolerance_s + _widest_slope_gap(k, steps) * span_s)
+        needed = math.ceil(voters / pairs)
+        best = _best_at_speed(matches, k, needed)
+        if best is not None and best[0] >= needed:
+            return True
+    return False
 
 
 def _distinct_voters(voters: np.ndarray) -> int:
@@ -395,11 +442,13 @@ def _refit_loop(
     return start_s, speed, refits
 
 
-def best_line(matches: Matches) -> LineVote | None:
-    """The best (film, start, speed) line through the matches; None if none."""
-    if len(matches) == 0:
+def best_line(matches: Matches, min_votes: int = 0) -> LineVote | None:
+    """The best (film, start, speed) line through the matches; None if none, or
+    if no line has min_votes votes."""
+    winner = _winner(matches, min_votes) if len(matches) else None
+    if winner is None:
         return None
-    votes, film, k, first_bin = _winner(matches)
+    votes, film, k, first_bin = winner
     grid_speed = SPEED_STEP_RATIO**k
     start_s, speed, fit, fitted_mask = _first_fit(matches, film, grid_speed, first_bin)
     refits = 0

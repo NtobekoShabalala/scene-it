@@ -14,15 +14,17 @@ from pathlib import Path
 
 import pytest
 
-from sceneit import audio_query, evaluate, fusion, media, query
-from sceneit.config import DURATION_TOLERANCE_S
+from sceneit import (audio_query, evaluate, fusion, index, ingest, media, query, synthetic,
+                     video_index)
+from sceneit.config import DEFAULT_SEED, DURATION_TOLERANCE_S
 from sceneit.index import QueryResult
+from sceneit.scenes import SceneLine
 from sceneit.voting import MAX_CLIP_S
 
 T = fusion.Thresholds(audio=0.01, landscape=0.1, portrait=0.2)
 CLIP = query.ClipInfo(duration_s=10.0, portrait=False, has_audio=True)
 CLIP_KEYS = ["duration_s", "portrait", "has_audio"]
-FUSED_KEYS = ["film_id", "start_s", "speed", "branch", "accepted"]
+FUSED_KEYS = ["film_id", "start_s", "speed", "branch", "accepted", "several_scenes"]
 PATH_KEYS = ["film_id", "start_s", "speed", "score", "signal", "threshold", "clears",
              "line_valid", "film_images"]
 
@@ -363,7 +365,7 @@ def _row(clip):
 
 def test_evaluate_and_query_clip_give_the_same_decision(clip, monkeypatch):
     _fake_matchers(monkeypatch)
-    record = evaluate.run_query(None, None, _row(clip), True, T.audio)
+    record = evaluate.run_query(None, None, _row(clip), True, T)
     fused = evaluate.fused_answer(record, T)
     answer = query.query_clip(clip, None, None, T).fused
     assert (fused.film, fused.start_s, fused.branch) == (
@@ -373,7 +375,7 @@ def test_evaluate_and_query_clip_give_the_same_decision(clip, monkeypatch):
 def test_there_is_no_difference_for_a_source_film_without_audio(clip, monkeypatch):
     """evaluate knows the source film has no audio; its fused decision ignores that."""
     _fake_matchers(monkeypatch)
-    record = evaluate.run_query(None, None, _row(clip), False, T.audio)
+    record = evaluate.run_query(None, None, _row(clip), False, T)
     assert not record.audio.eligible
     fused = evaluate.fused_answer(record, T)
     answer = query.query_clip(clip, None, None, T).fused
@@ -465,7 +467,8 @@ def test_a_missing_score_is_shown_and_serialised(empty):
         assert (f"{score:.4f}", threshold) == ("0.0000", T.audio if has_audio else T.landscape)
         data = json.loads(json.dumps(query.answer_to_dict(answer), allow_nan=False))
         assert data["fused"] == {"film_id": None, "start_s": None, "speed": None,
-                                 "branch": fusion.NO_MATCH, "accepted": False}
+                                 "branch": fusion.NO_MATCH, "accepted": False,
+                                 "several_scenes": False}
         for path, own in ((query.AUDIO, T.audio), (query.VIDEO, T.landscape)):
             assert (data[path]["score"], data[path]["film_id"]) == (empty.confidence, None)
             assert (data[path]["threshold"], data[path]["clears"]) == (own, False)
@@ -518,3 +521,141 @@ def test_real_silent_portrait_clip(tmp_path):
     _ffmpeg("-f", "lavfi", "-i", "testsrc=duration=4:size=120x160:rate=10", str(path))
     info = query.read_clip(path)
     assert (info.duration_s, info.portrait, info.has_audio) == (4.0, True, False)
+
+
+# --- an edit of several scenes (task MS-2) ----------------------------------------
+
+
+def _scene(film="film_a", start=10.0, at=(0.0, 4.0), voters=10, evidence=0.3):
+    return SceneLine(film, start, 1.0, voters, evidence, *at)
+
+
+EDIT = replace(VIDEO_OK, lines=(_scene(), _scene(start=300.0, at=(6.0, 9.0))))
+
+
+def test_an_edit_keeps_its_film_but_no_path_gives_a_start_or_a_speed():
+    answer = _build(_result(), EDIT)
+    assert (answer.fused.film_id, answer.fused.accepted, answer.fused.several_scenes) == (
+        "film_a", True, True)
+    for part in (answer.fused, answer.audio, answer.video):
+        assert part.film_id == "film_a" and part.start_s is None and part.speed is None
+    assert query.shown_score(answer) == (0.5, 0.01)
+
+
+def test_the_other_film_of_an_edit_is_never_shown():
+    """Sound clears on film_b and loses: it still says clears, without a name."""
+    answer = _build(_result(film="film_b", confidence=0.02), EDIT)
+    assert answer.fused.branch == fusion.DISAGREE_VIDEO and answer.fused.several_scenes
+    assert (answer.audio.clears, answer.audio.film_id, answer.audio.score) == (True, None, 0.02)
+    assert (answer.video.clears, answer.video.film_id) == (True, "film_a")
+    text = json.dumps(query.answer_to_dict(answer))
+    assert "film_b" not in text and "hides_other_film" not in text
+
+
+def test_two_paths_on_two_films_stay_as_they_were_without_a_flag():
+    answer = _build(_result(film="film_b", confidence=0.02), VIDEO_OK)
+    assert not answer.fused.several_scenes
+    assert (answer.audio.film_id, answer.video.film_id) == ("film_b", "film_a")
+
+
+def test_a_path_that_does_not_clear_stays_out_of_an_edits_answer():
+    report = _build(WEAK, EDIT).audio
+    assert (report.clears, report.film_id, report.start_s) == (False, None, None)
+
+
+def test_a_flag_needs_a_film():
+    lines = EDIT.lines
+    answer = _build(NOTHING, replace(WEAK, lines=lines))
+    assert not answer.fused.accepted and not answer.fused.several_scenes
+
+
+REPORT = dict(speed=None, score=0.5, signal=query.CONFIDENCE, threshold=0.1, line_valid=True,
+              film_images=None)
+
+
+@pytest.mark.parametrize("fields,allowed", [
+    (dict(film_id="a", start_s=1.0, clears=True), True),
+    (dict(film_id=None, start_s=None, clears=False), True),
+    (dict(film_id=None, start_s=None, clears=True, hides_other_film=True), True),
+    (dict(film_id=None, start_s=None, clears=True), False),            # a film went missing
+    (dict(film_id="a", start_s=1.0, clears=False), False),             # a runner-up
+    (dict(film_id="b", start_s=None, clears=True, hides_other_film=True), False),
+    (dict(film_id=None, start_s=None, clears=False, hides_other_film=True), False)])
+def test_only_a_hidden_other_film_may_clear_without_a_name(fields, allowed):
+    if allowed:
+        query.PathReport(**REPORT, **fields)
+    else:
+        with pytest.raises(AssertionError):
+            query.PathReport(**REPORT, **fields)
+
+
+def test_an_answer_that_is_no_edit_cannot_hide_a_film():
+    hidden = query.PathReport(film_id=None, start_s=None, clears=True, hides_other_film=True,
+                              **REPORT)
+    plain = _build(_result(), VIDEO_OK)
+    with pytest.raises(AssertionError):
+        replace(plain, audio=hidden)
+
+
+# --- more sound lines, only when they can matter ------------------------------------
+
+
+def _with_search(film="film_a", confidence=0.5):
+    """An audio result that can be searched; the search itself is faked."""
+    return replace(_result(film=film, confidence=confidence), search=object())
+
+
+@pytest.fixture
+def searched(monkeypatch):
+    calls = []
+
+    def fake(search, film, threshold, seconds):
+        calls.append((film, threshold))
+        return (_scene(),)
+    monkeypatch.setattr(query.scenes, "sound_lines", fake)
+    return calls
+
+
+def test_sound_is_searched_for_the_named_film(searched):
+    done = query.with_sound_lines(None, _with_search(), VIDEO_OK, False, T)
+    assert searched == [("film_a", T.audio)]
+    assert done.lines == (_scene(),) and done.search is None
+    assert done.latency_ms > _result().latency_ms      # its time counts as the audio path's
+
+
+@pytest.mark.parametrize("audio,video", [
+    (_with_search(confidence=0.001), WEAK),   # no film is named
+    (_with_search(), EDIT),                   # the picture has settled it
+])
+def test_sound_is_not_searched_when_it_cannot_matter(searched, audio, video):
+    done = query.with_sound_lines(None, audio, video, False, T)
+    assert searched == [] and done.lines == () and done.search is None
+
+
+@needs_ffmpeg
+def test_a_real_edit_is_flagged_by_the_same_code_everywhere(tmp_path):
+    """Two scenes of one synthetic film, joined: query_clip and evaluate agree."""
+    film = synthetic.build_film(0, tmp_path / "film.mp4", seconds=30.0, seed=DEFAULT_SEED)
+    parts = [ingest.cut_clip(film, tmp_path / f"{n}.mp4", start, 4.0)
+             for n, start in enumerate((3.0, 20.0))]
+    listing = tmp_path / "parts.txt"
+    listing.write_text("".join(f"file '{p}'\n" for p in parts))
+    clip = tmp_path / "edit.mp4"
+    _ffmpeg("-f", "concat", "-safe", "0", "-i", str(listing), str(clip))
+    audio = index.open_db(tmp_path / "audio.db", create=True)
+    video = video_index.open_video_db(tmp_path / "video.db", create=True)
+    index.build_film_index(audio, "film_a", film)
+    video_index.build_film_video_index(video, "film_a", film)
+    try:
+        whole, single = (query.query_clip(c, audio, video) for c in (clip, parts[0]))
+        record = evaluate.run_query(audio, video, _row(clip), True)
+        found = video_index.query_video_index(video, clip)
+        heard = audio_query.query_index(audio, parts[0])
+    finally:
+        audio.close()
+        video.close()
+    assert whole.fused.film_id == "film_a" and whole.fused.several_scenes
+    assert not single.fused.several_scenes and single.fused.start_s == pytest.approx(3.0, abs=0.3)
+    assert evaluate.decide(record, evaluate.FUSED, fusion.DEFAULT_THRESHOLDS).several_scenes
+    assert record.audio.search is None      # evaluate keeps no matches in memory
+    assert len(found.lines) >= 2 and heard.search.total == heard.query_hashes

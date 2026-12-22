@@ -11,6 +11,10 @@ answers for the dev clips; the measured first lines are checked against it.
 
 Measure only: thresholds are today's, or THRESHOLD_MARGIN × the highest pooled
 noise as a comparison. None is chosen here.
+
+"Today" is the matcher MS-1 measured against, the one before task MS-2: one line
+per path, with its own portrait threshold. So --dev-csv must be from before MS-2
+(evaluate.csv_rule); a later CSV is refused.
 """
 from __future__ import annotations
 
@@ -33,7 +37,7 @@ from sceneit.fusion_thresholds import THRESHOLD_MARGIN  # noqa: E402
 
 PORTRAIT, LANDSCAPE, SOUND = "picture_portrait", "picture_landscape", "sound"
 GROUPS = (PORTRAIT, LANDSCAPE, SOUND)
-TODAY = fusion.DEFAULT_THRESHOLDS
+TODAY = evaluate.ONE_LINE_RULE.thresholds
 STRICT_TOLERANCE_S = 0.2    # one offset bin: the vote's own resolution
 
 # Strengths a second scene is asked for, from "any" upwards. Shown, not chosen.
@@ -59,7 +63,8 @@ Test = Callable[[Data], bool]
 
 
 def today_from_csv(path: Path) -> dict[str, tuple[dict[str, str], fusion.Fused]]:
-    """clip path -> (CSV record, today's fused answer), judged as evaluate judges it."""
+    """clip path -> (CSV record, today's fused answer), judged as evaluate judged it."""
+    evaluate.csv_rule(path, only=evaluate.ONE_LINE_RULE)
     out = {}
     with path.open(newline="") as fh:
         for r in csv.DictReader(fh):
@@ -724,7 +729,7 @@ def report(set_clips: list[Data], dev: list[Data], records, frames: float, times
     limits = noise_limits(everything)
     one_film = [d for d in everything if is_one_film(d)]
     agreed, flags = (flag_strengths(one_film, TODAY, need) for need in (False, True))
-    lines = [f"clips: set={len(set_clips)} dev={len(dev)}"]
+    lines = [evaluate.ONE_LINE_RULE.text(), f"clips: set={len(set_clips)} dev={len(dev)}"]
     lines += check_lines(dev, records) + check_decisions(everything) + baseline_tables(set_clips)
     lines += score_tables(everything) + passing_table(everything)
     lines += channel_table(set_clips, limits) + variant_table(everything) + image_table(everything)

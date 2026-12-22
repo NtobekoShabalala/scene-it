@@ -7,8 +7,8 @@ Run from the project root:
 
 Fixed before the test split was queried, and run on dev first, so the
 analysis cannot be shaped by test numbers. Reads CSVs and the manifest only;
-no clip is queried. Judged with the default thresholds
-(sceneit/fusion_thresholds.py), as evaluate judges them.
+no clip is queried or opened. Each CSV is judged by the thresholds that go with
+it (evaluate.csv_rule), printed as `judged_by`.
 
 Printed:
 - failures: every false accept and wrong film, per path and fused, with
@@ -38,7 +38,6 @@ from negative_breakdown import PATH_GROUPS, highest_score
 from sceneit import evaluate, fusion
 from sceneit.audio_query import ROUTE_A, ROUTE_B, ROUTE_CASCADE
 
-THRESHOLDS = fusion.DEFAULT_THRESHOLDS
 ALL_FILMS = "all"
 COMPARE_SPLIT = "dev"
 
@@ -69,7 +68,7 @@ def answer_text(answer: fusion.PathAnswer) -> str:
     return f"{answer.film}@{answer.start_s:.1f}/{score}/{valid}"
 
 
-def failures(records, thresholds=THRESHOLDS) -> list[tuple[str, str, evaluate.QueryRecord]]:
+def failures(records, thresholds) -> list[tuple[str, str, evaluate.QueryRecord]]:
     """(outcome, path, record) for every false accept and wrong film, in path order."""
     found = []
     for path in evaluate.REPORT_PATHS:
@@ -80,7 +79,7 @@ def failures(records, thresholds=THRESHOLDS) -> list[tuple[str, str, evaluate.Qu
     return found
 
 
-def failure_lines(records, thresholds=THRESHOLDS, name="failures") -> list[str]:
+def failure_lines(records, thresholds, name="failures") -> list[str]:
     found = failures(records, thresholds)
     lines = [f"{name}[{len(found)}]{{outcome,path,clip,true_film,audio,video,branch}}:"]
     for outcome, path, r in found:
@@ -98,7 +97,7 @@ def _in_group(record: evaluate.QueryRecord, path: str, portrait: bool | None) ->
 
 
 def false_accept_counts(records, path: str, portrait: bool | None,
-                        thresholds=THRESHOLDS) -> tuple[evaluate.Proportion, evaluate.Proportion]:
+                        thresholds) -> tuple[evaluate.Proportion, evaluate.Proportion]:
     """(per clip, per segment) false accepts among the negatives the path tested."""
     tested = [r for r in records if not r.row.in_catalogue and _in_group(r, path, portrait)]
     accepted = [evaluate.decide(r, path, thresholds).accepted for r in tested]
@@ -120,7 +119,7 @@ def _score_text(value: float | None) -> str:
     return "-" if value is None else f"{value:.4f}"
 
 
-def negative_lines(records, thresholds=THRESHOLDS, key=film_of) -> list[str]:
+def negative_lines(records, thresholds, key=film_of) -> list[str]:
     """Per negative film and group: clip and segment false accepts, highest score.
 
     key: what a record is grouped by (default its film; the real-world report
@@ -143,7 +142,7 @@ def negative_lines(records, thresholds=THRESHOLDS, key=film_of) -> list[str]:
     return [header] + rows
 
 
-def branch_lines(records, thresholds=THRESHOLDS, name="fusion_branches") -> list[str]:
+def branch_lines(records, thresholds, name="fusion_branches") -> list[str]:
     counts = Counter(evaluate.fused_answer(r, thresholds).branch for r in records)
     lines = [f"{name}[{len(fusion.BRANCHES)}]{{branch,positives,negatives}}:"]
     for branch in fusion.BRANCHES:
@@ -176,10 +175,10 @@ def _recall_cells(summaries) -> list[str]:
     return [f"{s.recall.n},{evaluate.format_proportion(s.recall)}" for s in summaries]
 
 
-def compare_lines(before, after, thresholds=THRESHOLDS) -> list[str]:
+def compare_lines(before, after, thresholds, before_thresholds) -> list[str]:
     """Recall per distortion and path: the compare CSV, then this CSV."""
-    by_run = [[evaluate.summarise(run, path, thresholds) for path in evaluate.REPORT_PATHS]
-              for run in (before, after)]
+    by_run = [[evaluate.summarise(run, path, limits) for path in evaluate.REPORT_PATHS]
+              for run, limits in ((before, before_thresholds), (after, thresholds))]
     names = [s.distortion for s in by_run[0][0]]
     assert names == [s.distortion for s in by_run[1][0]], "distortion types differ"
     columns = ",".join(f"{run}_{path}_n,{run}_{path}"
@@ -192,20 +191,23 @@ def compare_lines(before, after, thresholds=THRESHOLDS) -> list[str]:
     return lines
 
 
-def format_report(queries_csv: Path, split: str, records, compare_csv: Path | None = None,
-                  compare_records=None, thresholds=THRESHOLDS) -> str:
+def format_report(queries_csv: Path, split: str, records, rule: evaluate.CsvRule,
+                  compare_csv: Path | None = None, compare_records=None,
+                  compare_rule: evaluate.CsvRule | None = None) -> str:
+    thresholds = rule.thresholds
     positives = sum(r.row.in_catalogue for r in records)
     lines = [f"milestone_report: {queries_csv.as_posix()} split={split} queries={len(records)} "
              f"positives={positives} negatives={len(records) - positives}",
              f"thresholds: audio={thresholds.audio} landscape={thresholds.landscape} "
-             f"portrait={thresholds.portrait}"]
+             f"portrait={thresholds.portrait}", rule.text()]
     lines += failure_lines(records, thresholds)
     lines += negative_lines(records, thresholds)
     lines += branch_lines(records, thresholds)
     lines += latency_lines(records)
     if compare_records is not None:
         lines.append(f"compare_csv: {compare_csv.as_posix()}")
-        lines += compare_lines(compare_records, records, thresholds)
+        lines.append(f"compare_{compare_rule.text()}")
+        lines += compare_lines(compare_records, records, thresholds, compare_rule.thresholds)
     lines += ["help[1]:",
               "  Run `scripts/milestone_report.py <queries_csv> --split <split> "
               "--compare <dev_csv>`"]
@@ -229,8 +231,10 @@ def main() -> int:
     try:
         records = load(args.queries_csv, args.manifest, args.split)
         compare = load(args.compare, args.manifest, COMPARE_SPLIT) if args.compare else None
-        report = format_report(args.queries_csv, args.split, records, args.compare, compare)
-    except (OSError, AssertionError, KeyError) as error:
+        report = format_report(args.queries_csv, args.split, records,
+                               evaluate.csv_rule(args.queries_csv), args.compare, compare,
+                               evaluate.csv_rule(args.compare) if args.compare else None)
+    except (OSError, AssertionError, KeyError, ValueError) as error:
         print(f"error: {error}")
         print("help[1]:\n  Pass a per-query CSV from `sceneit evaluate` and its --split")
         return 1

@@ -9,7 +9,8 @@ Run from the project root:
 
 Reads two saved dev CSVs (and data/manifest.csv); queries nothing, changes
 nothing. Refuses any input whose file name contains "test": the test split
-is spent. Prints the report and writes it to
+is spent. Refuses a queries CSV from task MS-2 on: the F0c scores are of one
+line, and those CSVs add lines up. Prints the report and writes it to
 reports/<stamp>_portrait_diagnosis.txt.
 
 - q1: is F0c still valid? Its P0 video answer against the evaluate CSV,
@@ -40,7 +41,7 @@ from milestone_report import load  # noqa: E402
 
 from sceneit import evaluate, fusion  # noqa: E402
 
-THRESHOLDS = fusion.DEFAULT_THRESHOLDS
+THRESHOLDS = evaluate.ONE_LINE_RULE.thresholds   # the only rule main accepts
 SPLIT = "dev"
 # Inputs whose file name contains this are refused: the test split is spent.
 REFUSED_NAME_PART = "test"
@@ -225,7 +226,7 @@ def of_kind(samples: list[Sample], *kinds: str) -> list[Sample]:
 def portrait_negatives(records) -> list[tuple[str, str, str | None, float]]:
     """(clip, distortion, named film, judged other_films) for every dev portrait negative."""
     return [(r.row.path.stem, r.row.distortion_type, r.video.film,
-             evaluate.judged_score(r, evaluate.VIDEO, THRESHOLDS))
+             evaluate.judged_score(r, evaluate.VIDEO))
             for r in records
             if r.portrait and not r.row.in_catalogue and r.video.eligible]
 
@@ -463,7 +464,7 @@ def q5_lines(f0c_rows, records) -> list[str]:
     lines = table("q5_f0c_cases", "clip,group,pass,named,start_s,confidence,other_films,valid",
                   rows)
     answers = [f"{r.row.path.stem},{path},{r.path(path).film},{num(r.path(path).start_s)},"
-               f"{num(evaluate.judged_score(r, path, THRESHOLDS))},"
+               f"{num(evaluate.judged_score(r, path))},"
                f"{bool_text(evaluate.path_answer(r, path, THRESHOLDS).clears())}"
                for r, path in query_pair_cases(records)]
     lines += table("q5_evaluate_answers", "clip,path,named,start_s,judged_score,cleared", answers)
@@ -530,7 +531,8 @@ def format_report(queries_csv: Path, f0c_csv: Path, f0c_rows, records) -> str:
     lines = [f"portrait_diagnosis: split={SPLIT} queries={len(records)} f0c_rows={len(f0c_rows)}",
              f"queries_csv: {queries_csv.as_posix()}",
              f"f0c_csv: {f0c_csv.as_posix()}",
-             f"thresholds: portrait other_films={THRESHOLDS.portrait} margin={MARGIN}"]
+             f"thresholds: portrait other_films={THRESHOLDS.portrait} margin={MARGIN}",
+             evaluate.ONE_LINE_RULE.text()]
     lines += q1_lines(f0c_rows, records)[0]
     lines += q2_lines(samples, portrait_negatives(records))
     lines += q3_lines(records)
@@ -566,6 +568,7 @@ def main(argv: list[str] | None = None) -> int:
             return error(f"{path} looks like a test-split file; the test split is spent",
                          "Pass the dev CSVs only")
     try:
+        evaluate.csv_rule(args.queries_csv, only=evaluate.ONE_LINE_RULE)
         records = load(args.queries_csv, args.manifest, SPLIT)
         f0c_rows = f0c.read_rows(args.f0c_csv)
         report = format_report(args.queries_csv, args.f0c_csv, f0c_rows, records)

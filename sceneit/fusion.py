@@ -7,7 +7,8 @@ Decided 2026-11-29, before any fusion result (docs/notes.md, Fusion):
   names a film, its line keeps the clip inside that film (line_valid) and
   its score is at least its threshold (sceneit/fusion_thresholds.py, set by
   scripts/set_fusion_thresholds.py from dev noise). Portrait video also
-  needs MIN_FILM_IMAGES distinct film images (experiment 7).
+  needs MIN_FILM_IMAGES distinct film images (experiment 7); its score and
+  its images come from all the film's lines added up (sceneit.scenes, MS-2).
 - Only one path clears → its answer. Both clear and agree (same film,
   starts within START_TOLERANCE_S) → that film, with audio's start (audio's
   start error is ~0.007 s, video's ~0.1 s). Both clear and disagree → the
@@ -50,6 +51,12 @@ class Thresholds:
 
 DEFAULT_THRESHOLDS = Thresholds()
 
+# The matcher before MS-2 judged a portrait clip by one line, not by all its lines
+# added up, and had its own threshold for that. Only for results saved back then
+# (evaluate.csv_rule).
+ONE_LINE_THRESHOLDS = Thresholds(
+    portrait=fusion_thresholds.PORTRAIT_ONE_LINE_OTHER_FILMS_THRESHOLD)
+
 
 @dataclass(frozen=True)
 class PathAnswer:
@@ -87,14 +94,19 @@ def enough_film_images(film_images: int | None, portrait: bool) -> bool:
     return not portrait or film_images is None or film_images >= MIN_FILM_IMAGES
 
 
+def video_score(confidence: float | None, other_films: float | None,
+                portrait: bool) -> float | None:
+    """What a video answer is judged by: other_films (portrait) or confidence."""
+    return other_films if portrait else confidence
+
+
 def video_answer(film, start_s, confidence, other_films, film_images, line_valid,
                  portrait: bool, thresholds: Thresholds = DEFAULT_THRESHOLDS) -> PathAnswer:
     """Portrait queries are judged by other_films and need enough film images;
     landscape ones are judged by confidence."""
-    if portrait:
-        return PathAnswer(film, start_s, other_films, thresholds.portrait, line_valid,
-                          enough_film_images(film_images, portrait))
-    return PathAnswer(film, start_s, confidence, thresholds.landscape, line_valid)
+    threshold = thresholds.portrait if portrait else thresholds.landscape
+    return PathAnswer(film, start_s, video_score(confidence, other_films, portrait), threshold,
+                      line_valid, enough_film_images(film_images, portrait))
 
 
 @dataclass(frozen=True)

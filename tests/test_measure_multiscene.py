@@ -29,7 +29,7 @@ def build(*scenes):
 
 
 def peel(matches, max_lines=12):
-    return ms.peel(matches, np.arange(len(matches)), max_lines)
+    return ms.peel(matches, max_lines)
 
 
 def rows_of(matches, clip_s=10.0, channel=ms.PICTURE, total=50, ratio=1.0, max_lines=12):
@@ -78,7 +78,7 @@ def test_the_cap_stops_the_loop():
 
 def test_hidden_mode_drops_only_the_clips_own_films():
     matches = build(scene("film_a", 100.0, 0, 30), scene("film_b", 300.0, 0, 5))
-    named = {mode: [x.line.film_id for x in ms.peel(matches, rows, 12)]
+    named = {mode: [x.line.film_id for x in ms.peel(matches, 12, rows)]
              for mode, rows in ms.modes(matches, frozenset({"film_a"}))}
     assert named == {ms.PRESENT: ["film_a"], ms.HIDDEN: ["film_b"]}
     assert [mode for mode, _ in ms.modes(matches, frozenset())] == [ms.PRESENT]

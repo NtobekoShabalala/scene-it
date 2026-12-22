@@ -71,13 +71,40 @@ def test_runner_ups_only_from_in_catalogue_rows():
     assert [(s.path, s.value, s.sample) for s in samples] == [("pos.mp4", 0.0012, st.RUNNER_UP)]
 
 
+def _clips(monkeypatch):
+    """MS-1's wrong-film scores, one per clip, already past the image rule."""
+    noise = [st.msr.Noise(0.2, "hidden_clip", "x", st.msr.HIDDEN_SET),
+             st.msr.Noise(0.1, "outside_clip", "x", st.msr.NEGATIVE_DEV)]
+    monkeypatch.setattr(st.msr, "passing_noise", lambda clips, rule: noise)
+    return []
+
+
+def test_added_up_portrait_noise_comes_from_ms1(monkeypatch):
+    clips = _clips(monkeypatch)
+    found = {f.prefix: f for f in st.all_noise_max(_records(), _f0c_rows(), clips)}
+    top = found["PORTRAIT"]
+    assert (top.value, top.clip, top.sample) == (0.2, "hidden_clip", st.ADDED_UP_HIDDEN)
+    assert (top.threshold, top.n, top.n_negative) == (pytest.approx(0.3), 2, 1)
+
+
+def test_the_result_does_not_depend_on_the_thresholds_in_use(monkeypatch):
+    clips = _clips(monkeypatch)
+    before = st.all_noise_max(_records(), _f0c_rows(), clips)
+    silly = st.evaluate.fusion.Thresholds(audio=9.0, landscape=9.0, portrait=9.0)
+    for module in (st.evaluate.fusion, st.msr.fusion):
+        monkeypatch.setattr(module, "DEFAULT_THRESHOLDS", silly)
+        monkeypatch.setattr(module, "ONE_LINE_THRESHOLDS", silly)
+    monkeypatch.setattr(st.msr, "TODAY", silly)
+    assert st.all_noise_max(_records(), _f0c_rows(), clips) == before
+
+
 def test_highest_noise_over_both_sources():
-    found = {f.prefix: f for f in st.all_noise_max(_records(), _f0c_rows())}
+    found = {f.prefix: f for f in st.one_line_noise_max(_records(), _f0c_rows())}
     assert (found["AUDIO"].value, found["AUDIO"].clip, found["AUDIO"].sample) == (
         0.002, "c.mp4", st.NEGATIVE)
     assert found["AUDIO"].threshold == pytest.approx(0.003)
     assert (found["AUDIO"].n, found["AUDIO"].n_negative) == (4, 3)
-    assert (found["PORTRAIT"].value, found["PORTRAIT"].threshold) == (0.15, 0.225)
+    assert (found["PORTRAIT_ONE_LINE"].value, found["PORTRAIT_ONE_LINE"].threshold) == (0.15, 0.225)
     assert (found["LANDSCAPE"].value, found["LANDSCAPE"].n) == (0.05, 2)
 
 
@@ -87,34 +114,41 @@ def test_tie_goes_to_first_path():
     assert st.highest_noise(samples, "AUDIO", AUDIO, "conf", "CONFIDENCE").clip == "a.mp4"
 
 
-def test_module_text_records_both_sources_and_values():
-    found = st.all_noise_max(_records(), _f0c_rows())
-    text = st.module_text(found, Path("reports/q.csv"), Path("reports/x_f0c_signals.csv"),
-                          "2026-11-29")
+def test_module_text_records_every_source_and_value(monkeypatch):
+    found = st.all_noise_max(_records(), _f0c_rows(), _clips(monkeypatch))
+    sources = st.Sources(Path("reports/q.csv"), Path("reports/x_f0c_signals.csv"),
+                         ("reports/set",), ("reports/dev1", "reports/dev2"))
+    text = st.module_text(found, sources, "2026-11-29")
     namespace = {}
     exec(text, namespace)
     assert namespace["QUERIES_CSV"] == "reports/q.csv"
     assert namespace["RUNNER_UP_CSV"] == "reports/x_f0c_signals.csv"
-    assert namespace["PORTRAIT_OTHER_FILMS_THRESHOLD"] == 0.225
+    assert namespace["MS1_DEV_STEMS"] == ("reports/dev1", "reports/dev2")
+    assert namespace["PORTRAIT_ONE_LINE_OTHER_FILMS_THRESHOLD"] == 0.225
+    assert namespace["PORTRAIT_OTHER_FILMS_THRESHOLD"] == pytest.approx(0.3)
+    assert "--multiscene reports/set --dev reports/dev1 reports/dev2" in text
     assert "negative P0 of c.mp4" in text and "of which 3 negatives" in text
 
 
 def test_refuses_without_the_csvs(tmp_path, capsys):
     assert st.main(["--queries-csv", str(tmp_path / "missing.csv"),
                     "--f0c-csv", str(tmp_path / "missing_f0c.csv"),
+                    "--multiscene", str(tmp_path / "set"), "--dev", str(tmp_path / "dev"),
                     "--module", str(tmp_path / "m.py")]) == 1
     assert capsys.readouterr().out.startswith("error: ")
     assert not (tmp_path / "m.py").exists()
 
 
 def test_committed_module_matches_its_source_csvs():
-    """Slow (about a minute): re-reads the evaluate CSV, probing every clip."""
+    """Reads the saved CSVs only; no clip is opened."""
     from sceneit import fusion_thresholds as ft
-    sources = [Path(ft.QUERIES_CSV), Path(ft.RUNNER_UP_CSV)]
+    sources = [Path(ft.QUERIES_CSV), Path(ft.RUNNER_UP_CSV),
+               *(Path(s + st.ms.LINES_SUFFIX) for s in ft.MS1_MULTISCENE_STEMS + ft.MS1_DEV_STEMS)]
     for source in sources:
         if not source.exists():
             pytest.skip(f"{source} not present (reports/ is git-ignored)")
     records, _ = st.read_records(sources[0], st.evaluate.MANIFEST_PATH, csv_rows_only=False)
-    for found in st.all_noise_max(records, f0c.read_rows(sources[1])):
+    clips = st.read_clips(ft.MS1_MULTISCENE_STEMS, ft.MS1_DEV_STEMS)
+    for found in st.all_noise_max(records, f0c.read_rows(sources[1]), clips):
         assert getattr(ft, f"{found.prefix}_NOISE_MAX") == found.value
         assert getattr(ft, f"{found.prefix}_{found.suffix}_THRESHOLD") == found.threshold

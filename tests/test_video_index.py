@@ -307,3 +307,46 @@ def test_query_result_carries_other_films_and_line_validity(indexed_film):
     assert 1 <= result.film_images <= len(result.other_frames)
     assert result.other_films == pytest.approx(len(result.other_frames) / (CLIP_SECONDS * 5),
                                                rel=0.05)
+
+
+# --- all the clip's lines (task MS-2) ---------------------------------------------
+
+EDIT_FILM_S = 500.0
+
+
+def _scene_rows(film, film_start, first_frame, frames, image=IMAGE_A):
+    return [(film, n * ONE_FRAME_S, film_start + (n - first_frame) * ONE_FRAME_S, n, 5, 1, image)
+            for n in range(first_frame, first_frame + frames)]
+
+
+def _edit_result(monkeypatch, portrait, *scenes_of_rows):
+    monkeypatch.setattr(vi, "film_seconds", lambda conn, film: EDIT_FILM_S)
+    rows = [r for rows in scenes_of_rows for r in rows]
+    from dataclasses import replace
+    return vi.result_with_scenes(None, replace(_lookup(rows), portrait=portrait))
+
+
+def test_a_portrait_edit_is_named_by_all_its_scenes_together(monkeypatch):
+    """film_b has the longest scene; film_a has more over its two scenes."""
+    scenes = (_scene_rows("film_b", 50.0, 0, 8), _scene_rows("film_a", 100.0, 8, 6, IMAGE_A),
+              _scene_rows("film_a", 300.0, 14, 6, IMAGE_B))
+    portrait = _edit_result(monkeypatch, True, *scenes)
+    assert portrait.film_id == "film_a" and portrait.other_films == pytest.approx(12 / 20)
+    assert portrait.film_images == 2       # one picture per scene, counted together
+    assert portrait.confidence == pytest.approx(6 / 20)     # still its best line's share
+    landscape = _edit_result(monkeypatch, False, *scenes)
+    assert landscape.film_id == "film_b" and landscape.confidence == pytest.approx(8 / 20)
+    assert len(portrait.lines) == len(landscape.lines) == 3
+
+
+def test_a_single_scene_is_answered_as_by_one_line(monkeypatch):
+    rows = _scene_rows("film_a", 100.0, 0, 10)
+    result = _edit_result(monkeypatch, True, rows)
+    assert (result.film_id, result.confidence, result.other_films) == ("film_a", 1.0, 1.0)
+    assert result.start_s == pytest.approx(100.0) and len(result.lines) == 1
+
+
+def test_one_frame_is_no_portrait_line_but_landscape_keeps_todays_answer(monkeypatch):
+    frame = [("film_a", 0.0, 100.0, 0, 5, 1, IMAGE_A)]
+    assert _edit_result(monkeypatch, True, frame).film_id is None
+    assert _edit_result(monkeypatch, False, frame).film_id == "film_a"

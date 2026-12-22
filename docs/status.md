@@ -505,19 +505,38 @@
   - **Speed of a run:** more than 3 processes at once is slower on 8 GB (the audio index
     is pushed out of memory). Use `--part k/n`.
 
+- Task MS-2 (2026-12-22): the multi-scene rule is in the matcher. Entry in
+  docs/experiments.md, method in docs/notes.md (Several scenes), full report in
+  `data/ms2_report.md`.
+  - **Rule:** a portrait clip's film is named by all its lines added up (threshold 0.284,
+    generated). `fused.several_scenes` marks an edit, and then every `start_s` and `speed`
+    is null. Landscape, sound and fusion are unchanged.
+  - **Code:** `sceneit/scenes.py` (new: finding lines, one scene or an edit),
+    `video_index.result_with_scenes`, `query.run_paths` / `several_scenes` /
+    `with_sound_lines` (the one path for CLI, service and evaluate),
+    `voting.line_possible` (the early stop), `scripts/check_multiscene_rule.py` (new).
+  - **Old CSVs:** `evaluate.csv_rule` picks the thresholds from the CSV's columns, and every
+    report prints `judged_by`. The MS-1, milestone 1 and real-world reports rebuild with
+    unchanged numbers.
+  - **Results:** 1266/1266 decisions equal MS-1's rule. Dev: fused right film 311 → 313 of
+    315, right time 311 → 310, 3 single scenes wrongly flagged, 0 wrong films, 0/603 false
+    accepts. Suite: 1306 passed (about 90 s in three parallel parts).
+  - **Known gap:** the web app shows an edit as "No match" (see Next).
+  - **Not measured:** query time before and after; the machine was not quiet (see Next).
+
 ## Next
-- **MS-2, proposed from MS-1 (not built; the user decides):**
-  - **Film:** add up the evidence of a film's lines for portrait pictures only. Landscape
-    and sound keep today's single line. Fusion unchanged. The two-film-images rule counts
-    the pooled frames, film side only.
-  - **Flag "edit of several scenes", start_s empty:** a second line of the named film, in
-    picture or sound, more than 2 s away in the film and at another moment of the clip.
-  - **Two-film clips:** when a second film clears its own threshold, name the stronger
-    film, set the flag and leave start_s empty.
-  - **To choose:** the portrait threshold (0.225 is 1.19 × the highest wrong score the
-    image rule lets through; the usual 1.5 × is 0.284) and the frames a second scene needs
-    (2, 3 or 5: more frames flag fewer single scenes and miss more edits).
-  - **Before any claim:** new held-out clips; the test split and real-world set are spent.
+- **Proposed next task: the web app and edits.** `web/src/lib/answer.ts` tests
+  `fused.start_s === null` in two places and then says "No match" (or "the other path
+  disagreed"). It should test `accepted`, and show the film with "edit of several scenes"
+  and no matched frame. The contract is in docs/api.md.
+- **Query time of MS-2, before and after:** 30 clips, seed 1234 (10 single scenes, 10 edits,
+  10 outside clips), the code of commit 31960f2 against MS-2, taking turns in one process,
+  3 rounds. Needs a quiet machine. In the 1,266-clip run, 247 clips went through all 8
+  sound lines, so check how much time the early stop really saves.
+- **Before any claim about edits:** new held-out clips. The test split and the real-world
+  set are spent, and the edit rules were designed on dev clips.
+- **Edits still missed or misread on dev:** 5 of 357 single scenes are flagged, 6 of 168
+  edits are not, and 7 of 42 two-film clips are not. Nothing is planned.
 - From S-1 (proposals, nothing built):
   - **TestClient warning:** Starlette 1.10 warns that its TestClient wants `httpx2`
     instead of `httpx`. The tests pass today. Switching means installing a package

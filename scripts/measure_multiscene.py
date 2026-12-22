@@ -24,8 +24,8 @@ each speed-corrected pass today's query would try.
 Two modes: "present" as the app runs, and "hidden" with the clip's own films
 treated as not indexed, so the best wrong film shows (how thresholds were set).
 
-Nothing in sceneit/ changes. Only dev clips are read: the test split and the
-real-world set are refused.
+The line finding itself is sceneit.scenes (it began here). Only dev clips are read:
+the test split and the real-world set are refused.
 """
 from __future__ import annotations
 
@@ -51,24 +51,20 @@ from sceneit.fingerprint import ClipAudio, clip_hashes, decode_clip_audio  # noq
 from sceneit.film_durations import all_film_seconds  # noqa: E402
 from sceneit.ingest import CLIP_DURATION_SECONDS  # noqa: E402
 from sceneit.manifest import MANIFEST_PATH, load_manifest  # noqa: E402
+from sceneit.scenes import (MAX_PICTURE_LINES, MAX_SOUND_LINES, FoundLine,  # noqa: E402
+                            core_span, peel, take)
 from sceneit.speed_search import (TAPE_STEP_PCT, resample_hashes,  # noqa: E402
                                   resample_ratio, search_peaks)
 from sceneit.video_index import (VIDEO_DB_PATH, VideoLookup, cluster_count,  # noqa: E402
-                                 match_order, open_video_db, video_lookup)
-from sceneit.voting import (MIN_FIT_TIMES, REFIT_RESIDUAL_S, LineVote, Matches,  # noqa: E402
-                            best_line, line_inside_film, near_line_mask)
+                                 landed_hashes, open_video_db, video_lookup)
+from sceneit.voting import (MIN_FIT_TIMES, LineVote, Matches, line_inside_film,  # noqa: E402
+                            near_line_mask)
 
 MULTISCENE, DEV = "multiscene", "dev"
 PRESENT, HIDDEN = "present", "hidden"
 PICTURE, SOUND = "picture", "sound"
 
-# Lines taken per pass, above the most scenes in the set (6). Caps, not tuned.
-# The picture loop nearly always ends by itself. Sound always has some chance
-# line left, and each line costs a full vote, so its cap is what ends it.
-MAX_LINES = {PICTURE: 12, SOUND: 8}
-# Where in the clip a line's evidence sits: the middle 90% of its voters' times,
-# so that one stray chance hash cannot stretch it.
-CORE_PERCENTILES = (5, 95)
+MAX_LINES = {PICTURE: MAX_PICTURE_LINES, SOUND: MAX_SOUND_LINES}
 WORKERS = 3   # processes: 8 GB machine
 PROGRESS_GROUPS = 10   # a progress line on stderr every this many groups
 
@@ -98,7 +94,7 @@ class LineRow:
     total: int          # hashable frames, or the pass's hashes
     first_s: float      # clip time of the first and last voter
     last_s: float
-    core_from_s: float  # CORE_PERCENTILES of the evidence's clip times (sound:
+    core_from_s: float  # scenes.CORE_PERCENTILES of the evidence's clip times (sound:
     core_to_s: float    # the hashes within 8 ms, when there are any)
     film_s: float
     clip_s: float
@@ -141,50 +137,15 @@ class ClipRow:
     pooled_ms: float    # rough: processes share the machine, repeated sounds are reused
 
 
-@dataclass(frozen=True)
-class Peeled:
-    """One line and the rows of the full Matches that voted for it."""
-
-    line: LineVote
-    rows: np.ndarray
-    voters: np.ndarray
-
-
 # ---------------------------------------------------------------------------
-# Peeling (pure)
+# Lines (pure; found by scenes.peel)
 # ---------------------------------------------------------------------------
-
-
-def take(matches: Matches, keep: np.ndarray) -> Matches:
-    """The rows of matches where keep is True (or at those row numbers)."""
-    return Matches(matches.film_ids, matches.film_index[keep], matches.query_time_s[keep],
-                   matches.film_time_s[keep], matches.voter_id[keep])
 
 
 def without(matches: Matches, films: frozenset[str]) -> np.ndarray:
     """Mask of the rows whose film is not one of films."""
     hidden = [i for i, film in enumerate(matches.film_ids) if film in films]
     return ~np.isin(matches.film_index, hidden)
-
-
-def peel(matches: Matches, rows: np.ndarray, max_lines: int) -> list[Peeled]:
-    """Best line, remove its voters, repeat. rows: the row numbers to start from.
-
-    Stops after max_lines, or when the best line has fewer than MIN_FIT_TIMES
-    votes: every line left is then a single frame or hash, not a line.
-    """
-    found: list[Peeled] = []
-    while len(rows) and len(found) < max_lines:
-        left = take(matches, rows)
-        line = best_line(left)
-        if line.votes < MIN_FIT_TIMES:
-            break
-        near = near_line_mask(left, line, REFIT_RESIDUAL_S)
-        voters = np.unique(left.voter_id[near])
-        assert len(voters), line
-        found.append(Peeled(line, rows[near], voters))
-        rows = rows[~np.isin(left.voter_id, voters)]
-    return found
 
 
 def own_span_valid(line: LineVote, first_s: float, last_s: float, film_s: float) -> bool:
@@ -215,19 +176,12 @@ class Pass:
     clip_s: float
 
 
-def tight_rows(matches: Matches, x: Peeled, tolerance_s: float) -> np.ndarray:
+def tight_rows(matches: Matches, x: FoundLine, tolerance_s: float) -> np.ndarray:
     """x's rows within tolerance_s of its line."""
     return x.rows[near_line_mask(take(matches, x.rows), x.line, tolerance_s)]
 
 
-def core_span(matches: Matches, rows: np.ndarray, ratio: float) -> tuple[float, float]:
-    """Clip times holding the middle 90% of the voters among rows."""
-    _, first = np.unique(matches.voter_id[rows], return_index=True)
-    low, high = np.percentile(matches.query_time_s[rows][first] / ratio, CORE_PERCENTILES)
-    return float(low), float(high)
-
-
-def line_rows(p: Pass, matches: Matches, peeled: list[Peeled], weights,
+def line_rows(p: Pass, matches: Matches, peeled: list[FoundLine], weights,
               film_seconds: dict[str, float]) -> list[LineRow]:
     """LineRow per peeled line. weights(film index, voters) -> portrait evidence."""
     times = [np.unique(matches.query_time_s[x.rows]) / p.ratio for x in peeled]
@@ -268,20 +222,7 @@ def other_film_weights(matches: Matches, rows: np.ndarray):
     return score
 
 
-def landed_hashes(lookup: VideoLookup, rows: np.ndarray) -> dict[int, int]:
-    """Voting frame -> stored hash of its best match on the line, chosen as
-    video_index.count_film_images chooses it (tested equal on one line)."""
-    matches, landed = lookup.matches, {}
-    for i in rows:
-        best = lookup.best[i]
-        film_frame = round(float(matches.film_time_s[i]) * media.VIDEO_FPS)
-        found = (match_order(best.distance, film_frame, best.window), best.stored)
-        voter = int(matches.voter_id[i])
-        landed[voter] = min(found, landed.get(voter, found))
-    return {voter: stored for voter, (_, stored) in landed.items()}
-
-
-def film_rows(path: str, mode: str, lookup: VideoLookup, peeled: list[Peeled],
+def film_rows(path: str, mode: str, lookup: VideoLookup, peeled: list[FoundLine],
               clip_hash: dict[int, int]) -> list[FilmRow]:
     """Image counts per film, over the frames of all its lines together."""
     landed: dict[str, dict[int, int]] = {}
@@ -299,7 +240,7 @@ def measure_picture(conn, path: str, own_films: frozenset[str], film_seconds):
     clip_hash = fb.decode_clip_frames(Path(path)).hash_of
     lines, films = [], []
     for mode, rows in modes(lookup.matches, own_films):
-        peeled = peel(lookup.matches, rows, MAX_LINES[PICTURE])
+        peeled = peel(lookup.matches, MAX_LINES[PICTURE], rows)
         weights = other_film_weights(lookup.matches, rows)
         p = Pass(path, PICTURE, mode, 0, 1.0, lookup.hashable, clip_s)
         lines += line_rows(p, lookup.matches, peeled, weights, film_seconds)
@@ -385,7 +326,7 @@ def sound_pass(clip: SoundClip, path: str, mode: str, pass_no: int, speed: float
     ratio, total, matches = clip.matches(speed)
     if matches is None:
         return []
-    peeled = peel(matches, np.flatnonzero(without(matches, hide)), MAX_LINES[SOUND])
+    peeled = peel(matches, MAX_LINES[SOUND], np.flatnonzero(without(matches, hide)))
     p = Pass(path, SOUND, mode, pass_no, ratio, total, clip_s)
     return line_rows(p, matches, peeled, lambda film, voters: 0.0, film_seconds)
 

@@ -116,11 +116,13 @@ def test_report_shape_from_header_to_help():
     records = [_record("a", audio=_heard()), _record("felix", film="felix_cat_in_the_swim",
                                                      in_catalogue=False, video_film=None)]
     text = rr.format_report(Path("x_realworld_queries.csv"), realworld.SPLIT, records,
-                            {"recipe": rr.recipe_of, "film": rr.source_of}, THRESHOLDS)
+                            {"recipe": rr.recipe_of, "film": rr.source_of},
+                            rr.evaluate.CsvRule("test", THRESHOLDS))
     lines = text.splitlines()
     assert lines[0] == ("realworld_report: x_realworld_queries.csv split=realworld queries=2 "
                         "positives=1 negatives=1")
     assert lines[1].endswith(" min_film_images=2")
+    assert lines[2] == "judged_by: test, portrait threshold 0.2"
     for table in ("recall_by_recipe[", "located_by_film[", "wrong_film_by_film[",
                   "rule_by_recipe[", "rule_changes[0]", "failures[0]", "failures_rule_off[0]",
                   "fused_misses[0]", "negatives[", "fusion_branches[", "fusion_branches_rule_off[",

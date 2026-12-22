@@ -8,12 +8,14 @@ so these tests need no ffmpeg and no real index.
 import csv
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from sceneit import cli, evaluate, media, query, realworld
 from sceneit.index import QueryResult
+from sceneit.scenes import SceneLine
 
 AUDIO_HIT = QueryResult(film_id="film_a", start_s=10.25, confidence=0.5, line_valid=True)
 VIDEO_HIT = QueryResult(film_id="film_a", start_s=10.2, confidence=0.8, line_valid=True,
@@ -98,41 +100,45 @@ def test_evaluate_dev_output_shape(workspace, monkeypatch, capsys):
     ]
     assert lines[5] == "located[3]{distortion,audio_n,audio,video_n,video,fused_n,fused}:"
     assert lines[9:11] == [
+        "flagged_several_scenes[3]{distortion,audio_n,audio,video_n,video,fused_n,fused}:",
+        "  clean,1,0.000[0.000-0.793],1,0.000[0.000-0.793],1,0.000[0.000-0.793]",
+    ]
+    assert lines[13:15] == [
         "audio_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
         "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.250",
     ]
-    assert lines[11] == "  crop916c+speed125p,n/a n=0,1.000[0.207-1.000] n=1,n/a"
-    assert lines[13:15] == [
+    assert lines[15] == "  crop916c+speed125p,n/a n=0,1.000[0.207-1.000] n=1,n/a"
+    assert lines[17:19] == [
         "video_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
         "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.200",
     ]
-    assert lines[17:19] == [            # agreeing paths: audio's start (10.25)
+    assert lines[21:23] == [            # agreeing paths: audio's start (10.25)
         "fused_failures[3]{distortion,wrong_film,false_accept,start_err_s}:",
         "  clean,0.000[0.000-0.793] n=1,n/a n=0,0.250",
     ]
-    assert lines[21:25] == [
+    assert lines[25:29] == [
         "speed[3]{distortion,audio,video}:",
         "  clean,0.0000 n=1,0.0000 n=1",
         "  crop916c+speed125p,n/a n=0,n/a n=0",
         "  all,0.0000 n=1,0.0000 n=1",
     ]
-    assert lines[25:28] == [
+    assert lines[29:32] == [
         "false_accept_by_orientation[2]{orientation,audio,video,fused}:",
         "  landscape,1.000[0.207-1.000] n=1,1.000[0.207-1.000] n=1,1.000[0.207-1.000] n=1",
         "  portrait,n/a n=0,n/a n=0,n/a n=0",
     ]
-    assert lines[28:35] == [
+    assert lines[32:39] == [
         "fusion_branches[6]{branch,n}:",
         "  audio_only,0", "  video_only,0", "  agree,2",
         "  disagree_audio,0", "  disagree_video,0", "  none,0",
     ]
-    assert lines[35:39] == [
+    assert lines[39:43] == [
         "false_accepts[3]{path,clip,true_film,film,start_s}:",
         "  audio,n.mp4,negative,film_a,10.2",
         "  video,n.mp4,negative,film_a,10.2",
         "  fused,n.mp4,negative,film_a,10.2",
     ]
-    assert lines[39:41] == ["wrong_films[0]{path,clip,true_film,film,start_s}:",
+    assert lines[43:45] == ["wrong_films[0]{path,clip,true_film,film,start_s}:",
                             "fused_disagreements[0]{clip,branch,audio,video,right}:"]
     assert "  positives: 1 (no-audio 0, no-video 0)" in lines
     assert "  negatives: 1" in lines
@@ -393,7 +399,7 @@ def test_query_json_is_the_clip_answer(query_workspace, monkeypatch, capsys):
     assert json.loads(out) == {
         "clip": {"duration_s": 10.0, "portrait": False, "has_audio": True},
         "fused": {"film_id": "film_a", "start_s": 10.25, "speed": 1.0,
-                  "branch": "audio_only", "accepted": True},
+                  "branch": "audio_only", "accepted": True, "several_scenes": False},
         "audio": {"film_id": "film_a", "start_s": 10.25, "speed": 1.0, "score": 0.5,
                   "signal": "confidence", "threshold": 0.005, "clears": True,
                   "line_valid": True, "film_images": None},
@@ -467,7 +473,6 @@ def test_cli_and_evaluate_use_the_same_path_answer_builder(
     real = query.path_answer
 
     def recording(path, result, portrait, thresholds):
-        from dataclasses import replace
         seen.append((path, replace(result, latency_ms=None), portrait, thresholds))
         return real(path, result, portrait, thresholds)
     monkeypatch.setattr(query, "path_answer", recording)
@@ -477,7 +482,8 @@ def test_cli_and_evaluate_use_the_same_path_answer_builder(
     row = evaluate.ManifestRow(path=query_workspace / "clip.mp4", film_id="film_a",
                                true_start_s=10.0, distortion_type="clean",
                                in_catalogue=True, split="dev")
-    record = evaluate.run_query(None, None, row, audio_eligible=True, audio_threshold=0.005)
+    record = evaluate.run_query(None, None, row, audio_eligible=True,
+                                thresholds=from_cli[0][3])
     evaluate.fused_answer(record, from_cli[0][3])
     assert len(from_cli) == 2 and seen == from_cli
 
@@ -489,3 +495,24 @@ def test_evaluate_passes_the_audio_threshold_to_the_cascade(workspace, monkeypat
     _run(monkeypatch, capsys, "evaluate", "--split", "dev", *DB_ARGS,
          "--manifest", "manifest.csv", "--threshold", "0.25")
     assert seen == [0.25, 0.25]
+
+
+def test_query_prints_an_edit_without_a_start_or_the_other_film(query_workspace, monkeypatch,
+                                                                capsys):
+    lines = (SceneLine("film_a", 10.2, 1.0, 20, 0.8, 0.0, 4.0),
+             SceneLine("film_a", 300.0, 1.0, 9, 0.3, 6.0, 9.0))
+    other = replace(AUDIO_HIT, film_id="film_b", confidence=0.006)   # clears, and loses
+    code, out = _query(monkeypatch, capsys, other, replace(VIDEO_HIT, lines=lines))
+    assert code == 0
+    assert out.splitlines()[1:10] == [
+        "matches: 1",
+        "film_id: film_a",
+        "start_s: edit of several scenes",
+        "speed: n/a",
+        "confidence: 0.8000 (threshold 0.1)",
+        "paths: audio=hit video=hit",
+        "decided_by: disagree_video",
+        "results[2]{path,film_id,start_s,score}:",
+        "  audio,n/a,n/a,0.0060 (confidence, threshold 0.005)",
+    ]
+    assert "film_b" not in out and "300" not in out and "10.2" not in out

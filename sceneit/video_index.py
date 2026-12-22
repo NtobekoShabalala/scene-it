@@ -17,7 +17,7 @@ matches (sceneit.voting), shared with the audio path. See docs/notes.md
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from pathlib import Path
 
@@ -27,6 +27,8 @@ from sceneit import fusion_thresholds, media
 from sceneit.index import NO_EXCLUSION, QueryResult
 from sceneit.film_durations import FILMS_SCHEMA, film_seconds, store_film_seconds
 from sceneit.ingest import film_duration
+from sceneit.scenes import (MAX_PICTURE_LINES, FoundLine, SceneLine, best_film, main_line,
+                            may_count, peel, scene_line, sum_by_film)
 from sceneit.voting import (REFIT_RESIDUAL_S, LineVote, Matches, best_line, build_matches,
                             line_inside_film, near_line_mask)
 from sceneit.video_fingerprint import (
@@ -323,6 +325,7 @@ class VideoLookup:
     best: tuple[BestWindow, ...]
     hashable: int  # query frames with a (non-flat) hash
     frames: int = 0  # every decoded query frame, hashable or not (clip duration)
+    portrait: bool = False  # looked up as windows (find_neighbours)
 
     def __post_init__(self) -> None:
         assert len(self.windows) == len(self.best) == len(self.matches)
@@ -343,8 +346,10 @@ def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
     """
     films, query_times, film_times, voters, windows, best = [], [], [], [], [], []
     hashable = frames = 0
+    portrait = False
     for query_frame_no, frame in enumerate(media.video_frames(clip_path)):
         frames += 1
+        portrait = is_portrait(frame)
         hashes = frame_hashes(frame, with_windows=False)
         if not hashes:
             continue
@@ -352,7 +357,7 @@ def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
         (_, query_hash), = hashes
         by_frame: dict[tuple[str, int], dict[int, tuple[int, int]]] = {}
         for (film_id, frame_no, window_no), found in neighbour_hashes(
-                conn, query_hash, is_portrait(frame)).items():
+                conn, query_hash, portrait).items():
             if film_id not in exclude_films:
                 by_frame.setdefault((film_id, frame_no), {})[window_no] = found
         for film_id, frame_no in sorted(by_frame):
@@ -363,7 +368,13 @@ def video_lookup(conn: sqlite3.Connection, clip_path: Path | str,
             windows.append(tuple(sorted(by_frame[(film_id, frame_no)])))
             best.append(_best_window(frame_no, by_frame[(film_id, frame_no)]))
     return VideoLookup(build_matches(films, query_times, film_times, voters),
-                       tuple(windows), tuple(best), hashable, frames)
+                       tuple(windows), tuple(best), hashable, frames, portrait)
+
+
+def other_film_counts(matches: Matches, film_id: str, voters: np.ndarray) -> tuple[int, ...]:
+    """Per voter, in the order given: its matches in films other than film_id."""
+    elsewhere = matches.voter_id[matches.film_index != matches.film_ids.index(film_id)]
+    return tuple(int((elsewhere == voter).sum()) for voter in voters)
 
 
 def other_film_matches(matches: Matches, line: LineVote) -> tuple[int, ...]:
@@ -373,55 +384,69 @@ def other_film_matches(matches: Matches, line: LineVote) -> tuple[int, ...]:
     REFIT_RESIDUAL_S of the line. Matches inside line's own film cost
     nothing (a film may repeat itself); see docs/notes.md (Fusion).
     """
-    winner = matches.film_ids.index(line.film_id)
     voting = np.unique(matches.voter_id[near_line_mask(matches, line, REFIT_RESIDUAL_S)])
-    elsewhere = matches.voter_id[matches.film_index != winner]
-    return tuple(int((elsewhere == frame).sum()) for frame in voting)
+    return other_film_counts(matches, line.film_id, voting)
+
+
+def _other_films_weight(counts: tuple[int, ...]) -> float:
+    """The portrait evidence of voting frames: 1 for a frame that matches no other
+    film, less the more other films' frames it matches (other_film_counts)."""
+    return sum(1.0 / (1 + n) for n in counts)
+
+
+def landed_hashes(lookup: VideoLookup, rows: np.ndarray) -> dict[int, int]:
+    """Voting frame -> stored hash of its best match (match_order) among rows, the
+    row numbers of the matches on a line."""
+    matches = lookup.matches
+    landed: dict[int, tuple[tuple[int, int, int], int]] = {}   # voter -> (order, hash)
+    for i in rows:
+        film_frame = round(float(matches.film_time_s[i]) * media.VIDEO_FPS)
+        best = lookup.best[i]
+        found = (match_order(best.distance, film_frame, best.window), best.stored)
+        voter = int(matches.voter_id[i])
+        landed[voter] = min(found, landed.get(voter, found))
+    return {voter: stored for voter, (_, stored) in landed.items()}
 
 
 def count_film_images(lookup: VideoLookup, line: LineVote) -> int:
     """Distinct film images the voting frames land on (docs/notes.md, Fusion).
 
     Each voting frame (as in other_film_matches) lands on its best match on
-    the line (match_order). The stored hashes landed on are joined by single
-    linkage at HAMMING_MAX; the count is the number of clusters. One still
-    picture matched over and over counts 1.
+    the line. The stored hashes landed on are joined by single linkage at
+    HAMMING_MAX; the count is the number of clusters. One still picture
+    matched over and over counts 1.
     """
-    matches = lookup.matches
-    landed: dict[int, tuple[tuple[int, int, int], int]] = {}   # voter -> (order, hash)
-    for i in np.flatnonzero(near_line_mask(matches, line, REFIT_RESIDUAL_S)):
-        film_frame = round(float(matches.film_time_s[i]) * media.VIDEO_FPS)
-        best = lookup.best[i]
-        found = (match_order(best.distance, film_frame, best.window), best.stored)
-        voter = int(matches.voter_id[i])
-        landed[voter] = min(found, landed.get(voter, found))
-    return cluster_count([stored for _, stored in landed.values()])
+    rows = np.flatnonzero(near_line_mask(lookup.matches, line, REFIT_RESIDUAL_S))
+    return cluster_count(list(landed_hashes(lookup, rows).values()))
 
 
 def query_video_index(
     conn: sqlite3.Connection, clip_path: Path | str,
     exclude_films: frozenset[str] = NO_EXCLUSION,
 ) -> QueryResult | None:
-    """Best-candidate video match for a clip; None if no frame is hashable.
-
-    confidence = distinct query frames voting for the winning line's bin
-    pair ÷ hashable query frames. start_s and speed come from the line fit
-    (sceneit.voting). exclude_films: films treated as not indexed.
+    """Best-candidate video match for a clip, with all its lines; None if no frame
+    is hashable. See result_with_scenes. exclude_films: films treated as not indexed.
     """
-    return result_from_lookup(conn, video_lookup(conn, clip_path, exclude_films))
+    return result_with_scenes(conn, video_lookup(conn, clip_path, exclude_films))
 
 
 def result_from_lookup(conn: sqlite3.Connection, lookup: VideoLookup) -> QueryResult | None:
-    """The line fit and confidence of a VideoLookup; None if no frame is hashable.
+    """The answer from one line, the best one; None if no frame is hashable.
 
-    The film's duration for line validity comes from conn's films table.
+    How landscape clips are answered, and portrait ones before task MS-2.
     """
-    hashable = lookup.hashable
-    if hashable == 0:
-        return None
-    line = best_line(lookup.matches)
+    return None if lookup.hashable == 0 else _line_result(conn, lookup, best_line(lookup.matches))
+
+
+def _line_result(conn: sqlite3.Connection, lookup: VideoLookup,
+                 line: LineVote | None) -> QueryResult:
+    """The result of one line. start_s and speed come from the line fit
+    (sceneit.voting); confidence = distinct query frames voting for the line's bin
+    pair ÷ hashable query frames. The film's duration for line validity comes from
+    conn's films table."""
     if line is None:
         return QueryResult(film_id=None, start_s=0.0, confidence=0.0)
+    hashable = lookup.hashable
     confidence = line.votes / hashable
     assert 0.0 < confidence <= 1.0, confidence
     other = other_film_matches(lookup.matches, line)
@@ -429,7 +454,7 @@ def result_from_lookup(conn: sqlite3.Connection, lookup: VideoLookup) -> QueryRe
     return QueryResult(
         line_valid=line_inside_film(line.start_s, line.speed, clip_s,
                                     film_seconds(conn, line.film_id)),
-        other_films=sum(1.0 / (1 + n) for n in other) / hashable,
+        other_films=_other_films_weight(other) / hashable,
         other_frames=other,
         film_images=count_film_images(lookup, line),
         film_id=line.film_id,
@@ -439,3 +464,65 @@ def result_from_lookup(conn: sqlite3.Connection, lookup: VideoLookup) -> QueryRe
         fit=line.fit,
         refits=line.refits,
     )
+
+
+# ---------------------------------------------------------------------------
+# All the clip's lines (task MS-2)
+# ---------------------------------------------------------------------------
+
+
+def result_with_scenes(conn: sqlite3.Connection, lookup: VideoLookup) -> QueryResult | None:
+    """The clip's answer and all its lines; None if no frame is hashable.
+
+    Portrait: the film whose lines hold the most evidence together. Landscape: the
+    best line alone (result_from_lookup); its other lines only show an edit
+    (scenes.picture_shows_edit).
+    """
+    if lookup.hashable == 0:
+        return None
+    peeled = peel(lookup.matches, MAX_PICTURE_LINES)
+    counted = _counted_lines(conn, lookup, peeled)
+    if lookup.portrait:
+        return _added_up_result(lookup, counted)
+    # No line of two frames: the single best frame, as result_from_lookup gives it.
+    line = peeled[0].line if peeled else best_line(lookup.matches)
+    return replace(_line_result(conn, lookup, line), lines=tuple(x for _, x in counted))
+
+
+def _counted_lines(conn: sqlite3.Connection, lookup: VideoLookup,
+                   peeled: list[FoundLine]) -> list[tuple[FoundLine, SceneLine]]:
+    """The lines that may add evidence (scenes.may_count), each with its evidence."""
+    matches, counted = lookup.matches, []
+    for found in peeled:
+        film = found.line.film_id
+        if may_count(matches, found, film_seconds(conn, film)):
+            weight = (_other_films_weight(other_film_counts(matches, film, found.voters))
+                      if lookup.portrait else len(found.voters))
+            counted.append((found, scene_line(matches, found, weight / lookup.hashable,
+                                              found.rows)))
+    return counted
+
+
+def _added_up_result(lookup: VideoLookup,
+                     counted: list[tuple[FoundLine, SceneLine]]) -> QueryResult:
+    """The film with the most evidence over all its lines. Its start and speed are
+    its main line's; its images are counted over the frames of all its lines. Every
+    line counted lies inside the film, so line_valid is True."""
+    lines = tuple(x for _, x in counted)
+    scores = sum_by_film(lines)
+    film = best_film(scores)
+    if film is None:
+        return QueryResult(film_id=None, start_s=0.0, confidence=0.0)
+    own = [(found, x) for found, x in counted if x.film == film]
+    main = main_line(x for _, x in own)
+    line, = (found.line for found, x in own if x is main)
+    landed: dict[int, int] = {}
+    for found, _ in own:
+        landed.update(landed_hashes(lookup, found.rows))
+    return QueryResult(
+        film_id=film, start_s=line.start_s, confidence=line.votes / lookup.hashable,
+        speed=line.speed, fit=line.fit, refits=line.refits, line_valid=True,
+        other_films=scores[film],
+        other_frames=tuple(n for found, _ in own
+                           for n in other_film_counts(lookup.matches, film, found.voters)),
+        film_images=cluster_count(list(landed.values())), lines=lines)

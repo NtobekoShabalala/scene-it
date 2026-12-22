@@ -1,11 +1,12 @@
 """scripts/check_query_clip.py: the seeded draw and the comparison."""
 
 import importlib.util
+import sys
 from pathlib import Path
 
 import pytest
 
-from sceneit import fusion, query
+from sceneit import evaluate, fusion, query
 from sceneit.evaluate import ManifestRow, QueryRecord
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_query_clip.py"
@@ -57,3 +58,12 @@ def test_report_counts_and_marks_differences():
     assert lines[:2] == ["seed: 1234", "identical: 1/2"]
     assert lines[3] == "  c01_clean.mp4,true,film_a/10.0/agree,film_a/10.0/agree,yes"
     assert lines[4] == "  c02_clean.mp4,true,-/-/none,film_a/10.0/agree,NO"
+
+
+def test_a_csv_from_before_ms2_stops_with_a_clear_message(tmp_path, monkeypatch, capsys):
+    old = tmp_path / "old_dev_queries.csv"
+    old.write_text(",".join(evaluate.EXP7_QUERY_CSV_COLUMNS) + "\n")
+    monkeypatch.setattr(sys, "argv", ["check_query_clip.py", str(old)])
+    assert cq.main() == 1
+    out = capsys.readouterr().out
+    assert "one line per path (CSV from before MS-2)" in out and "help[1]:" in out

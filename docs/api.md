@@ -171,7 +171,7 @@ data: <one line of JSON>
      ```json
      {"clip":  {"duration_s": 10.0, "portrait": false, "has_audio": true},
       "fused": {"film_id": "big_buck_bunny", "start_s": 29.99996, "speed": 0.99997,
-                "branch": "agree", "accepted": true},
+                "branch": "agree", "accepted": true, "several_scenes": false},
       "audio": {"film_id": "big_buck_bunny", "start_s": 29.99996, "speed": 0.99997,
                 "score": 0.5351, "signal": "confidence", "threshold": 0.0021525,
                 "clears": true, "line_valid": true, "film_images": null},
@@ -186,9 +186,40 @@ data: <one line of JSON>
        unless `clears`), so a film that was only a runner-up is never named.
      - `titles` maps each non-null `film_id` in the answer to its display title, and
        nothing else. Without a match it is `{}`.
-     - **The matched frame:** `GET /films/{fused.film_id}/frame?t={fused.start_s}`.
+     - **`fused.several_scenes`** is true when the clip is an edit that cuts between
+       several scenes (next section). It is always false without a match.
+     - **The matched frame:** `GET /films/{fused.film_id}/frame?t={fused.start_s}`, only
+       when `start_s` is not null. An edit has no start, so it has no matched frame.
    - **`error`**: `{"error": {"code", "message"}}`, codes as in the stream-error table
      above. Stage events may come before it.
+
+**An edit of several scenes** (`fused.several_scenes: true`):
+
+The film is known, but one start time would be wrong for most of the clip, so none is
+given. The clip still counts as a match: `accepted` is true and `film_id` is set.
+
+```json
+{"clip":  {"duration_s": 12.0, "portrait": true, "has_audio": true},
+ "fused": {"film_id": "one_week", "start_s": null, "speed": null,
+           "branch": "disagree_video", "accepted": true, "several_scenes": true},
+ "audio": {"film_id": null, "start_s": null, "speed": null,
+           "score": 0.0041, "signal": "confidence", "threshold": 0.0021525,
+           "clears": true, "line_valid": true, "film_images": null},
+ "video": {"film_id": "one_week", "start_s": null, "speed": null,
+           "score": 0.71, "signal": "other_films", "threshold": 0.284246575342,
+           "clears": true, "line_valid": true, "film_images": 14},
+ "titles": {"one_week": "One Week"}}
+```
+
+(The numbers are an illustration, not a measured clip.)
+
+- `start_s` and `speed` are null in `fused`, `audio` and `video`.
+- The times of the scenes are not sent, and neither is a second film.
+- **`clears: true` with `film_id: null`** happens only here. `clears` says that a path's
+  score reached its threshold, and that stays true. If the film that path found is not
+  `fused.film_id`, its name is left out. In every other answer, a path has a `film_id`
+  exactly when it clears.
+- Test for a match with `accepted` (or `film_id`), not with `start_s`.
 
 **One at a time:**
 - While a query runs, another POST /query gets `503 busy` at once.

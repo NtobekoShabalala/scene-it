@@ -6,7 +6,8 @@ Run from the project root, once before a counting-rule change and once after:
     .venv/bin/python scripts/dump_decisions.py <queries_csv> --split dev > <out>
 
 For a change to how saved results are judged (task D-1): compare_decisions.py
-judges two CSVs under today's rule, so it cannot show a change of the rule.
+judges each CSV by the rule that goes with it (evaluate.csv_rule), as this does,
+so it cannot show a change of the counting code.
 No clip is queried again. With --without-film-images the run is judged with
 the two-film-images rule off (evaluate.without_film_images), as the code before
 experiment 7 judged it (task RW-4). Printed, sorted by clip:
@@ -57,15 +58,15 @@ def untested_audio_lines(records) -> list[str]:
 RULE_OFF_NOTE = " (film images ignored)"
 
 
-def format_report(csv_path: Path, records,
-                  thresholds: fusion.Thresholds = fusion.DEFAULT_THRESHOLDS,
+def format_report(csv_path: Path, records, rule: evaluate.CsvRule,
                   rule_off: bool = False) -> str:
+    thresholds = rule.thresholds
     if rule_off:
         records = evaluate.without_film_images(records)
     note = RULE_OFF_NOTE if rule_off else ""
     lines = [f"queries_csv: {csv_path.as_posix()}{note}",
              f"thresholds: audio={thresholds.audio} landscape={thresholds.landscape} "
-             f"portrait={thresholds.portrait}"]
+             f"portrait={thresholds.portrait}", rule.text()]
     lines += untested_audio_lines(records)
     lines += decision_lines(records, thresholds)
     lines += ["help[1]:", "  Run `scripts/rescore_queries.py --csv <queries_csv>`"]
@@ -84,9 +85,9 @@ def main(argv: list[str] | None = None) -> int:
         rows = evaluate.load_manifest(args.manifest, args.split)
         film_audio = evaluate.source_has_audio(row.film_id for row in rows)
         records = evaluate.read_queries_csv(args.queries_csv, rows, film_audio)
-        report = format_report(args.queries_csv, records,
+        report = format_report(args.queries_csv, records, evaluate.csv_rule(args.queries_csv),
                                rule_off=args.without_film_images)
-    except (OSError, AssertionError, KeyError) as error:
+    except (OSError, AssertionError, KeyError, ValueError) as error:
         print(f"error: {error}")
         print("help[1]:\n  Pass a per-query CSV from `sceneit evaluate` on the same split")
         return 1

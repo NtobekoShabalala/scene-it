@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from sceneit import fusion
+from sceneit import evaluate, fusion
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))   # the script imports its sibling scripts
@@ -76,21 +76,25 @@ def test_landscape_table_pools_the_wrong_answers():
     assert lines[5].startswith("  wrong_pooled,2,1") and ",1/2," in lines[5]
 
 
-def _write(path, rows):
+def _write(path, rows, columns=None):
     with path.open("w", newline="") as fh:
-        writer = csv.DictWriter(fh, rows[0].keys())
+        writer = csv.DictWriter(fh, columns or rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
     return path
 
 
 def test_main_output_and_errors(tmp_path, capsys):
-    queries = _write(tmp_path / "dev_queries.csv", [_row("a"), _row("l", portrait=False)])
+    rows = [_row("a"), _row("l", portrait=False)]
+    queries = _write(tmp_path / "dev_queries.csv", rows, evaluate.EXP7_QUERY_CSV_COLUMNS)
     signals = _write(tmp_path / "signals.csv", [_signal("a", "3")])
     assert cf.main(["--queries-csv", str(queries), "--signals-csv", str(signals)]) == 0
     out = capsys.readouterr().out
     assert "film_images: queries=2 portrait=1 min_film_images=2" in out
     assert "rejected_by_rule[0]{clip,true_film,film,other_films,film_images}:\n  (none)" in out
+    later = _write(tmp_path / "later_queries.csv", rows, evaluate.QUERY_CSV_COLUMNS)
+    assert cf.main(["--queries-csv", str(later), "--signals-csv", str(signals)]) == 1
+    assert "needed: one line per path" in capsys.readouterr().out
     missing = tmp_path / "nope.csv"
     assert cf.main(["--queries-csv", str(missing), "--signals-csv", str(signals)]) == 1
     assert capsys.readouterr().out.startswith("error: ")

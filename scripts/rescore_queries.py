@@ -5,10 +5,10 @@ Run from the project root:
 
     .venv/bin/python scripts/rescore_queries.py --csv reports/<stamp>_dev_queries.csv
 
-No clip is queried again: the returned film, start and confidence come from
-the CSV. Eligibility and orientation are re-derived with ffprobe exactly as
-`sceneit evaluate` derives them. Prints the same report as `sceneit evaluate`;
-index sizes are n/a because the CSV does not record them.
+No clip is queried or opened: the returned film, start and confidence come from
+the CSV, and so does the orientation. Judged by the thresholds that go with the
+CSV (evaluate.csv_rule, printed as `judged_by`). Prints the same report as
+`sceneit evaluate`; index sizes are n/a because the CSV does not record them.
 
     .venv/bin/python scripts/rescore_queries.py --csv <old_csv> --csv-rows-only
 
@@ -24,7 +24,7 @@ import csv
 import sys
 from pathlib import Path
 
-from sceneit import evaluate, fusion
+from sceneit import evaluate
 from sceneit.config import DEFAULT_SEED
 
 
@@ -66,10 +66,11 @@ def main() -> None:
               "it predates step F1, so the experiment-6 rule cannot score it")
         print("help[1]:\n  Run `sceneit evaluate --split dev` for a CSV with the F1 columns")
         sys.exit(1)
-    thresholds = fusion.DEFAULT_THRESHOLDS
+    rule = evaluate.csv_rule(args.csv)
+    print(rule.text())
     index_mb = {path: None for path in evaluate.PATHS}
     print(evaluate.format_report(
-        args.split, args.seed, thresholds, records, index_mb, args.csv,
+        args.split, args.seed, rule.thresholds, records, index_mb, args.csv,
     ), end="")
 
 

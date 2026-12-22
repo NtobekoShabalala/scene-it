@@ -8,7 +8,8 @@ Run from the project root, after `sceneit evaluate --split realworld --sealed`:
 Written and committed with the pre-registration, before any real-world clip
 was queried, and run on dev first (--split dev), so the analysis cannot be
 shaped by real-world numbers. Reads the CSV and the manifest only; no clip is
-queried. Judged with the default thresholds, as evaluate judges them.
+queried or opened. Judged by the thresholds that go with the CSV
+(evaluate.csv_rule), printed as `judged_by`.
 
 "Rule off" is the same CSV judged with the two-film-images rule switched off
 (evaluate.without_film_images): what the code before experiment 7 decides on
@@ -40,13 +41,12 @@ from compare_decisions import decision_key  # noqa: E402
 
 from sceneit import evaluate, fusion, realworld  # noqa: E402
 
-THRESHOLDS = fusion.DEFAULT_THRESHOLDS
 SPLITS = (realworld.SPLIT, "dev")
 ALL = mr.ALL_FILMS
 RULE_PATHS = (evaluate.VIDEO, evaluate.FUSED)   # the rule never touches audio
 
 COST, CAUGHT, OTHER = "cost", "caught", "other"
-RIGHT = (evaluate.LOCATED, evaluate.CORRECT)
+RIGHT = evaluate.RIGHT_FILM
 FAILED = (evaluate.WRONG_FILM, evaluate.FALSE_ACCEPT)
 
 Key = Callable[[evaluate.QueryRecord], str]
@@ -102,7 +102,7 @@ def cell(proportion: evaluate.Proportion) -> str:
 
 
 def path_table(table: str, by: str, records, key: Key, measure: str,
-               thresholds=THRESHOLDS) -> list[str]:
+               thresholds) -> list[str]:
     """One row per group with positives, then all; one column per path.
     measure: a DistortionSummary proportion (recall, located, wrong_film)."""
     rows = []
@@ -115,7 +115,7 @@ def path_table(table: str, by: str, records, key: Key, measure: str,
     return [f"{table}_by_{by}[{len(rows)}]{{{by},{columns}}}:"] + rows
 
 
-def rule_table(by: str, on, off, key: Key, thresholds=THRESHOLDS) -> list[str]:
+def rule_table(by: str, on, off, key: Key, thresholds) -> list[str]:
     """Video and fused per group, rule on then off: recall, wrong films, false accepts."""
     rows = []
     for group in group_names(on, key) + [ALL]:
@@ -140,7 +140,7 @@ def change_kind(on_outcome: str, off_outcome: str) -> str:
     return OTHER
 
 
-def rule_changes(on, off, thresholds=THRESHOLDS) -> list[tuple[str, str, str, str,
+def rule_changes(on, off, thresholds) -> list[tuple[str, str, str, str,
                                                               evaluate.QueryRecord]]:
     """(kind, path, on text, off text, record) for every decision the rule changes."""
     found = []
@@ -159,7 +159,7 @@ def _value(value, spec: str = "") -> str:
     return "-" if value is None else format(value, spec)
 
 
-def change_lines(on, off, thresholds=THRESHOLDS) -> list[str]:
+def change_lines(on, off, thresholds) -> list[str]:
     found = rule_changes(on, off, thresholds)
     lines = [f"rule_changes[{len(found)}]{{kind,path,clip,on,off,film_images,other_films}}:"]
     lines += [f"  {kind},{path},{r.row.path.name},{text_on},{text_off},"
@@ -173,7 +173,7 @@ def change_lines(on, off, thresholds=THRESHOLDS) -> list[str]:
     return lines
 
 
-def miss_lines(records, thresholds=THRESHOLDS) -> list[str]:
+def miss_lines(records, thresholds) -> list[str]:
     """Every positive the fused answer misses, with both paths' answers."""
     missed = [r for r in records if evaluate.classify(
         r.row, evaluate.decide(r, evaluate.FUSED, thresholds)) == evaluate.MISS]
@@ -194,20 +194,23 @@ def miss_lines(records, thresholds=THRESHOLDS) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def header_lines(queries_csv: Path, split: str, records, thresholds) -> list[str]:
+def header_lines(queries_csv: Path, split: str, records, rule: evaluate.CsvRule) -> list[str]:
+    thresholds = rule.thresholds
     positives = sum(r.row.in_catalogue for r in records)
     return [f"realworld_report: {queries_csv.as_posix()} split={split} "
             f"queries={len(records)} positives={positives} "
             f"negatives={len(records) - positives}",
             f"thresholds: audio={thresholds.audio} landscape={thresholds.landscape} "
             f"portrait={thresholds.portrait} min_film_images={fusion.MIN_FILM_IMAGES}",
+            rule.text(),
             "rule_off: the same CSV with film images ignored (evaluate.without_film_images)"]
 
 
 def format_report(queries_csv: Path, split: str, records, keys: dict[str, Key],
-                  thresholds=THRESHOLDS) -> str:
+                  rule: evaluate.CsvRule) -> str:
+    thresholds = rule.thresholds
     off = evaluate.without_film_images(records)
-    lines = header_lines(queries_csv, split, records, thresholds)
+    lines = header_lines(queries_csv, split, records, rule)
     for by, key in keys.items():
         lines += path_table("recall", by, records, key, "recall", thresholds)
         lines += path_table("located", by, records, key, "located", thresholds)
@@ -239,7 +242,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         records = mr.load(args.queries_csv, manifest, args.split)
         report = format_report(args.queries_csv, args.split, records,
-                               group_keys(args.split, manifest))
+                               group_keys(args.split, manifest),
+                               evaluate.csv_rule(args.queries_csv))
     except (OSError, AssertionError, KeyError, ValueError) as error:
         print(f"error: {error}")
         print("help[1]:\n  Pass a per-query CSV from `sceneit evaluate` and its --split")

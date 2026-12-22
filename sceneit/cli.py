@@ -45,6 +45,9 @@ from sceneit.voting import MAX_CLIP_S
 
 HIT, MISS, NO_AUDIO = "hit", "miss", "no-audio"
 
+# Printed in place of the start time of a clip that has no single one.
+SEVERAL_SCENES = "edit of several scenes"
+
 _BUILD_HELP = {
     evaluate.AUDIO: "Run `scripts/build_index.py` to build the audio index",
     evaluate.VIDEO: "Run `scripts/build_video_index.py` to build the video index",
@@ -109,8 +112,10 @@ def _match_lines(answer: query.ClipAnswer) -> list[str]:
     fused = answer.fused
     if not fused.accepted:
         return [f"matches: 0 (best confidence {score:.4f}, threshold {threshold})"]
-    return ["matches: 1", f"film_id: {fused.film_id}", f"start_s: {fused.start_s:.3f}",
-            f"speed: {fused.speed:.4f}", f"confidence: {score:.4f} (threshold {threshold})"]
+    start, speed = ((SEVERAL_SCENES, evaluate.NOT_AVAILABLE) if fused.several_scenes else
+                    (f"{fused.start_s:.3f}", f"{fused.speed:.4f}"))
+    return ["matches: 1", f"film_id: {fused.film_id}", f"start_s: {start}",
+            f"speed: {speed}", f"confidence: {score:.4f} (threshold {threshold})"]
 
 
 def _audio_status(report: query.PathReport) -> str:
@@ -122,9 +127,10 @@ def _audio_status(report: query.PathReport) -> str:
 
 def _result_row(name: str, report: query.PathReport) -> str:
     """One path's score, signal and threshold (video: also its film images); its
-    film and start only if it clears."""
+    film and start if the report shows them (query.PathReport)."""
     na = evaluate.NOT_AVAILABLE
-    film, start = (report.film_id, f"{report.start_s:.3f}") if report.clears else (na, na)
+    film = na if report.film_id is None else report.film_id
+    start = na if report.start_s is None else f"{report.start_s:.3f}"
     score = na if report.score is None else f"{report.score:.4f}"
     images = "" if report.film_images is None else f", film_images {report.film_images}"
     return (f"  {name},{film},{start},{score} "
@@ -255,7 +261,7 @@ def _run_split(args: argparse.Namespace, rows) -> list[evaluate.QueryRecord]:
     video_conn = open_video_db(args.video_db, create=False)
     try:
         return evaluate.run_queries(audio_conn, video_conn, rows, film_audio,
-                                    audio_threshold=_thresholds(args).audio)
+                                    thresholds=_thresholds(args))
     finally:
         audio_conn.close()
         video_conn.close()
@@ -281,8 +287,8 @@ def _evaluate(args: argparse.Namespace) -> int:
     _seed_everything(args.seed)
     records = _run_split(args, rows)
     labels = evaluate.realworld_labels(manifest) if args.split == realworld.SPLIT else None
-    evaluate.write_queries_csv(records, csv_path, labels)
     thresholds = _thresholds(args)
+    evaluate.write_queries_csv(records, csv_path, thresholds, labels)
     index_mb = {
         evaluate.AUDIO: evaluate.index_size_mb(args.db),
         evaluate.VIDEO: evaluate.index_size_mb(args.video_db),

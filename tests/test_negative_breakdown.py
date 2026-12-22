@@ -52,7 +52,8 @@ def test_track_rows_count_resound_clips_only_and_old_ones():
 
 
 def test_film_rows_false_accept_and_max_per_orientation():
-    landscape, portrait = nb.THRESHOLDS.landscape, nb.THRESHOLDS.portrait
+    thresholds = nb.fusion.Thresholds(audio=0.002, landscape=0.075, portrait=0.2)
+    landscape, portrait = thresholds.landscape, thresholds.portrait
     records = [
         _record("l", "cam", "clean", _result("x", 0.001), _result("x", landscape / 2)),
         # portrait video is judged by other_films; max_confidence still reports confidence
@@ -60,7 +61,7 @@ def test_film_rows_false_accept_and_max_per_orientation():
                 _result("x", 0.3, other_films=portrait), True),
         _record("g", "gertie", "clean", _result(None, None, eligible=False), _result("x", 0.0)),
     ]
-    lines = nb.film_rows(records)
+    lines = nb.film_rows(records, thresholds)
     assert lines[0] == "  cam,audio,2,0.000[0.000-0.658],0.0015,0.0015"
     assert lines[2].startswith("  cam,video_portrait,1,1.000[")
     assert lines[2].endswith(f",0.3000,{portrait:.4f}")      # confidence, then other_films
