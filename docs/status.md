@@ -524,7 +524,23 @@
   - **Known gap:** the web app shows an edit as "No match" (see Next).
   - **Not measured:** query time before and after; the machine was not quiet (see Next).
 
+- Task P-1 (2026-12-22): phone videos stored sideways. Report in
+  `data/p1_report.md`. No experiments.md entry: no dev clip has a rotation flag, so no result
+  changes.
+  - **Code:** `media.video_size` returns the size as ffmpeg decodes it: a rotation flag of 90
+    or 270 degrees swaps width and height. It reads ffprobe's json, still in one call.
+  - **Tests:** `tests/turned_clips.py` (new helper) makes small flagged clips; new tests in
+    `test_media.py` and `test_query.py`.
+  - **Checks:** sizes before and after are the same on 18 raw films and 918 dev clips;
+    query_clip 20/20.
+  - **Not tried:** a file from a real phone.
+
 ## Next
+- Found in P-1 (proposals, nothing built; none matters while the raw films have no flag):
+  - `distort._probe_video_size` is a second copy of `video_size` and ignores the flag;
+  - `media.frame_rate` still parses csv, which ffprobe 6.1.1 breaks on a flagged file;
+  - `check_realworld_set.source_sizes` would apply non-square pixels to the wrong side of a
+    flagged source.
 - **Proposed next task: the web app and edits.** `web/src/lib/answer.ts` tests
   `fused.start_s === null` in two places and then says "No match" (or "the other path
   disagreed"). It should test `accepted`, and show the film with "edit of several scenes"
@@ -548,8 +564,7 @@
     - This may also explain the slow ffprobe run noted under "Unexplained".
     - Possible fix: exclude the temp folder from Spotlight (System Settings), or run
       tests under `caffeinate -i`.
-  - **Phone recordings:** the phone-rotation item below matters now that the GUI can
-    upload phone recordings.
+  - **Phone recordings:** sideways phone videos are handled since task P-1.
 - From the real-world run (RW-4; future work, nothing changed because of it; the set is
   spent, so any change needs a new held-out set to be judged):
   - **Music from outside the catalogue named a catalogue film on audio:**
@@ -567,8 +582,6 @@
     `sceneit evaluate --split test --milestone`. Proposal: per-split help lines.
 - Proposed from experiment 7 (not built): `rescore_queries.py` prints a note when a CSV has
   no `video_film_images` (it is then judged without the rule).
-- Phone-rotation handling in `media.video_size` (needed before the GUI accepts phone
-  recordings): it reads stored pixels, while ffmpeg auto-rotates on decode. Untested.
 - One combined ffprobe in `query.read_clip` (measure first). Today four probes:
   reading took a median 151 ms (n = 9, one segment's dev clips).
 - From the milestone 1 test run (future work, nothing changed because of it):

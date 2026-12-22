@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+import turned_clips
 
 from sceneit import (audio_query, evaluate, fusion, index, ingest, media, query, synthetic,
                      video_index)
@@ -521,6 +522,16 @@ def test_real_silent_portrait_clip(tmp_path):
     _ffmpeg("-f", "lavfi", "-i", "testsrc=duration=4:size=120x160:rate=10", str(path))
     info = query.read_clip(path)
     assert (info.duration_s, info.portrait, info.has_audio) == (4.0, True, False)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("size, portrait", [(turned_clips.PORTRAIT, True),
+                                            (turned_clips.LANDSCAPE, False)])
+def test_a_flagged_clip_is_read_as_it_is_shown(tmp_path, size, portrait):
+    """A phone's upright video is stored sideways; its orientation is the one shown."""
+    upright = turned_clips.upright_clip(tmp_path / "upright.mp4", size, seconds=4)
+    copies = [turned_clips.flagged_copy(upright, angle) for angle in turned_clips.STORED_TURN]
+    assert [query.read_clip(p).portrait for p in (upright, *copies)] == [portrait] * 4
 
 
 # --- an edit of several scenes (task MS-2) ----------------------------------------

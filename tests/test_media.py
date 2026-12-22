@@ -6,6 +6,7 @@ import threading
 
 import numpy as np
 import pytest
+import turned_clips
 
 from sceneit import media, synthetic
 from sceneit.config import DEFAULT_SEED
@@ -146,8 +147,62 @@ def test_scaled_width_keeps_aspect_and_is_even(source, expected_width):
 
 
 @_SKIP_FFMPEG
-def test_video_size_reports_stored_pixels(tiny_film):
+def test_video_size_without_a_flag_is_the_stored_size(tiny_film):
     assert media.video_size(tiny_film) == (synthetic.FRAME_WIDTH, synthetic.FRAME_HEIGHT)
+
+
+@pytest.fixture(scope="module")
+def upright(tmp_path_factory):
+    return turned_clips.upright_clip(tmp_path_factory.mktemp("turned") / "upright.mp4")
+
+
+@pytest.fixture(scope="module", params=sorted(turned_clips.STORED_TURN))
+def flagged(upright, request):
+    """The upright clip stored turned, once per rotation flag."""
+    return turned_clips.flagged_copy(upright, request.param)
+
+
+@_SKIP_FFMPEG
+def test_video_size_of_a_flagged_clip_is_the_size_shown(flagged):
+    """+90 and -90 are stored 192x108 and shown 108x192; 180 keeps its shape."""
+    assert media.video_size(flagged) == turned_clips.PORTRAIT
+
+
+@_SKIP_FFMPEG
+def test_a_flagged_clip_decodes_to_the_upright_shape(upright, flagged):
+    first, upright_first = (next(media.video_frames(p)) for p in (flagged, upright))
+    assert first.shape == upright_first.shape
+    assert first.shape[0] == media.VIDEO_HEIGHT > first.shape[1]
+
+
+@_SKIP_FFMPEG
+def test_a_flagged_clip_decodes_to_the_upright_frames(upright, flagged):
+    frames, upright_frames = (list(media.video_frames(p)) for p in (flagged, upright))
+    assert len(frames) == len(upright_frames) == media.VIDEO_FPS
+    assert np.array_equal(frames, upright_frames)
+
+
+@pytest.mark.parametrize("side_data, degrees", [
+    (None, 0),
+    ([], 0),
+    ([{"side_data_type": "Something else"}], 0),
+    ([{"rotation": 90}], 90),
+    ([{"rotation": -90}], 270),
+    ([{"rotation": -180}], 180),
+    ([{"rotation": 45}], 45),      # not a quarter turn: ffmpeg keeps the stored size
+])
+def test_rotation_degrees(side_data, degrees):
+    stream = {} if side_data is None else {"side_data_list": side_data}
+    assert media._rotation_degrees(stream) == degrees
+
+
+@_SKIP_FFMPEG
+def test_video_size_without_a_video_stream_fails_loudly(tmp_path):
+    sound = tmp_path / "sound.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", str(sound)],
+                   check=True)
+    with pytest.raises(AssertionError, match="no video stream"):
+        media.video_size(sound)
 
 
 @_SKIP_FFMPEG

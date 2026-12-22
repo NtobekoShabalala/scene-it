@@ -95,7 +95,8 @@ px, width = source width × 72 / source height rounded to even (what ffmpeg's
 the pipe reader knows the exact frame size). This replaces the old fixed
 64×36 grid, which stretched 4:3 films and squashed 9:16 crops.
 
-Sizes are in **stored** pixels; the sample aspect ratio is ignored. Only
+Sizes are in **decoded** pixels, meaning stored pixels after any rotation
+flag; the sample aspect ratio is ignored. Only
 felix_busts_a_bubble has non-square pixels (720×480, SAR 8:9), and its 9:16
 crops were cut in stored pixels too (270×480), so index windows and query
 crops agree. A source under 72 px tall fails an assert: never upscale.

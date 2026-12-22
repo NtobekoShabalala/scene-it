@@ -286,7 +286,7 @@ def judged_score(score: float | None, line_valid: bool | None) -> float:
 @dataclass(frozen=True)
 class ClipInfo:
     duration_s: float
-    portrait: bool    # taller than wide, in stored pixels
+    portrait: bool    # taller than wide, as decoded (media.video_size)
     has_audio: bool
 
 
@@ -296,7 +296,7 @@ def _is_portrait(size: tuple[int, int]) -> bool:
 
 
 def clip_is_portrait(clip: Path | str) -> bool:
-    """True when the clip's video is taller than wide (stored pixels)."""
+    """True when the clip's video is taller than wide, as ffmpeg decodes it."""
     return _is_portrait(media.video_size(clip))
 
 

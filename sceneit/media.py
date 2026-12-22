@@ -7,6 +7,7 @@ changing them here changes them everywhere.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -29,8 +30,8 @@ VIDEO_FPS = 5
 # Video is decoded at a fixed height with its aspect ratio kept (width =
 # height × source aspect, rounded to even, as ffmpeg's scale=-2:H does), so 4:3,
 # 16:9 and 9:16 content are never stretched. 72 px leaves a 40 px wide 9:16
-# window, enough for a 32×32 hash grid. Sizes are in stored pixels (SAR is
-# ignored), matching how distort.py cuts its crops.
+# window, enough for a 32×32 hash grid. Sizes are in decoded pixels (after any
+# rotation flag; SAR is ignored), matching how distort.py cuts its crops.
 # Placeholder: the final value will come from fingerprint experiments.
 VIDEO_HEIGHT = 72
 
@@ -39,13 +40,17 @@ VIDEO_WIDTH_MULTIPLE = 2
 
 RGB_CHANNELS = 3
 
+# Rotation flags (degrees) that turn a stored picture on its side.
+QUARTER_TURNS = (90, 270)
+
 
 class DecodeError(RuntimeError):
     """ffmpeg could not decode the file's audio or video (a fault of the file)."""
 
 
-def _ffprobe_stream(path: Path | str, selector: str, entries: str) -> str:
-    """Return ffprobe's csv output for one stream's entries ('' if no stream).
+def _ffprobe_stream(path: Path | str, selector: str, entries: str,
+                    output_format: str = "csv=p=0") -> str:
+    """Return ffprobe's output for one stream's entries (csv: '' if no stream).
 
     Raises RuntimeError if ffprobe cannot open the file (missing, unreadable,
     or ffprobe itself is not installed).
@@ -60,7 +65,7 @@ def _ffprobe_stream(path: Path | str, selector: str, entries: str) -> str:
             "-show_entries",
             f"stream={entries}",
             "-of",
-            "csv=p=0",
+            output_format,
             str(path),
         ],
         capture_output=True,
@@ -86,11 +91,26 @@ def has_video(path: Path | str) -> bool:
     return bool(_ffprobe_stream(path, "v:0", "codec_type"))
 
 
+def _rotation_degrees(stream: dict) -> int:
+    """The stream's rotation flag as 0-359 degrees (0 without a flag)."""
+    rotations = [data["rotation"] for data in stream.get("side_data_list", [])
+                 if "rotation" in data]
+    return round(float(rotations[0])) % 360 if rotations else 0
+
+
 def video_size(path: Path | str) -> tuple[int, int]:
-    """Return (width, height) of the first video stream, in stored pixels."""
-    output = _ffprobe_stream(path, "v:0", "width,height")
-    assert output, f"no video stream in {path}"
-    width, height = (int(v) for v in output.splitlines()[0].split(","))
+    """Return (width, height) of the first video stream as ffmpeg decodes it.
+
+    Phones store upright video sideways with a rotation flag, and ffmpeg turns
+    the frames when decoding, so a quarter turn swaps the stored sizes. The
+    sample aspect ratio is still ignored.
+    """
+    output = _ffprobe_stream(path, "v:0", "width,height:stream_side_data=rotation", "json")
+    streams = json.loads(output)["streams"]
+    assert streams, f"no video stream in {path}"
+    width, height = streams[0]["width"], streams[0]["height"]
+    if _rotation_degrees(streams[0]) in QUARTER_TURNS:
+        return height, width
     return width, height
 
 
