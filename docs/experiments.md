@@ -2653,3 +2653,257 @@ dev clips is 3/315 wrongly shown as edits. Still open: the query time, and any c
 dev, because the rule was designed on these clips.
 Failures: 6/168 edits and 7/42 two-film clips are not flagged. One right answer was lost to
 the higher portrait threshold (felix_busts_a_bubble_216.4s crop916o+grade+resound).
+
+### 2026-12-22 — Task SR-1: the video inside a screen recording (measure only)
+
+Change: none to `sceneit/`, the thresholds or `data/*.db`. New practice recordings
+(`data/sr1/`, dev only), a box finder and measuring scripts. Questions: how well is a film
+found in a phone screen recording, how well once the video is cut out, and can the box be
+found automatically without harming ordinary clips? Plan: `data/sr1_plan.md`.
+
+Practice recordings: `scripts/make_sr1_recordings.py`, seed 1234. 583 clips of 10 s from the
+102 dev segments: 35 catalogue segments in all 9 layouts, 67 outsiders in 4 of 8 (none in A0).
+
+| layout | screen | what it shows |
+|---|---|---|
+| A | 602x1310 | portrait reel on an iPhone, bar below, buttons, caption, progress line |
+| A0 | 602x1310 | the same without anything drawn over the video |
+| B | 720x1600 | portrait reel on Android, 9:16 video, bar below |
+| C | 720x1280 | portrait video on the full screen, with overlays |
+| D | 602x1310 | landscape video in a reel, on black |
+| E | 602x1310 | landscape video in a reel, over a blurred copy of itself |
+| F | 602x1310 | landscape video in a feed post, on white |
+| G | 720x1280 | landscape video with black bars, no overlays |
+| H | 720x1280 | landscape video over a blurred copy of itself, no overlays |
+
+Views: V0 the whole screen; V1 the true box; V2 (A, A0) the true box, sides filled back to
+9:16; V3 the box the finder found; V4 (A, A0) the true box against a scratch index with
+windows of layout A's shape (36 px wide, every 2 px).
+
+Commands: `scripts/measure_sr1.py --step finder|views|edges|harm|time`, then
+`scripts/sr1_report.py`. Seed: 1234.
+
+**Expectations, written before any query.** The picture alone, today's thresholds: right film
+out of 35 catalogue segments, with the range that would not be a surprise. Starting points:
+the user's earlier probe and MS-2, where the plain clips give 34/35 in portrait (crop916c) and
+35/35 in landscape (clean).
+
+| layout | V0 whole screen | V1 true box | V3 found box |
+|---|---|---|---|
+| A | 1 (0-3) | 20 (14-27) | 17 (10-25) |
+| A0 | 2 (0-5) | 22 (16-29) | 19 (12-27) |
+| B | 0 (0-2) | 27 (22-32) | 22 (15-30) |
+| C | 27 (22-32) | same as V0 | 25 (19-31) |
+| D | 0 (0-1) | 34 (32-35) | 28 (22-34) |
+| E | 0 (0-1) | 34 (32-35) | 22 (13-31) |
+| F | 0 (0-1) | 35 (33-35) | 31 (26-35) |
+| G | 0 (0-1) | 35 (34-35) | 29 (23-34) |
+| H | 0 (0-1) | 35 (34-35) | 24 (15-32) |
+
+- **Right time:** at most 2 fewer than right film, per cell.
+- **Wrong film and outsiders accepted:** 0 per cell, 1 would not be a surprise.
+- **Fused:** at least 28 of the 30 segments with sound in every cell, V0 included.
+- **V2 (layout A):** 24 (17-31). **V4:** 28 (21-33): the shape is expected to be what hurts.
+- **Finder:** hardest in E, then H. In D and G, most errors come from the_immigrant and felix.
+- **Box accuracy:** 1% changes almost nothing. 4% inwards costs C about 10 of 35 and G at
+  most 2, because a landscape clip only needs 7.5% of its frames to match.
+- **Ordinary dev clips:** crops nearly all of the_immigrant and most of
+  night_of_the_living_dead, some of felix, and under 5% of the rest. At most 10 of 918 fused
+  decisions change.
+- **Try both, keep the better:** finds at least as many films as the crop alone, with a higher
+  top wrong score.
+
+**Fixed before any query:**
+- Layouts B and H are never used to design the finder or pick its constants. They are
+  reported apart as "layouts it has never seen", next to the held-out half of the segments.
+- The finder's constants are picked by box error on the design half only, never by whether a
+  film was found.
+- the_immigrant, felix_busts_a_bubble and one_week have black borders of their own. Their box
+  error is given against the full frame and against the inner picture, and totals are given
+  with and without them.
+- "The whole screen" and "not sure" are counted apart. Neither crops anything.
+- The highest wrong-film score is reported for V4 too: it has about twice as many windows, so
+  noise gets more chances.
+
+#### Finder design (2026-12-22), before any match and before any other clip was looked at
+
+Data: the design set only. 249 recordings (layouts A, A0, C, D, E, F, G; design half) and
+the 495 ordinary dev clips of the same segments. No clip of layouts B or H and no held-out
+segment was opened. Judged by box error only.
+Command: `scripts/measure_sr1.py --step finder --on design`, tables with
+`scripts/sr1_report.py --finder <csv>`. Seed 1234.
+CSVs: `reports/2026-12-22_sr1_design_v0.csv` (before), `..._design_v1.csv` (after).
+
+**What counts as a right box:** every edge within 1% of the box's width or height. For
+the_immigrant, felix_busts_a_bubble and one_week an edge is also right when it is within 1%
+of the inner picture. Neither was preferred. In layout C "the whole screen" is the right box.
+
+| step | what changed | why | right | wrong | not sure |
+|---|---|---|---|---|---|
+| 0 | the untuned finder | | 133 | 14 | 102 |
+| 1 | The sharp rows are used only if both their edges lie on a straight border; otherwise the changing block. A border may be brighter in some places and darker in others (either sign). The sides always come from the changing block. | A film that is soft in places was cut to its sharp part, then called "not sure" (hint 1). In E the step changes sign along the line (hint 2). | 179 | 25 | 45 |
+| 2 | `EDGE_SHARE` 0.01 to 0.02 | one_week's block starts 1.0-1.3% from the edge of the screen: its own thin border | 189 | 21 | 39 |
+| 3 | An edge without a straight border close by moves outwards to the next one. | A sky in felix stands still, so the changing block stops short. | 203 | 24 | 22 |
+| 4 | An edge that reaches the edge of the screen stays there. | It was pulled in to straight lines inside the film. | 207 | 20 | 22 |
+
+With step 3 also came: of several equally strong lines side by side, take the middle one. It
+needs no constant, and it halves the mean edge error of the right boxes (0.30% to 0.15%).
+
+- **Either sign, tested on all films:** with one sign only, E falls from 29 to 13 right. Every
+  other layout stays the same, and so do the ordinary clips. No false line was added.
+- **Tried and dropped:** `STEP_MIN` 4 instead of 8 finds 5 more boxes, but gives 26 instead of
+  11 false crops of ordinary clips.
+- **Not sensitive:** `SNAP_SHARE` 0.03-0.06, `BORDER_LINE_SHARE` 0.4-0.6, `EDGE_SHARE` 0.03 and
+  `BLURRED_SHARE` 0.15-0.40 give 202-208 right boxes.
+
+Right boxes of the combined answer, before and after (n, Wilson 95%):
+
+| layout | n | before | after | after: wrong | after: not sure |
+|---|---|---|---|---|---|
+| A | 38 | 17 = 0.447 [0.301-0.603] | 36 = 0.947 [0.827-0.985] | 1 | 1 |
+| A0 | 21 | 9 = 0.429 [0.245-0.635] | 20 = 0.952 [0.773-0.992] | 0 | 1 |
+| C | 38 | 21 = 0.553 [0.397-0.699] | 36 = 0.947 [0.827-0.985] | 0 | 2 |
+| D | 38 | 22 = 0.579 [0.422-0.721] | 26 = 0.684 [0.525-0.809] | 2 | 10 |
+| E | 38 | 11 = 0.289 [0.170-0.448] | 29 = 0.763 [0.608-0.870] | 9 | 0 |
+| F | 38 | 27 = 0.711 [0.552-0.830] | 31 = 0.816 [0.666-0.908] | 5 | 2 |
+| G | 38 | 26 = 0.684 [0.525-0.809] | 29 = 0.763 [0.608-0.870] | 3 | 6 |
+| all | 249 | 133 = 0.534 [0.472-0.595] | 207 = 0.831 [0.780-0.873] | 20 | 22 |
+
+Ordinary dev clips of the design half (n = 495): cropped 76 before, 95 after; "not sure" 153
+before, 34 after. After: the_immigrant 27/27, felix 22/27, night_of_the_living_dead 45/90,
+gertie 1/90, no clip of the other seven films. 84 of the 95 crops are the film's own black
+border.
+
+What the finder still gets wrong on the design set:
+- night_of_the_living_dead (11 of the 20 wrong boxes): its own black side bars are cut off.
+  They cannot be told from the background.
+- E (8): when the clip's edges are too weak, it answers with the whole player, blurred copy
+  included (6), or with the clip and everything below it (1). In one, a title card's frame
+  was taken for the edge.
+- D (1): a dark cosmos_laundromat clip whose lower edge is too weak; the box runs on to the bar.
+- "Not sure" in D and G: dark scenes on black (cosmos_laundromat, mclintock) and
+  night_of_the_living_dead.
+
+Not in the manifest: gertie_the_dinosaur has black sides of about 1% of its own. Nothing was
+changed for it.
+
+**Frozen.** SHA-256 of `scripts/find_video_box.py`:
+`cd04b72d96ecd9d30e6a2251d1c6714a02e7616596208eac51a8efe64ab9bb27`
+
+| constant | value | constant | value |
+|---|---|---|---|
+| SAMPLE_FPS | 5 | DETAIL_MIN | 2.0 |
+| SHORT_SIDE_PX | 360 | SHARP_LINE_SHARE | 0.15 |
+| CHANGE_STD_MIN | 4.0 | GAP_SHARE | 0.06 |
+| CHANGE_LINE_SHARE | 0.30 | **EDGE_SHARE** | **0.02** (was 0.01) |
+| STEP_MIN | 8.0 | SNAP_SHARE | 0.04 |
+| STEP_PX | 2 | BLURRED_SHARE | 0.25 |
+| BORDER_LINE_SHARE | 0.50 | MIN_BOX_SHARE | 0.10 |
+| BORDER_FRAME_SHARE | 0.80 | MAX_SHAPE | 3.0 |
+| DETAIL_SIGMA_PX | 1.5 | | |
+
+Nothing in that file changes after this line, whatever the next runs show.
+
+#### Results (2026-12-22), one run with the frozen finder
+
+Order: V4 index, `finder --on all` once, `views`, `edges`, `harm`, `time`. The hash of
+`find_video_box.py` and the checksums of `data/*.db` are the same before and after.
+Full tables: `data/sr1_report.md` and `reports/2026-12-22_sr1_report.txt`. CSVs:
+`reports/2026-12-22_sr1_{finder_all,views_part1of4..4of4,edges_part1of2..2of2,harm}.csv`.
+Check first: on 36 ordinary dev clips the measuring code gives the same film and flag as the
+saved `sceneit evaluate` answers.
+
+Catalogue recordings, all layouts, n = 315 (35 segments x 9 layouts, so not independent: the
+intervals are too narrow). Outsiders n = 268.
+
+| view | picture: right film | picture: right time | fused: right film | fused: right time | outsiders accepted (fused) |
+|---|---|---|---|---|---|
+| V0 whole screen | 36 = 0.114 [0.084-0.154] | 35 = 0.111 [0.081-0.151] | 275 = 0.873 [0.832-0.905] | 269 = 0.854 [0.811-0.889] | 1 = 0.004 [0.001-0.021] |
+| V1 true box | 297 = 0.943 [0.911-0.964] | 291 = 0.924 [0.889-0.948] | 315 = 1.000 [0.988-1.000] | 309 = 0.981 [0.959-0.991] | 1 = 0.004 [0.001-0.021] |
+| V3 found box | 265 = 0.841 [0.797-0.877] | 259 = 0.822 [0.776-0.860] | 308 = 0.978 [0.955-0.989] | 305 = 0.968 [0.943-0.983] | 1 = 0.004 [0.001-0.021] |
+
+Wrong film: 1 of 315 with V0 (picture), 0 elsewhere. The sound alone names 30 of the 30 segments
+that have sound, so the whole fused gain is the_immigrant (no sound): 5/45 with V0, 38/45 with V3.
+
+Picture, right film, V3 by group: design 117/147 = 0.796 [0.724-0.853], held out 88/98 = 0.898
+[0.822-0.944], unseen layouts B and H 60/70 = 0.857 [0.757-0.921].
+
+Picture, right film of 35, got (expected):
+
+| layout | V0 | V1 | V3 |
+|---|---|---|---|
+| A | 1 (0-3) | **30 (14-27)** | **28 (10-25)** |
+| A0 | 2 (0-5) | **30 (16-29)** | 26 (12-27) |
+| B | 0 (0-2) | 31 (22-32) | 28 (15-30) |
+| C | 31 (22-32) | 31 (22-32) | 29 (19-31) |
+| D | 0 (0-1) | 35 (32-35) | 29 (22-34) |
+| E | 0 (0-1) | 35 (32-35) | **32 (13-31)** |
+| F | 0 (0-1) | 35 (33-35) | 32 (26-35) |
+| G | 1 (0-1) | 35 (34-35) | 29 (23-34) |
+| H | 1 (0-1) | 35 (34-35) | 32 (15-32) |
+
+V2 in A 30 (17-31), V4 in A 33 (21-33). Bold: outside the range, all four higher.
+
+**Right boxes:** design 207/249 = 0.831 [0.780-0.873], held out 167/198 = 0.843 [0.786-0.887],
+unseen layouts 109/136 = 0.801 [0.727-0.860]: B 49/68 = 0.721 [0.604-0.813], H 60/68 = 0.882
+[0.785-0.939].
+
+**Ordinary dev clips (918):** the finder gives a box for 175 (the_immigrant 45/45, felix 30/45,
+night_of_the_living_dead 93/180, gertie 7/180, no other film).
+
+| rule | recordings: fused right film (315) | recordings: outsiders (268) | ordinary: fused right film (315) | ordinary: outsiders (603) | ordinary fused decisions changed |
+|---|---|---|---|---|---|
+| never crop (today) | 275 = 0.873 [0.832-0.905] | 1 = 0.004 [0.001-0.021] | 313 = 0.994 [0.977-0.998] | 0 = 0.000 [0.000-0.006] | 0 |
+| always crop | 308 = 0.978 [0.955-0.989] | 1 = 0.004 [0.001-0.021] | 300 = 0.952 [0.923-0.971] | 0 = 0.000 [0.000-0.006] | 15 |
+| both, better score | 308 = 0.978 [0.955-0.989] | 2 = 0.007 [0.002-0.027] | 313 = 0.994 [0.977-0.998] | 0 = 0.000 [0.000-0.006] | 0 |
+| crop if the picture names no film | 308 = 0.978 [0.955-0.989] | 2 = 0.007 [0.002-0.027] | 313 = 0.994 [0.977-0.998] | 0 = 0.000 [0.000-0.006] | 0 |
+| crop if there is no answer | 308 = 0.978 [0.955-0.989] | 2 = 0.007 [0.002-0.027] | 313 = 0.994 [0.977-0.998] | 0 = 0.000 [0.000-0.006] | 0 |
+
+The last two rules were added after the first results were seen.
+
+**Highest wrong scores** (portrait limit 0.2842, landscape 0.0750): V0 portrait 0.64; V1 portrait
+0.1607, landscape 0.08; V3 portrait 0.35, landscape 0.06; V4 0.12. Accepted wrong answers: 2 with
+V0, 1 with V1 (an outsider in E, 0.0800), 1 with V3 (an outsider in A).
+
+**Moved edges:** landscape (G) keeps 35/35 at every move up to 4%. Portrait loses at most 1 of 35
+at 1%, 2 at 2% and 4 at 4%.
+
+**Finder time:** median 0.53 s, p90 0.64 s per clip, n = 30, alone, load 2.0 on 8 cores.
+**V4 index:** 180.5 MB, 1,110,980 hashes.
+
+**Expectations that were wrong:**
+- The four bold cells: I was too pessimistic about reels and about E.
+- Right time was 3, not at most 2, below right film in A V3 and A0 V1.
+- The tall reel shape hardly hurts. In the four films whose windows line up exactly, V1 and V4
+  both find 19 of 20, in A and in A0. No case for a new index.
+- The finder is weakest in D, B and G, not in E and H. In D and G no error comes from
+  the_immigrant or felix; 20 of 38 come from night_of_the_living_dead.
+- 4% inwards costs C at most 4 of 35, not about 10.
+- Always cropping changes 15 of 918 fused decisions, not at most 10.
+
+**Found on the way:**
+- `EDGE_SHARE` 0.02 swallows B's thin status strip: all 12 wrong boxes in B. No film was lost by
+  it. The finder stayed frozen.
+- A crop that cuts off a film's own black border counts as a right box, but can break the match,
+  because the index holds the border: 11 of the 32 films that V3 loses against V1.
+
+**Verdict:** cutting the video out is worth it, always cropping is not. Proposed, not built: ask
+today's matcher first, and use the finder's crop only when it names no film. First try real screen
+recordings of dev films, because all of this was measured on screens that I drew.
+
+**Decision (user, 2026-12-22): the rule is not built yet.** It is first tried on real phone screen
+recordings that the user will make, with the finder still frozen.
+
+**To test there as well: a margin for crops.** Accept a crop's picture answer only when its score
+is at least 1.25 times today's limit. Written down now, because it was found after seeing these
+results. Worked out from the CSVs above, without a new query:
+
+| crop used | measure | without the margin | with 1.25 |
+|---|---|---|---|
+| after "no answer" | outsiders accepted (268) | 2 = 0.007 [0.002-0.027] | 1 = 0.004 [0.001-0.021] |
+| after "no answer" | right film, fused (315) | 308 = 0.978 [0.955-0.989] | 307 = 0.975 [0.951-0.987] |
+| when the picture names no film | right film, picture alone (315) | 266 = 0.844 [0.800-0.880] | 262 = 0.832 [0.786-0.869] |
+
+The outsider that is left is A_gertie_the_dinosaur_326.1s, which today's matcher already accepts.
+**1.25 proves nothing yet:** it only just stops A_gertie_the_dinosaur_749.2s (1.23 times the
+limit), so it is fitted to one clip. Only new recordings can test it.

@@ -656,6 +656,51 @@ one start is wrong for most of the clip. A path that found another film keeps
 **Source.** Removing a line's voters and voting again is the sequential fitting described
 under MS-1 (Zuliani, Kenney & Manjunath, 2005). The rules for an edit are our own.
 
+## The video inside a screen recording (`scripts/find_video_box.py`, task SR-1)
+
+Measured only; the matcher does not use it. Results: docs/experiments.md, task SR-1.
+
+**Why a crop is needed.** A frame hash describes a whole picture. In a screen recording the
+picture is a phone screen, so the hash describes bars and buttons as well as the film.
+
+**What the finder looks at.** 5 grey frames per second, short side at most 360 px. Three cues:
+- **Change:** a pixel belongs to the video when its grey level varies over the clip (standard
+  deviation of at least 4). Rows where 30% of the pixels do so form a block, then columns.
+  Buttons and captions leave holes, and holes of up to 6% are bridged.
+- **Straight borders:** between two rows, the mean of the 2 pixels before is compared with
+  the 2 after. A border is a line where at least half of the pixels show a step of 8 grey
+  levels, in 80% of the frames. Film content moves, so its lines rarely last that long.
+- **Fine detail:** the distance between a frame and a slightly blurred copy of it. A blurred
+  background has almost none.
+
+**How they are combined.**
+1. Take the changing block. An edge that reaches the edge of the screen stays there.
+2. Move every other edge to the strongest straight border close by (within 4%). If there is
+   none, go outwards to the next one: part of a film can stand still, such as a sky.
+3. If an edge finds no border, the answer is "not sure" and nothing is cropped.
+4. If much of the changing block has no fine detail, the sharp rows are tried first. They are
+   used only when both their edges lie on a straight border. A clip in front of a blurred copy
+   of itself has two such edges; a film that is soft in places does not.
+
+**A step of either sign.** A clip in front of its own blurred copy is brighter than the copy in
+some places and darker in others. Counting only one sign misses that edge, so both count.
+
+**What it cannot see.** A film's own black border on a black background: nothing marks where
+the film ends and the screen begins. The finder then cuts to the picture inside the border.
+
+**Two weak points the measurement showed.** A thin strip (1-2.5%) between the screen's edge and
+the video is taken for video. And a crop that removes a film's own black border can miss the
+film, because the index was built from frames with the border.
+
+**Crops for the matcher.** ffmpeg `crop` to even pixels, H.264 lossless (`-qp 0`), so the
+unchanged matcher reads a normal file. V2 widens the crop to 9:16 by repeating its outermost
+pixel column (ffmpeg `pad`, then `fillborders=mode=smear`).
+
+**Sources.** The rules are our own, built from textbook parts: temporal variance to separate
+moving from still pixels, a difference of box means as an edge filter, and an unsharp mask
+(image minus its Gaussian blur) as a measure of detail (Gonzalez & Woods, *Digital Image
+Processing*). No code was copied.
+
 ## Open questions
 
 - Real footage is not yet available; everything to date is synthetic.

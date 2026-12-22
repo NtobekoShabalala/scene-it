@@ -535,7 +535,41 @@
     query_clip 20/20.
   - **Not tried:** a file from a real phone.
 
+- Task SR-1 (2026-12-22): the video inside a phone screen recording. Measure only; nothing in
+  `sceneit/` changes. Task text `data/sr1_prompt.md`, approved plan `data/sr1_plan.md`,
+  expectations in docs/experiments.md. Committed on branch `milestone-1`, not pushed.
+  - **Measured, finished.** Report: `data/sr1_report.md`. Every table as text:
+    `reports/2026-12-22_sr1_report.txt`. Entry in docs/experiments.md.
+  - **Data:** 583 practice recordings in `data/sr1/` (seed 1234), 97 sound files, and the V4 test
+    index `data/sr1/video_index_a.db` (180.5 MB). No other index was touched.
+  - **Result, picture, right film of 315:** whole screen 36, true box 297, the finder's box 265.
+    Fused: 275, 315, 308; the whole fused gain is the_immigrant, the film without sound.
+  - **Real reels often have other music over them.** The picture-only numbers are the closest to
+    that case: 36 of 315 today, 266 of 315 when the crop is used after the picture names no film.
+    Recordings with other music were not tested.
+  - **Finder** (`scripts/find_video_box.py`, frozen, hash in docs/experiments.md): right box
+    483/583; held-out segments 167/198; unseen layouts B and H 109/136. 0.53 s per clip.
+  - **Ordinary dev clips:** always cropping loses 13 right answers (the_immigrant). Cropping only
+    after "no match" changes 0 of 918 decisions.
+  - **Code (all in `scripts/`):** `sr1_manifest.py`, `sr1_screens.py`, `make_sr1_recordings.py`,
+    `preview_sr1.py`, `find_video_box.py`, `build_sr1_index.py`, `measure_sr1.py`,
+    `sr1_report.py`. Each has a test file; `tests/sr1_helpers.py` is shared. Suite: 1435 passed.
+  - **Limits:** drawn screens, reused dev footage, no scrolling, no second reel.
+  - **Decision (user, 2026-12-22):** the rule "use the finder's crop only after 'no match'" is not
+    built yet. First it is tried on real phone screen recordings that the user will make.
+  - **To test there as well:** accept a crop's picture answer only at 1.25 times today's limit or
+    more. On the SR-1 recordings: outsiders 1 of 268 instead of 2, right film fused 307 of 315
+    instead of 308, picture alone 262 of 315 instead of 266. It was found after seeing the results
+    and is fitted to one clip (A_gertie_the_dinosaur_749.2s, 1.23 times the limit), so it proves
+    nothing until it is tested on new recordings.
+
 ## Next
+1. **HD-1: the move to the external drive** (`data/move_to_drive_prompt.md`).
+2. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the
+   rule "crop only after 'no match'", with and without the 1.25 margin. Known weak points of the
+   finder: thin status strips, films with their own black borders, dark scenes on black.
+
+Other open points:
 - Found in P-1 (proposals, nothing built; none matters while the raw films have no flag):
   - `distort._probe_video_size` is a second copy of `video_size` and ignores the flag;
   - `media.frame_rate` still parses csv, which ffprobe 6.1.1 breaks on a flagged file;
