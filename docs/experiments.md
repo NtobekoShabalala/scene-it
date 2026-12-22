@@ -2385,3 +2385,181 @@ What this does and does not show:
   means anything. A false-accept rate of up to 0.194 per clip is consistent with 0/16.
 - These are edits made by this project's own script, not hand edits. The set is now
   spent.
+
+### 2026-12-22 — Task MS-1: clips that cut between several scenes (measure only)
+
+Change: none to `sceneit/`. New practice set (`data/multiscene/`, dev only) and
+measurement scripts. Question: can evidence pooled over a film's lines name the film of
+an edit, and can an edit be told from a single scene? Method: docs/notes.md, "Pooled
+evidence over several scenes".
+
+Practice set: `scripts/make_multiscene_clips.py`, seed 1234. 348 clips, 10-15 s, 665 MB:
+- one film: 210 = 7 films × 1, 2, 3, 4, 6 scenes × portrait, landscape × original,
+  replaced, muted sound;
+- two films: 42 = 7 pairs × 3 layouts × 2 orientations, sound rotating;
+- dev negatives: 96 = 4 films × 2, 3, 4, 6 scenes × 2 orientations × 3 sounds;
+- half of every multi-scene group follows film order, half is shuffled;
+- every scene is at least 10 s from every test segment and real-world clip. Their times
+  were read from the manifests; the clips were never opened.
+
+Also measured: all 918 dev clips (315 single-scene positives, 603 negatives).
+
+Commands:
+`scripts/measure_multiscene.py --clips multiscene` and `--clips dev`; then
+`scripts/multiscene_report.py --multiscene <stem> --dev <stem> --dev-csv
+reports/2026-12-11_1006_dev_queries.csv`. Seed: 1234.
+
+Expectations, from an exploratory run elsewhere (given with the task):
+- picture-only portrait edits: 8/30 right today, 29/30 pooled at 0.225;
+- highest wrong film, portrait: 0.22 (gertie_706.9s crop916o);
+- today's start lies inside a shown scene for 19/59 named edits;
+- check: the first line taken equals today's saved answer on all 918 dev clips.
+
+Known before the full run, from pilots of the script on 14 clips: gertie_706.9s crop916o
+pools to 0.22 with one film image and one clip image; repeated music gives a second real
+sound line inside single-scene clips (tears_of_steel, felix). The stricter "another
+scene" test was added because of the second point.
+
+Everything above was written before the results were opened. No threshold is chosen here.
+
+#### Results (2026-12-22)
+
+Files: `reports/2026-12-22_0912_ms1_multiscene_*.csv`,
+`reports/2026-12-22_ms1_dev_part1..6_*.csv` (dev run in six parts, `--part k/6 --out`),
+full tables in `reports/2026-12-22_ms1_report.txt`. Wilson 95% intervals throughout.
+
+Checks: the first line taken equals today's saved answer on 918/918 dev clips, picture and
+sound. Judged from one line per channel, the film is today's on 1259/1266 clips; the 7
+others are portrait clips whose first line rests on 1 film image and whose pooled frames
+rest on 8-20.
+
+Added after seeing part of the results: the matcher that pools only the portrait picture,
+the noise after the image rule, the one-line check, and the table of the whole proposed
+rule. The definitions of evidence, of another scene and of a right time were not changed.
+
+**Today's matcher on the practice set**
+
+| clips | right film | wrong film | start outside every shown scene (0.2 s) | same (2 s) |
+|---|---|---|---|---|
+| 1 scene | 42/42 = 1.000 [0.916-1.000] | 0/42 [0.000-0.084] | 2/42 | 0/42 |
+| edits, all | 146/168 = 0.869 [0.810-0.912] | 0/168 [0.000-0.022] | 111/146 = 0.760 [0.685-0.822] | 79/146 = 0.541 [0.460-0.620] |
+| 2 scenes | 42/42 = 1.000 [0.916-1.000] | 0/42 | 28/42 | 15/42 |
+| 3 scenes | 40/42 = 0.952 [0.842-0.987] | 0/42 | 24/40 | 16/40 |
+| 4 scenes | 36/42 = 0.857 [0.722-0.933] | 0/42 | 32/36 | 27/36 |
+| 6 scenes | 28/42 = 0.667 [0.516-0.790] | 0/42 | 27/28 | 21/28 |
+| landscape | 84/84 = 1.000 [0.956-1.000] | 0/84 | 67/84 | 49/84 |
+| portrait | 62/84 = 0.738 [0.635-0.820] | 0/84 | 44/62 | 30/62 |
+| film order | 74/84 = 0.881 [0.795-0.934] | 0/84 | 56/74 | 39/74 |
+| shuffled | 72/84 = 0.857 [0.767-0.916] | 0/84 | 55/72 | 40/72 |
+
+False accepts on negative edits: 0/96 [0.000-0.038].
+
+**Pooled scores, right film against the highest wrong film**
+
+| channel | clips | n | lowest right | median right | highest wrong | right above every wrong |
+|---|---|---|---|---|---|---|
+| portrait picture | edits | 84 | 0.389 | 0.711 | 0.540 | 79/84 = 0.940 [0.868-0.974] |
+| portrait picture | single | 161 | 0.100 | 0.817 | 0.540 | 123/161 = 0.764 [0.693-0.823] |
+| landscape picture | edits | 84 | 0.446 | 0.985 | 0.056 | 84/84 = 1.000 [0.956-1.000] |
+| landscape picture | single | 196 | 0.275 | 1.000 | 0.056 | 196/196 = 1.000 [0.981-1.000] |
+| sound | edits | 48 | 0.0542 | 0.2846 | 0.0029 | 48/48 = 1.000 [0.926-1.000] |
+| sound | single | 222 | 0.0213 | 0.3972 | 0.0029 | 222/222 = 1.000 [0.983-1.000] |
+
+- The 0.540 is gertie_749.2s crop916c named one_week: one still card matched to one still
+  card at seven slightly different timings, which pooling adds up. Today it scores 0.10.
+- **Validity made no difference to the highest wrong scores:** they are the same with the
+  own-span, stretched and whole-clip checks. The own-span check cannot reject a line.
+- **Pooling sound adds only noise.** Every sound query hits the 8-line cap. Wrong films at
+  today's threshold: 0/957 with up to 4 lines, 3/957 with 6, 9/957 with 8. Sound already
+  names 48/48 edits from one line.
+
+**Two-film-images rule on the pooled frames** (portrait answers at or above 0.225)
+
+| pooled answer | n | 1 film image | 1 clip image |
+|---|---|---|---|
+| right, single scene | 157 | 1/157 = 0.006 [0.001-0.035] | 5/157 = 0.032 [0.014-0.072] |
+| right, edit or two films | 105 | 1/105 = 0.010 [0.002-0.052] | 1/105 = 0.010 [0.002-0.052] |
+| wrong (negatives) | 4 | 4/4 = 1.000 [0.510-1.000] | 4/4 |
+| wrong (true film hidden) | 1 | 1/1 | 1/1 |
+
+gertie_706.9s crop916o: 0.120 + 0.100 = 0.220, 33 frames, 1 film image, 1 clip image. The
+clip-side count caught nothing the film side missed and cost 4 more right answers. After
+the film-side rule the highest wrong score is 0.1895 (felix 2s portrait original, true
+film hidden, named one_week); 1.5 × that is 0.284.
+
+**One scene or an edit** (clips where the film is named; over all clips the counts are the
+same with one more single-scene clip, 357)
+
+| flag | agreed definition: single flagged | edit not flagged | with "another moment too": single flagged | edit not flagged |
+|---|---|---|---|---|
+| picture, 2 frames | 42/356 = 0.118 [0.088-0.156] | 1/168 = 0.006 [0.001-0.033] | 9/356 = 0.025 [0.013-0.047] | 5/168 = 0.030 [0.013-0.068] |
+| picture, 5 frames | 10/356 = 0.028 [0.015-0.051] | 5/168 = 0.030 [0.013-0.068] | 3/356 = 0.008 [0.003-0.024] | 10/168 = 0.060 [0.033-0.106] |
+| picture, 8 frames | 1/356 = 0.003 [0.000-0.016] | 30/168 = 0.179 [0.128-0.243] | 0/356 [0.000-0.011] | 37/168 = 0.220 [0.164-0.289] |
+| sound, 1 × threshold | 7/222 = 0.032 [0.015-0.064] | 0/48 [0.000-0.074] | 0/222 [0.000-0.017] | 0/48 [0.000-0.074] |
+| either, 3 frames or 1 × | 34/356 = 0.096 [0.069-0.130] | 2/168 = 0.012 [0.003-0.042] | 5/356 = 0.014 [0.006-0.032] | 6/168 = 0.036 [0.016-0.076] |
+| either, 5 frames or 1 × | 17/356 = 0.048 [0.030-0.075] | 4/168 = 0.024 [0.009-0.060] | 3/356 = 0.008 [0.003-0.024] | 8/168 = 0.048 [0.024-0.091] |
+
+With the stricter definition, at 2 frames or 1 × the audio threshold (9/356 and 4/168):
+- single-scene clips flagged, by edit: crop916c 2/35, crop916c+speed125p 2/35,
+  crop916o+grade+resound 3/34, 1-scene practice clips 2/42; clean, crop916o, grade,
+  resound, speed125 and speed125p 0/35 each. By film: felix 4/51, cosmos 2/51, one_week,
+  the_immigrant and the_skeleton_dance 1/51 each, big_buck_bunny 0/51, tears_of_steel 0/50;
+- edits not flagged: the_skeleton_dance 3, felix 1. Both reuse animation; in one,
+  a single line takes 59 of the 70 frames, across both scenes. Film order 2/84, shuffled 2/84.
+
+**What a user would see** (portrait and landscape by sound type: the report file)
+
+| clips | matcher | right time | several scenes | misleading time | wrong film | no match |
+|---|---|---|---|---|---|---|
+| edits, n = 168 | today | 67 = 0.399 [0.328-0.474] | 0 | 79 = 0.470 [0.396-0.546] | 0 | 22 = 0.131 [0.088-0.190] |
+| | all pooled, today's thresholds | 3 | 164 = 0.976 [0.940-0.991] | 1 | 0 | 0 |
+| | all pooled, 1.5 × noise | 2 | 118 = 0.702 [0.629-0.766] | 1 | 0 | 47 = 0.280 [0.217-0.352] |
+| | portrait picture pooled | 3 | 164 = 0.976 [0.940-0.991] | 1 | 0 | 0 |
+| single scene, n = 357 | today | 353 = 0.989 [0.972-0.996] | 0 | 0 | 0 | 4 |
+| | all pooled, today's thresholds | 347 = 0.972 [0.949-0.985] | 9 = 0.025 [0.013-0.047] | 0 | 0 | 1 |
+| | all pooled, 1.5 × noise | 319 = 0.894 [0.857-0.921] | 5 | 0 | 0 | 33 = 0.092 [0.067-0.127] |
+| | portrait picture pooled | 347 = 0.972 [0.949-0.985] | 9 = 0.025 [0.013-0.047] | 0 | 0 | 1 |
+| negatives, n = 699 | today | - | - | - | 0 [0.000-0.005] | 699 |
+| | all pooled, today's thresholds | - | - | - | 5 = 0.007 [0.003-0.017] | 694 |
+| | all pooled, 1.5 × noise | - | - | - | 0 [0.000-0.005] | 699 |
+| | portrait picture pooled | - | - | - | 0 [0.000-0.005] | 699 |
+
+"Several scenes" here: 2 frames or 1 × the audio threshold, stricter definition; an
+illustration, not a choice. 1.5 × noise is portrait 0.810, landscape 0.0845, sound 0.0043.
+All 5 false accepts come from pooled sound.
+
+**Two-film clips** (n = 42): today names one of the two films in 37 = 0.881 [0.750-0.948],
+pooled in 42 = 1.000 [0.916-1.000]; never a third film. Both films clear their thresholds
+in 29/42 = 0.690 [0.540-0.809]: landscape of one shape 11/12, with black bars 5/9, portrait
+13/21. A second film reaches at most 0.44 × its threshold in 168 one-film edits and 0.41 ×
+in 357 single-scene clips.
+
+**The proposed rule as a whole** (portrait picture pooled; flag = another scene, or a second
+film that clears). At 0.225 with 2 / 3 / 5 frames: edits shown as several scenes 164 / 162 /
+160 of 168; single-scene clips keeping their right time 347 / 351 / 353 of 357; two-film
+clips flagged 37/42 = 0.881 [0.750-0.948]; negatives accepted 0/699. At 0.284: edits the
+same, single-scene one fewer each, two-film clips 35/42, negatives 0/699.
+
+**Expectations**
+
+| expectation | here | verdict |
+|---|---|---|
+| picture-only portrait today 8/30 | 22/32 = 0.688 [0.514-0.820]; by scenes 2, 3, 4, 6: 8/8, 8/8, 5/8, 1/8 | **not met**; it depends on the number of scenes |
+| pooled at 0.225: 29/30 | 32/32 = 1.000 [0.893-1.000] | met |
+| highest wrong film 0.22, gertie_706.9s | 0.540, gertie_749.2s crop916c; 0.1895 after the image rule | **not met**; the 0.22 case reproduces exactly |
+| start inside a shown scene 19/59 = 0.322 | 35/146 = 0.240 [0.178-0.315] (0.2 s); 67/146 = 0.459 [0.380-0.540] (2 s) | direction confirmed |
+| first line equals today's answer | 918/918 | met |
+
+Cost: finding every picture line instead of one takes a median 44 ms instead of 9 ms (n = 9
+portrait edits). Whole-query times were not reliable: the machine was short of memory.
+Index unchanged: audio 236.0 MB, video 91.7 MB.
+
+Limits: every number is dev, and the stricter flag was designed on dev clips. Clips of one
+film share footage (the_skeleton_dance has 33 s in all), and the 699 negatives come from 4
+films, so the intervals are too narrow. Not covered: sped-up edits, crossfades, music under
+the original sound.
+
+Verdict: pooling the portrait picture finds the edits today's matcher misses, at no
+false accept here, provided the two-film-images rule applies to the pooled frames. Pooling
+sound does harm. An edit can be told from a single scene with a few percent of error each
+way. No threshold chosen; nothing in `sceneit/` changed.

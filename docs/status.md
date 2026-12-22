@@ -485,7 +485,39 @@
     such audio score: dev 0.000407, test 0.000630, against 0.0021525.
   - `docs/notes.md`: the stale "Accepted" counting rule now describes today's thresholds.
 
+- Task MS-1 (2026-12-22): clips that cut between several scenes. Measure
+  only: `sceneit/` is unchanged. Entry in docs/experiments.md, method in docs/notes.md.
+  - **Code:** `scripts/make_multiscene_clips.py` (seeded practice set),
+    `scripts/multiscene_manifest.py`, `scripts/measure_multiscene.py` (every line of a
+    clip, to CSV), `scripts/multiscene_pooling.py` (pooled scores, flag, outcomes),
+    `scripts/multiscene_report.py` (all tables), each with tests.
+  - **Practice set:** `data/multiscene/`, 348 dev clips, 665 MB, one manifest row per scene.
+  - **Run:** `reports/2026-12-22_0912_ms1_multiscene_*.csv`,
+    `reports/2026-12-22_ms1_dev_part1..6_*.csv`, `reports/2026-12-22_ms1_report.txt`. The
+    first line equals today's saved answer on 918/918 dev clips.
+  - **Results:**
+    - today: right film on 146/168 edits (all misses portrait), 0 wrong films, but a
+      misleading start time on 79;
+    - pooling the portrait picture at 0.225: 168/168 edits named, 0/699 false accepts;
+    - pooling sound: 5/699 false accepts and nothing gained;
+    - the image rule on pooled frames stopped all 5 wrong portrait answers. Without it the
+      highest wrong score is 0.540, not the expected 0.22.
+  - **Speed of a run:** more than 3 processes at once is slower on 8 GB (the audio index
+    is pushed out of memory). Use `--part k/n`.
+
 ## Next
+- **MS-2, proposed from MS-1 (not built; the user decides):**
+  - **Film:** add up the evidence of a film's lines for portrait pictures only. Landscape
+    and sound keep today's single line. Fusion unchanged. The two-film-images rule counts
+    the pooled frames, film side only.
+  - **Flag "edit of several scenes", start_s empty:** a second line of the named film, in
+    picture or sound, more than 2 s away in the film and at another moment of the clip.
+  - **Two-film clips:** when a second film clears its own threshold, name the stronger
+    film, set the flag and leave start_s empty.
+  - **To choose:** the portrait threshold (0.225 is 1.19 × the highest wrong score the
+    image rule lets through; the usual 1.5 × is 0.284) and the frames a second scene needs
+    (2, 3 or 5: more frames flag fewer single scenes and miss more edits).
+  - **Before any claim:** new held-out clips; the test split and real-world set are spent.
 - From S-1 (proposals, nothing built):
   - **TestClient warning:** Starlette 1.10 warns that its TestClient wants `httpx2`
     instead of `httpx`. The tests pass today. Switching means installing a package

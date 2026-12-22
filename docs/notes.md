@@ -566,6 +566,45 @@ spec's recipe table, not taken from `sceneit/distort.py`.
 - **Seeds:** `sceneit/seeding.clip_rng(<clip path>, seed, "make_realworld_clips")`
   for the edit, `":music"` for the excerpt, so one choice cannot shift the other.
 
+## Pooled evidence over several scenes (`scripts/measure_multiscene.py`, task MS-1)
+
+Measurement only: nothing here is used by `sceneit query`.
+
+**Idea.** A clip that cuts between scenes lies on several lines, one per scene. Take the
+best line, remove the frames (picture) or hashes (sound) that voted for it, and vote
+again. This is fitting several models one after the other; Zuliani, Kenney & Manjunath,
+"The multiRANSAC algorithm and its application to detect planar homographies" (IEEE ICIP
+2005) describe it for RANSAC: apply it in sequence and remove the inliers each time a
+model is found. They note its weakness too: a poor early fit takes points from later
+ones. Here the "fit" is our own line vote (`voting.best_line`), not RANSAC.
+
+- **Counted once.** A frame or hash leaves with everything it matched, so a shot that
+  repeats in the film adds nothing the second time.
+- **Evidence** is what each path is judged by today: for portrait the other-films weight,
+  for landscape the share of frames on the line, for sound the hashes within 8 ms. Added
+  up over a film's lines and divided by the clip's frames or hashes.
+- **Sound** is peeled once per set of hashes (normal speed, each confirmed speed, the one
+  refine) and the best set is kept. Hashes of different sets are never added together.
+- **Caps.** 12 lines for picture, 8 for sound, both above the 6 scenes of the longest
+  clip. Not tuned. Sound nearly always has another chance line, so its cap ends it.
+- **Line validity.** Checked over the line's own votes (first to last), the whole clip
+  (today's rule), and the span up to the neighbouring lines' votes. The first cannot
+  reject a line: its votes already lie inside the film.
+- **Still pictures are the danger.** One still card matches another at many slightly
+  different timings, and each is a new line. Only the image count stops the sum.
+- **Film images.** `video_index.cluster_count`, today's clustering, on the pooled frames:
+  once on the film frames they landed on, once on the clip's own frame hashes.
+
+**Another scene.** A second line of the same film counts when, at its own moment in the
+clip, it is more than `START_TOLERANCE_S` = 2 s from the main line. A stricter version
+also asks that its moment lies outside the main line's: scenes of an edit follow each
+other, while repeated music matches two places at the same moment. A line's moment is the
+middle of the 5th-95th percentile of its voters' clip times.
+
+**Practice clips** (`scripts/make_multiscene_clips.py`): cut as in the real-world
+generator above (seek with a pre-roll, `trim` by timestamp), then joined with ffmpeg's
+`concat` filter.
+
 ## Open questions
 
 - Real footage is not yet available; everything to date is synthetic.
