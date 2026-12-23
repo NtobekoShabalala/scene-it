@@ -14,6 +14,10 @@ principles. No external AI identification services or cloud matching APIs.
 - `tests/` — pytest, one test per unit of behaviour.
 - `scripts/` — one-off helper scripts, not imported by the package.
 - `data/` — clips, films, `manifest.csv`. Git-ignored.
+- `data/raw`, `data/distorted`, `data/multiscene`, `data/sr1` — links to the external drive
+  (`/Volumes/Dimension4/scene-it-data/`), which must be plugged in for builds, evaluations and
+  `serve`. The drive holds `._` files, so any code that lists these folders must skip names
+  starting with a dot.
 - `docs/experiments.md` — one entry per experiment.
 - `docs/notes.md` — algorithm notes and the source of every idea implemented.
 - `docs/status.md` — what is done, in progress and next.

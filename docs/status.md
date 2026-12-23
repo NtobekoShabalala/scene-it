@@ -563,9 +563,26 @@
     and is fitted to one clip (A_gertie_the_dinosaur_749.2s, 1.23 times the limit), so it proves
     nothing until it is tested on new recordings.
 
+- Task HD-1 (2026-12-23): the big data folders are on the external drive. Finished.
+  Task text `data/move_to_drive_prompt.md`, report `data/move_report.md`. Committed on branch
+  `milestone-1`, not pushed.
+  - **Moved:** `data/raw`, `data/distorted`, `data/multiscene` and `data/sr1` (2 660 files,
+    13.2 GB) are links to `/Volumes/Dimension4/scene-it-data/` (exFAT). The indexes,
+    `manifest.csv`, `data/audio` and `data/realworld` stay on the Mac.
+  - **Checked:** every SHA-256 matches after replugging (`data/move_checksums.txt`);
+    `check_query_clip.py` 20/20; suite 1435 passed; `serve` runs, and stops with an error when
+    the drive is unplugged; `sceneit query` works without the drive.
+  - **`._` files:** macOS adds one per file on this drive. Accepted; code that lists these
+    folders must skip names starting with a dot.
+  - **Deleted on the Mac (user's decision, 2026-12-23):** `data/distorted_old`,
+    `data/multiscene_old` and `data/sr1_old`, after every file in them matched the checksum list.
+    `check_query_clip.py` 20/20 afterwards. Those three folders now exist only on the drive.
+  - **Kept: `data/raw_old`,** the user's second copy of the films. Do not delete it.
+  - **Proposed (not built):** when a film folder is a link whose target is missing, `serve`
+    should say "plug in the drive" instead of "Put the downloaded film in data/raw/".
+
 ## Next
-1. **HD-1: the move to the external drive** (`data/move_to_drive_prompt.md`).
-2. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the
+1. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the
    rule "crop only after 'no match'", with and without the 1.25 margin. Known weak points of the
    finder: thin status strips, films with their own black borders, dark scenes on black.
 
