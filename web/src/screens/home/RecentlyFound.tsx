@@ -49,7 +49,7 @@ function LookAround() {
       <Icon name="film" color="var(--mint)" />
       <span className={styles.words}>
         <span className="t17">{CAN_UPLOAD ? "No clip handy?" : "See the films it knows"}</span>
-        <span className="t15 muted">{CAN_UPLOAD ? "Try one of ours" : `${FILMS.length} films on a globe you can spin`}</span>
+        <span className="t15 muted">{CAN_UPLOAD ? "Try one of ours" : `${FILMS.length} films on a globe to spin`}</span>
       </span>
       <Icon name="right" size={18} color="var(--muted)" />
     </button>

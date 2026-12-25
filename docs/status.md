@@ -606,14 +606,22 @@
   - **Set up by the user (2026-12-25):** Resend, Supabase's emails and addresses, Google. The steps are in
     `web/README.md`, "Setting up Supabase and Resend".
 
+- Task W-3 (2026-12-25): the sample clips on the website play back the matcher's own answers.
+  - **Clips:** cut from `data/raw_old` with no distortion, kept in `data/samples/` (not in git): One Week, 8 s from
+    346.8 s; Tears of Steel, 12 s, an edit from 320.5, 120 and 478 s; Gertie, 6 s from 595.5 s, a film left out of
+    the catalogue.
+  - **Answers (930865a with the uncommitted web work, always the same):** One Week at 346.8 s, sound and picture
+    agree; Tears of Steel as an edit of several scenes; no match for Gertie.
+  - **Middle run of five:** 610, 958 and 341 ms, and those are played back. The Mac was in use: a second round of the
+    first two clips gave 2,376 and 1,031 ms, and the slowest single run took 5.2 s. Not a measure of the usual speed.
+  - Three clean clips are a demo, not an evaluation: no recall follows from them.
+
 ## Next
 1. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the
    rule "crop only after 'no match'", with and without the 1.25 margin. Known weak points of the
    finder: thin status strips, films with their own black borders, dark scenes on black.
 
 Other open points:
-- **Web app:** run the real matcher on the three sample clips and save its answers and stage times
-  in `web/src/catalogue/samples.ts`.
 - Found in P-1 (proposals, nothing built; none matters while the raw films have no flag):
   - `distort._probe_video_size` is a second copy of `video_size` and ignores the flag;
   - `media.frame_rate` still parses csv, which ffprobe 6.1.1 breaks on a flagged file;

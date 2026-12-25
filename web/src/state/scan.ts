@@ -13,8 +13,6 @@ import { clearStack } from "../stage/stage.ts";
 export interface Clip {
   thumb: string | null;
   seconds: number | null;
-  /** Its answer was filled in by hand for now, and the screen says so. */
-  example?: boolean;
 }
 
 export type Scan =
@@ -62,7 +60,7 @@ async function start(clip: Clip, read: Reader, facts: ClipFacts, again: () => vo
 }
 
 export function scanSample(sample: Sample): void {
-  void start({ thumb: sample.thumb, seconds: sample.seconds, example: !sample.measured }, replay(sample), {}, () => scanSample(sample));
+  void start({ thumb: sample.thumb, seconds: sample.seconds }, replay(sample), {}, () => scanSample(sample));
 }
 
 export async function scanFile(file: File): Promise<void> {

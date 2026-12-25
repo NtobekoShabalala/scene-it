@@ -11,7 +11,7 @@ export interface Sample {
   /** What its picture shows, for people who can't see it. */
   shows: string;
   thumb: string;
-  /** The clip itself. Null until it has been cut: its picture stands in for it. */
+  /** The clip itself. Null while it isn't online (videos stay out of git): its picture stands in for it. */
   video: string | null;
   seconds: number;
   /** Width over height. */
@@ -20,26 +20,25 @@ export interface Sample {
   stages: [stage: StageName, at: number][];
   answeredAt: number;
   answer: Pick<ClipAnswer, "fused">;
-  /** False while the answer was filled in by hand and not yet given by the matcher. */
-  measured: boolean;
 }
 
-const STAGES: Sample["stages"] = [["reading", 0], ["sound", 120], ["speed_check", 700], ["picture", 900], ["decision", 2600]];
-
+// Cut from our copies of the films and given to the matcher on 2026-12-25, always with the same answer. The times are
+// those of the middle run of five, on a MacBook Air M1; a busy Mac takes longer (docs/status.md, Task W-3).
+// How to do it again: web/README.md, "What works where".
 export const SAMPLES: Sample[] = [
   {
     id: "one-week", from: "one_week", shows: "A man and a woman beside a wooden house", thumb: stillUrl("one_week"), video: null, seconds: 8, ratio: 1.333,
-    stages: STAGES, answeredAt: 2700, measured: false,
-    answer: { fused: { film_id: "one_week", start_s: 347, speed: 1, branch: "agree", accepted: true, several_scenes: false } },
+    stages: [["reading", 0], ["sound", 163], ["picture", 406], ["decision", 558]], answeredAt: 610,
+    answer: { fused: { film_id: "one_week", start_s: 346.8, speed: 1, branch: "agree", accepted: true, several_scenes: false } },
   },
   {
     id: "tears-of-steel", from: "tears_of_steel", shows: "A woman looking away", thumb: stillUrl("tears_of_steel"), video: null, seconds: 12, ratio: 2.388,
-    stages: STAGES, answeredAt: 2700, measured: false,
-    answer: { fused: { film_id: "tears_of_steel", start_s: null, speed: null, branch: "video_only", accepted: true, several_scenes: true } },
+    stages: [["reading", 0], ["sound", 144], ["picture", 560], ["decision", 958]], answeredAt: 958,
+    answer: { fused: { film_id: "tears_of_steel", start_s: null, speed: null, branch: "disagree_audio", accepted: true, several_scenes: true } },
   },
   {
     id: "gertie", from: "gertie_the_dinosaur", shows: "A drawing of a dinosaur", thumb: stillUrl("gertie_the_dinosaur"), video: null, seconds: 6, ratio: 1.333,
-    stages: STAGES, answeredAt: 2700, measured: false,
+    stages: [["reading", 0], ["sound", 146], ["picture", 197], ["decision", 341]], answeredAt: 341,
     answer: { fused: { film_id: null, start_s: null, speed: null, branch: "none", accepted: false, several_scenes: false } },
   },
 ];

@@ -161,7 +161,6 @@ function Popup({ from }: { from: Recorder["from"] }) {
             {film && <Still film={film} width={104} height={78} radius={22} />}
             {film && <FoundWords film={film} startS={outcome?.kind === "match" ? outcome.startS : null} />}
           </div>
-          {!sample.measured && <p className="t13 muted">Demo answer</p>}
           <Button icon="film" onClick={seeAnswer}>See the answer</Button>
         </Card>
         <Card label="No match" on={step === "none"}>

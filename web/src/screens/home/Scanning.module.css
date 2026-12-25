@@ -26,13 +26,3 @@
   object-fit: cover;
   border-radius: 12px;
 }
-
-.example {
-  margin-top: 6px;
-  opacity: 0;
-  transition: opacity 260ms ease;
-}
-
-.example[data-on] {
-  opacity: 1;
-}

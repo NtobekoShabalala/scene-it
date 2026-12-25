@@ -31,22 +31,25 @@ npm test        # unit tests, with Node's own runner
 npm run typecheck
 ```
 
-Expected: `# pass 88`, `# fail 0`, and no type errors.
+Expected: `# pass 90`, `# fail 0`, and no type errors.
 
 ## What works where
 
 | | on your Mac (127.0.0.1) | on a website |
 |---|---|---|
 | "Tap to scan" | a demo: the recording pop-up over a sample clip | the same |
-| sample clips | saved answers, played back | the same |
+| sample clips | the matcher's own answers, saved and played back | the same |
 | your own clips | uploaded to the matcher on your Mac | not offered |
 
 - A web page can't record other apps, so "Tap to scan" shows how that will look in a phone app.
 - The matcher runs on your Mac and a public website can't reach it. To let a website use a matcher,
   build it with the matcher's address: `VITE_MATCHER_URL=https://… npm run build`. The matcher must
   then allow that website (`--cors-origin`). Both local ports above are already allowed.
-- The sample clips' answers are in `src/catalogue/samples.ts`. While `measured` is `false` they were
-  filled in by hand, and the app says "Demo answer".
+- The sample clips' answers are in `src/catalogue/samples.ts`. The matcher gave them on 2026-12-25: a single scene
+  of One Week, an edit of three scenes of Tears of Steel, and Gertie the Dinosaur, which isn't in the catalogue.
+  The app keeps each working phrase on the screen for about a second, so a scan looks slower than the matcher is.
+- To ask the matcher again, run `.venv/bin/python data/samples/measure.py` on the Mac, from the project's folder.
+  The clips and that script are in `data/`, so they are not in git. Copy what `answers.json` says into `samples.ts`.
 
 ## Accounts
 
