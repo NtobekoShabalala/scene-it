@@ -17,6 +17,8 @@ export const keeping = createStore<"opening" | "saved" | "waiting">("saved");
 const LOOSE_KEY = "sceneit.finds.v1";
 /** This device's copy of the account. There is one, so whoever signs in next doesn't find somebody else's. */
 const ACCOUNT_KEY = "sceneit.kept.v1";
+/** Changes that never reached their account, because somebody else signed in here first. They wait for their owner. */
+const BEHIND_KEY = "sceneit.behind.v1";
 const previewKey = (owner: string) => `sceneit.library.v1.${owner}`;
 
 /** Changes made in one go are saved together. */
@@ -66,10 +68,20 @@ function keepHere(): void {
 
 function copyOf(owner: string, drawer: Drawer | null): Copy {
   if (!drawer) return { owner, kept: toKept(readDevice(previewKey(owner))), base: EMPTY_KEPT, version: 0 };
-  const raw = readDevice(ACCOUNT_KEY) as Partial<Copy> | null;
-  return raw?.owner === owner && typeof raw.version === "number"
-    ? { owner, kept: toKept(raw.kept), base: toKept(raw.base), version: raw.version }
-    : { owner, kept: EMPTY_KEPT, base: EMPTY_KEPT, version: 0 };
+  return [ACCOUNT_KEY, BEHIND_KEY].map(readCopy).find((copy) => copy?.owner === owner) ?? { owner, kept: EMPTY_KEPT, base: EMPTY_KEPT, version: 0 };
+}
+
+function readCopy(key: string): Copy | null {
+  const raw = readDevice(key) as Partial<Copy> | null;
+  if (!raw || typeof raw.owner !== "string" || typeof raw.version !== "number") return null;
+  return { owner: raw.owner, kept: toKept(raw.kept), base: toKept(raw.base), version: raw.version };
+}
+
+/** The copy on this device is about to be somebody else's. */
+function makeRoomFor(owner: string): void {
+  const last = readCopy(ACCOUNT_KEY);
+  if (last && last.owner !== owner && !alike(last.kept, last.base)) writeDevice(BEHIND_KEY, last);
+  else if (readCopy(BEHIND_KEY)?.owner === owner) writeDevice(BEHIND_KEY, null);
 }
 
 const inA = (ms: number) => {
@@ -92,6 +104,7 @@ export function openFor(owner: string | null, drawer: Drawer | null): void {
   open = { owner, drawer, base, version, seenAt: 0, newer: false };
   fill({ ...kept, finds: joinFinds(kept.finds, loose) });
   writeDevice(LOOSE_KEY, null);
+  if (drawer) makeRoomFor(owner);
   keepHere();
   keeping.set(drawer && version === 0 ? "opening" : "saved");
   void settle();
@@ -102,6 +115,7 @@ export function forget(owner: string): void {
   if (open?.owner === owner) openFor(null, null);
   writeDevice(previewKey(owner), null);
   writeDevice(ACCOUNT_KEY, null);
+  if (readCopy(BEHIND_KEY)?.owner === owner) writeDevice(BEHIND_KEY, null);
 }
 
 /** Brings what other devices changed together with what was changed here. */

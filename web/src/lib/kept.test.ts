@@ -41,6 +41,20 @@ test("changed on two devices: both changes stay", () => {
   assert.deepEqual(both.finds.map((f) => f.id), ["mine", "theirs", "a"]);
 });
 
+test("one playlist changed on two devices keeps what each did to it", () => {
+  const start = withLibrary(START, (l) => toggleIn(save(l, "the_immigrant", 3), "p", "one_week", 3));
+  const mine = withLibrary(start, (l) => toggleIn(l, "p", "big_buck_bunny", 4));
+  const theirs = withLibrary(start, (l) => {
+    const next = toggleIn(toggleIn(l, "p", "the_immigrant", 4), "p", "one_week", 4);
+    return { ...next, playlists: next.playlists.map((p) => ({ ...p, name: "Sunday night" })) };
+  });
+  for (const both of [merge(start, mine, theirs), merge(start, theirs, mine)]) {
+    const [playlist] = both.library.playlists;
+    assert.equal(playlist.name, "Sunday night");
+    assert.deepEqual([...playlist.films].sort(), ["big_buck_bunny", "the_immigrant"]);
+  }
+});
+
 test("a playlist changed here and deleted there stays, and one deleted here goes", () => {
   const changed = withLibrary(START, (l) => toggleIn(l, "p", "one_week", 3));
   const without = withLibrary(START, (l) => ({ ...l, playlists: [] }));

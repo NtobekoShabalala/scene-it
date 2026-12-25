@@ -25,14 +25,33 @@ export function alike(a: unknown, b: unknown): boolean {
   return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((key) => alike(x[key], y[key]));
 }
 
-/** Things with a name, changed in two places since they were last the same. What was changed here wins; what wasn't
-    follows the other place. */
-function mergeNamed<T>(base: Map<string, T>, mine: Map<string, T>, theirs: Map<string, T>): Map<string, T> {
+/** What was changed here wins; what wasn't follows the other place. */
+const newer = <T>(base: T, mine: T, theirs: T): T => (alike(base, mine) ? theirs : mine);
+
+/** What either place put in is in it, and what either took out is not. */
+function mergeList<T>(base: T[], mine: T[], theirs: T[]): T[] {
+  return [...new Set([...theirs, ...mine])].filter((one) => !base.includes(one) || (mine.includes(one) && theirs.includes(one)));
+}
+
+function mergePlaylist(base: Playlist, mine: Playlist, theirs: Playlist): Playlist {
+  const rule = newer(base.rule, mine.rule, theirs.rule);
+  return {
+    id: base.id,
+    name: newer(base.name, mine.name, theirs.name),
+    films: mergeList(base.films, mine.films, theirs.films),
+    without: mergeList(base.without, mine.without, theirs.without),
+    auto: newer(base.auto, mine.auto, theirs.auto),
+    ...(rule && { rule }),
+  };
+}
+
+/** Things with a name, changed in two places since they were last the same. `join` makes one out of three. */
+function mergeNamed<T>(base: Map<string, T>, mine: Map<string, T>, theirs: Map<string, T>, join: (base: T, mine: T, theirs: T) => T = newer): Map<string, T> {
   const next = new Map<string, T>();
   for (const [name, value] of mine) if (!base.has(name) && !theirs.has(name)) next.set(name, value);
   for (const [name, value] of theirs) {
     const [was, is] = [base.get(name), mine.get(name)];
-    if (is !== undefined) next.set(name, was !== undefined && alike(was, is) ? value : is);
+    if (is !== undefined) next.set(name, was === undefined ? is : join(was, is, value));
     else if (was === undefined) next.set(name, value);
     // Otherwise it was taken out here.
   }
@@ -48,7 +67,7 @@ const findsIn = (finds: Find[]) => new Map(finds.map((f): [string, Find] => [f.i
 /** `base` is what this device and the account last had in common. */
 export function merge(base: Kept, mine: Kept, theirs: Kept): Kept {
   const saved = mergeNamed(savedIn(base.library), savedIn(mine.library), savedIn(theirs.library));
-  const playlists = mergeNamed(playlistsIn(base.library), playlistsIn(mine.library), playlistsIn(theirs.library));
+  const playlists = mergeNamed(playlistsIn(base.library), playlistsIn(mine.library), playlistsIn(theirs.library), mergePlaylist);
   const finds = mergeNamed(findsIn(base.finds), findsIn(mine.finds), findsIn(theirs.finds));
   return {
     library: { saved: Object.fromEntries(saved), playlists: [...playlists.values()] },

@@ -109,6 +109,28 @@ test("without a connection the change waits here, also through a restart", async
   assert.deepEqual(shelf.saved("sam"), ["one_week"]);
 });
 
+test("changes that were still waiting are there again after somebody else used this device", async () => {
+  openFor("sam", shelf);
+  await settle();
+  shelf.down = true;
+  saveFilm("one_week");
+  await settle();
+  // Sam's session ran out, so nobody signed out properly.
+  const copy = kept.get("sceneit.kept.v1") ?? "";
+  openFor(null, null);
+  kept.set("sceneit.kept.v1", copy);
+  shelf.down = false;
+  openFor("kim", shelf);
+  assert.deepEqual(here(), []);
+  await settle();
+  forget("kim");
+  openFor("sam", shelf);
+  assert.deepEqual(here(), ["one_week"]);
+  await settle();
+  assert.deepEqual(shelf.saved("sam"), ["one_week"]);
+  assert.equal(kept.get("sceneit.behind.v1"), undefined);
+});
+
 test("nobody finds what somebody else left on this device", async () => {
   openFor("sam", shelf);
   await settle();
