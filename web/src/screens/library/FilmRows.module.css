@@ -58,3 +58,21 @@
   border-radius: 22px;
   color: var(--muted);
 }
+
+/* On the narrowest screens the picture makes room, so the line with the length still fits. */
+@container (max-width: 374px) {
+  .row {
+    gap: 10px;
+    padding-left: 6px;
+  }
+
+  .play > span {
+    left: 27px;
+    top: 16px;
+  }
+
+  .row img {
+    width: 88px !important;
+    height: 66px !important;
+  }
+}
