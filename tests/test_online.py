@@ -200,6 +200,26 @@ def test_an_answer_still_arrives_when_its_count_does_not(client, day, settings, 
     assert _is_free(client, settings)
 
 
+def test_one_visitor_can_not_use_up_the_day(client, day, settings):
+    client.app.state.service.visitors = online.VisitorLimit(clips=2)
+    for _ in range(2):
+        assert _post_clip(client, b"not a video").status_code == 200
+        assert _is_free(client, settings)
+    assert _refusal(_post_clip(client, b"not a video")) == (429, online.VISITOR_LIMIT)
+    other = client.post("/query", files={"clip": ("clip.mp4", b"not a video")},
+                        headers={"Origin": SITE, online.ADDRESS_HEADER: "192.0.2.7"})
+    assert other.status_code == 200
+    assert day.left == 97
+
+
+def test_a_visitor_may_send_clips_again_later():
+    limit = online.VisitorLimit(clips=2, window_s=10.0)
+    assert [limit.allows("a", now) for now in (0.0, 1.0, 9.0, 10.0, 10.5, 11.0)] == [
+        True, True, False, True, False, True]
+    assert limit.allows("b", 30.0)
+    assert set(limit._sent) == {"b"}
+
+
 def test_the_meter_counts_every_second_once():
     meter = online.ProcessorMeter()
     before = online.processor_seconds()

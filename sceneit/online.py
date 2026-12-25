@@ -13,6 +13,7 @@ answers with the same events (docs/api.md, "Online"):
   going over it would stop everything on that account. So each scan first asks the
   database for its share of the day, and afterwards says what it really took
   (web/supabase/migrations/20261225220000_matcher_days.sql).
+- **A limit for each visitor,** so that one of them can't use up the day at once.
 - One clip at a time, as in serve, but a second clip waits a moment for its turn.
 
 Run by the Dockerfile. Settings come from the environment (settings_from).
@@ -31,6 +32,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -62,9 +64,17 @@ CHECK_TURN_EVERY_S = 0.1
 EXPECTED_SCAN_S = 8.0
 DATABASE_TIMEOUT_S = 5.0
 
+# One visitor may send this many clips in this time.
+VISITOR_CLIPS = 15
+VISITOR_WINDOW_S = 600.0
+
+# Where the host puts the visitor's address. It overwrites what the visitor sends here.
+ADDRESS_HEADER = "x-forwarded-for"
+
 # The service's own error codes, next to those in sceneit/serve.py.
 NOT_ALLOWED = "not_allowed"
 DAILY_LIMIT = "daily_limit"
+VISITOR_LIMIT = "visitor_limit"
 UNAVAILABLE = "unavailable"
 
 HTTP_FORBIDDEN = 403
@@ -136,6 +146,27 @@ class ProcessorMeter:
         return spent
 
 
+class VisitorLimit:
+    """How many clips each address sent lately. Only in memory, and only for the window."""
+
+    def __init__(self, clips: int = VISITOR_CLIPS, window_s: float = VISITOR_WINDOW_S) -> None:
+        self._clips, self._window_s = clips, window_s
+        self._sent: dict[str, deque[float]] = {}
+
+    def allows(self, address: str, now: float) -> bool:
+        """Count one more clip from this address, unless it has sent too many."""
+        for known, times in list(self._sent.items()):
+            while times and times[0] <= now - self._window_s:
+                times.popleft()
+            if not times:
+                del self._sent[known]
+        times = self._sent.setdefault(address, deque())
+        if len(times) >= self._clips:
+            return False
+        times.append(now)
+        return True
+
+
 # ---------------------------------------------------------------------------
 # Startup
 # ---------------------------------------------------------------------------
@@ -146,6 +177,7 @@ class OnlineService(serve.Service):
     budget: Budget | None = None
     origins: tuple[str, ...] = (WEBSITE,)
     meter: ProcessorMeter = field(default_factory=ProcessorMeter)
+    visitors: VisitorLimit = field(default_factory=VisitorLimit)
 
 
 def open_read_only(path: Path) -> sqlite3.Connection:
@@ -241,6 +273,9 @@ async def post_query(request: Request, service: OnlineService) -> Response:
     refusal = serve.upload_size_refusal(request, service.settings.max_upload_bytes)
     if refusal is not None:
         return refusal
+    if not service.visitors.allows(request.headers.get(ADDRESS_HEADER, ""), time.monotonic()):
+        return serve.error_response(HTTP_TOO_MANY, VISITOR_LIMIT,
+                                    "that is many clips in a short time; wait a few minutes")
     try:
         clip = await serve.save_upload(request, service.settings.upload_parent)
     except serve.UploadError as error:
