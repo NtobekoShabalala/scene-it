@@ -40,6 +40,13 @@
   border-radius: 14px;
 }
 
+/* Its middle is under the middle of the checkboxes. */
+.plus {
+  flex: none;
+  display: flex;
+  padding: 0 2px;
+}
+
 .form {
   display: flex;
   flex-direction: column;

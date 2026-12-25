@@ -4,7 +4,7 @@ import { CATALOGUE, heroUrl, lengthText, titleOf, type Film, type FilmId } from 
 import { clockText } from "../../lib/format.ts";
 import { calm } from "../../lib/motion.ts";
 import type { Moment } from "../../lib/nav.ts";
-import { back, openFilm, openSearch } from "../../stage/stage.ts";
+import { back, openFilm } from "../../stage/stage.ts";
 import { RoundButton } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Row, RowCard } from "../../ui/Rows.tsx";
@@ -89,26 +89,12 @@ export function FilmPage({ film: id, moment }: { film: FilmId; moment?: Moment }
           <Story film={film} />
           <div className={styles.save}><SaveButton film={id} /></div>
           <StreamOn film={film} />
-          <Keywords words={film.keywords} />
           <YouMayLike film={film} />
           {moment && <div className={styles.wrong}><RowCard><Row icon="flag" label="Wrong film?" note="Report a wrong answer" tone="red" onPress={() => setWrong(true)} /></RowCard></div>}
         </div>
       </div>
       {moment && <WrongSheet film={film} moment={moment} open={wrong} onClose={() => setWrong(false)} />}
     </article>
-  );
-}
-
-function Keywords({ words }: { words: string[] }) {
-  return (
-    <section className={styles.section}>
-      <h2 className="t20">Keywords</h2>
-      <ul className={styles.keywords}>
-        {words.map((word) => (
-          <li key={word}><button type="button" aria-label={`Search for ${word}`} onClick={() => openSearch(word)}><span className="glass t15">{word}</span></button></li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

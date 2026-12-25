@@ -20,10 +20,12 @@ interface ChoiceProps {
   note: string;
   /** Left out for a row that does something instead of being ticked. */
   on?: boolean;
+  /** Its face doesn't show that pressing it makes something, so a plus at the end does. */
+  makes?: boolean;
   onPress: () => void;
 }
 
-function Choice({ face, name, note, on, onPress }: ChoiceProps) {
+function Choice({ face, name, note, on, makes = false, onPress }: ChoiceProps) {
   const ticks = on !== undefined;
   return (
     <button type="button" className={styles.choice} role={ticks ? "checkbox" : undefined} aria-checked={on} onClick={onPress}>
@@ -33,6 +35,7 @@ function Choice({ face, name, note, on, onPress }: ChoiceProps) {
         <span className="t15 muted">{note}</span>
       </span>
       {ticks && <Checkbox on={on} />}
+      {makes && <span className={styles.plus}><Icon name="plus" size={22} color="var(--mint)" /></span>}
     </button>
   );
 }
@@ -78,7 +81,7 @@ function Choices({ film, onNew }: { film: TitleId; onNew: () => void }) {
         );
       })}
       {!hasOwn && (
-        <Choice face={<Face icon="person" />} name={`New playlist for ${director}`} note="Fills itself as you save their films" onPress={() => {
+        <Choice face={<Face icon="person" />} name={`New playlist for ${director}`} note="Fills itself as you save their films" makes onPress={() => {
           saveFilm(film);
           makePlaylist(director, { rule: { director } });
         }} />

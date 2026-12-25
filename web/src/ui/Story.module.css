@@ -70,6 +70,28 @@
   font-weight: 400;
 }
 
+.heading {
+  margin-top: 28px;
+}
+
+.keywords {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  margin-top: 6px;
+}
+
+.keywords button {
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.keywords span {
+  padding: 6px 14px;
+  border-radius: 16px;
+}
+
 .less {
   height: 44px;
   margin: 8px 0 0 -10px;

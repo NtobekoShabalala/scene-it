@@ -1,7 +1,9 @@
-// The film's story in two lines that end in "… See more". The rest, and the facts, open in place and push what is below.
+// The film's story in two lines that end in "… See more". The rest, the facts and the keywords open in place and push
+// what is below.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { factsOf, type Film } from "../catalogue/films.ts";
 import { calm } from "../lib/motion.ts";
+import { openSearch } from "../stage/stage.ts";
 import { Icon } from "./Icon.tsx";
 import styles from "./Story.module.css";
 
@@ -48,6 +50,19 @@ const Star = () => (
     <path fill="var(--mint)" d="M12 3.2l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 3 1.1-6.1L3.2 9.6l6.1-.8z" />
   </svg>
 );
+
+function Keywords({ words }: { words: string[] }) {
+  return (
+    <>
+      <h2 className={`t20 ${styles.heading}`}>Keywords</h2>
+      <ul className={styles.keywords}>
+        {words.map((word) => (
+          <li key={word}><button type="button" aria-label={`Search for ${word}`} onClick={() => openSearch(word)}><span className="glass t15">{word}</span></button></li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 export function Story({ film }: { film: Film }) {
   const [open, setOpen] = useState(false);
@@ -103,6 +118,7 @@ export function Story({ film }: { film: Film }) {
         <p className="body">{film.story}</p>
         <div className={styles.rest} data-open={open || undefined}>
           <dl className={styles.facts}>{factsOf(film).map(([label, value]) => <Fact key={label} label={label} value={value} />)}</dl>
+          <Keywords words={film.keywords} />
           <button ref={less} type="button" data-still className={`body ${styles.less}`} onClick={close}><More open /></button>
         </div>
       </div>

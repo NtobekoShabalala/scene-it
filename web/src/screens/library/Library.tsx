@@ -29,6 +29,7 @@ export function Library() {
 
   const counts: Record<Shelf, number> = { watchlist: Object.keys(library.saved).length, history: finds.length };
   const searching = query !== null;
+  const nothing = counts.watchlist + counts.history + library.playlists.length === 0;
   const byKeys = (event: KeyboardEvent<HTMLElement>) => {
     const to = event.key === "ArrowRight" ? "history" : event.key === "ArrowLeft" ? "watchlist" : null;
     if (!to) return;
@@ -69,7 +70,7 @@ export function Library() {
         {searching && <LibrarySearch library={library} finds={finds} query={query} />}
       </section>
       <div className={styles.bar}>
-        <SearchBar open={searching} label="Search your library" value={query ?? ""} onChange={setQuery} onOpen={() => setQuery("")} onClose={() => setQuery(null)} />
+        <SearchBar open={searching} label="Search your library" value={query ?? ""} onChange={setQuery} onOpen={() => setQuery("")} onClose={() => setQuery(null)} hidden={nothing && !searching} />
       </div>
     </div>
   );
