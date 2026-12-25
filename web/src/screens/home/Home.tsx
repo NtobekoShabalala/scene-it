@@ -59,7 +59,7 @@ export function Home() {
   return (
     <div className={`room ${styles.home}`} data-mode={mode}>
       <div className={styles.rest} inert={mode !== "home"}>
-        <header className={styles.logo}><h1><Logo /></h1></header>
+        <header className={styles.logo}><h1><span aria-hidden="true"><Logo /></span><span className="unseen">SceneIt: find the film a clip is from</span></h1></header>
         <RecentlyFound />
       </div>
       <Search open={mode === "search"} query={search?.q ?? ""} still={search?.still} />

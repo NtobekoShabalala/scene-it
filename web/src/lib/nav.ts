@@ -58,12 +58,15 @@ export function toHash(nav: Nav): string {
 
 const TAB_TITLE: Record<Tab, string | null> = { home: null, library: "Library", you: "Account" };
 
+/** Home's title is what search engines show, so it says what SceneIt does. index.html starts with the same one. */
+const HOME_TITLE = "SceneIt | Find the film a clip is from";
+
 /** What the browser's tab and its history call this place. */
 export function titleFor(nav: Nav): string {
   const page = topPage(nav);
   const names = { search: () => "Search", nomatch: () => "No match", playlist: () => "Playlist" };
   const name = !page ? TAB_TITLE[nav.tab] : page.k === "film" ? titleOf(page.film).title : names[page.k]();
-  return name ? `${name} | SceneIt` : "SceneIt";
+  return name ? `${name} | SceneIt` : HOME_TITLE;
 }
 
 /** An address someone typed can hold a broken % code. */

@@ -5,11 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0e100f" />
     <meta name="color-scheme" content="dark" />
-    <meta name="description" content="Scan a short clip and SceneIt tells you which film it is from, and the moment it starts." />
+    <meta name="description" content="Scan a few seconds of a scene and SceneIt names the film, and the moment the clip starts. Try the demo with sample clips from seven films." />
+    <meta name="robots" content="max-image-preview:large" />
     <link rel="canonical" href="https://sceneit.ntobekoshabalala.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SceneIt" />
-    <meta property="og:title" content="SceneIt" />
+    <meta property="og:title" content="Find the film a clip is from" />
     <meta property="og:description" content="Scan a clip. Get the film, and the moment it starts." />
     <meta property="og:url" content="https://sceneit.ntobekoshabalala.com/" />
     <meta property="og:image" content="https://sceneit.ntobekoshabalala.com/icons/share.jpg" />
@@ -20,11 +21,40 @@
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="preload" href="/fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin />
-    <title>SceneIt</title>
+    <title>SceneIt | Find the film a clip is from</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          { "@type": "WebSite", "@id": "https://sceneit.ntobekoshabalala.com/#website", "name": "SceneIt", "url": "https://sceneit.ntobekoshabalala.com/", "inLanguage": "en", "publisher": { "@type": "Person", "@id": "https://ntobekoshabalala.com/#person", "name": "Ntobeko Shabalala", "url": "https://ntobekoshabalala.com/" } },
+          {
+            "@type": "WebApplication",
+            "@id": "https://sceneit.ntobekoshabalala.com/#app",
+            "name": "SceneIt",
+            "url": "https://sceneit.ntobekoshabalala.com/",
+            "description": "Scan a few seconds of a scene and SceneIt names the film, and the moment the clip starts. Try the demo with sample clips from seven films.",
+            "image": "https://sceneit.ntobekoshabalala.com/icons/share.jpg",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Any",
+            "browserRequirements": "Requires JavaScript",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "ZAR" },
+            "author": { "@id": "https://ntobekoshabalala.com/#person" },
+            "subjectOf": { "@type": "Article", "@id": "https://ntobekoshabalala.com/sceneit#article", "url": "https://ntobekoshabalala.com/sceneit" }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
-    <noscript>SceneIt needs JavaScript. Turn it on in your browser’s settings, then open this page again.</noscript>
+    <noscript>
+      <h1>SceneIt: find the film a clip is from</h1>
+      <p>Scan a few seconds of a scene, and SceneIt names the film and the moment the clip starts. When nothing fits well enough, it says so.</p>
+      <p>SceneIt needs JavaScript. Turn it on in your browser’s settings, then open this page again.</p>
+      <p><a href="/about">What SceneIt is, and how it works</a></p>
+      <p><a href="/privacy">What is kept, and where</a></p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

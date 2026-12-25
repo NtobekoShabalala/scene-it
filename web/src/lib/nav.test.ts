@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HOME, fromHash, titleFor, toHash, topPage, type Nav, type Page } from "./nav.ts";
@@ -26,8 +27,13 @@ test("an address that means nothing leads Home", () => {
   for (const hash of ["", "#/", "#/film/metropolis", "#/nowhere", "#/no-match"]) assert.deepEqual(fromHash(hash), HOME, hash);
 });
 
+test("the page starts with the title that Home gives it", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.ok(page.includes(`<title>${titleFor(HOME)}</title>`));
+});
+
 test("the browser's tab says where someone is", () => {
-  assert.equal(titleFor(HOME), "SceneIt");
+  assert.equal(titleFor(HOME), "SceneIt | Find the film a clip is from");
   assert.equal(titleFor({ tab: "library", stack: [] }), "Library | SceneIt");
   assert.equal(titleFor(at({ k: "film", key: "a", film: "one_week" })), "One Week | SceneIt");
   assert.equal(titleFor(at({ k: "playlist", key: "a", id: "b" }, "library")), "Playlist | SceneIt");

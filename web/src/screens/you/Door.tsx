@@ -17,7 +17,7 @@ import styles from "./Door.module.css";
 import { GoogleButton } from "./GoogleButton.tsx";
 import { HandOfStills, lean, upright } from "./HandOfStills.tsx";
 import { PasswordField } from "./PasswordField.tsx";
-import { PrivacyLink } from "./PrivacyLink.tsx";
+import { AboutLink, PrivacyLink } from "./PrivacyLink.tsx";
 import { useDoor } from "./useDoor.ts";
 import { GO, lineFor, type Mode } from "./words.ts";
 
@@ -93,6 +93,7 @@ export function Door({ said, front }: { said: string | null; front: Ref<HTMLImag
               <p className={`t13 muted ${styles.small}`}>
                 {accounts.preview ? "Accounts are a preview for now: yours stays on this device, and no email is sent. " : ""}Scanning and searching work without an account.
               </p>
+              <AboutLink />
               <PrivacyLink />
             </form>
           </Pane>

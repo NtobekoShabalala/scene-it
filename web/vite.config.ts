@@ -55,7 +55,7 @@ export default defineConfig(({ mode }) => ({
         globIgnores: ["globe/!(globe).webp"],
         runtimeCaching: [{ urlPattern: /\/globe\/\w+\.webp$/, handler: "StaleWhileRevalidate", options: { cacheName: "stills" } }],
         navigateFallback: "index.html",
-        navigateFallbackDenylist: [/^\/(about|privacy)/],
+        navigateFallbackDenylist: [/^\/(about|privacy|robots\.txt|sitemap\.xml)/],
       },
     }),
   ],

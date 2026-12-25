@@ -619,6 +619,14 @@
   - **The matcher online (user's decision, 2026-12-25): not now.** Measured for it: 220 MB of memory and 1 to 6 s of
     processor time per clip, which a free Vercel account would allow.
 
+- Task W-4 (2026-12-25): what search engines read on the website.
+  - **Pages:** clearer titles and descriptions, structured data that names the app and its maker, and text for
+    visitors and search engines without JavaScript. Home's title is in `web/src/lib/nav.ts` and `web/index.html`;
+    a test keeps the two the same.
+  - **New:** `web/public/robots.txt` and `web/public/sitemap.xml`. Add a page there when the site gets one.
+  - **Links:** the sign-in screen leads to the About page, and that page to the case study on
+    ntobekoshabalala.com/sceneit. 91 web tests.
+
 ## Next
 1. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the
    rule "crop only after 'no match'", with and without the 1.25 margin. Known weak points of the

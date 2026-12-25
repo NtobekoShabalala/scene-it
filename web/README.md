@@ -31,7 +31,7 @@ npm test        # unit tests, with Node's own runner
 npm run typecheck
 ```
 
-Expected: `# pass 90`, `# fail 0`, and no type errors.
+Expected: `# pass 91`, `# fail 0`, and no type errors.
 
 ## What works where
 
