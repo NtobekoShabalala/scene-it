@@ -595,7 +595,7 @@
 - Task W-2 (2026-12-25): real accounts for the web app. **Live** at https://sceneit.ntobekoshabalala.com.
   - **App:** sign-up with a first name, a code or a link by email, sign-in, a forgotten password,
     Google (hidden until it is switched on), change name, sign out, delete account. The Watchlist,
-    playlists and History follow the account. A privacy page says what is kept. 75 web tests.
+    playlists and History follow the account. A privacy page says what is kept. 85 web tests.
   - **Service:** its own Supabase project, `sceneit` (London), free plan. One row per person in
     `libraries`. Checked on the real database with two made-up people, all undone afterwards:
     neither can read or change the other's row, and signed-out visitors can read nothing.

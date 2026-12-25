@@ -58,7 +58,7 @@ What these numbers do not show:
   evidence could have given a wrong film.
 - **Speed.** Median time per clip on a MacBook Air M1 (8 GB): about 1.1 s for sound
   and 0.4 s for picture (Milestone 1).
-- **The web app** has 75 unit tests and has been used with the real matcher, but it
+- **The web app** has 85 unit tests and has been used with the real matcher, but it
   has had no measured evaluation of its own.
 
 ## Try it yourself
@@ -75,7 +75,7 @@ python3 -m venv .venv                     # must be Python 3.15 or newer
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pip install -e .
 .venv/bin/python -m pytest                # 1,091 tests passed at commit bed923a
-cd web && npm ci && npm test && cd ..     # 75 web-app tests
+cd web && npm ci && npm test && cd ..     # 85 web-app tests
 ```
 
 The Python tests make their own small synthetic clips, so they need no films.

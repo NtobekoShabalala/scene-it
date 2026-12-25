@@ -31,7 +31,7 @@ npm test        # unit tests, with Node's own runner
 npm run typecheck
 ```
 
-Expected: `# pass 75`, `# fail 0`, and no type errors.
+Expected: `# pass 85`, `# fail 0`, and no type errors.
 
 ## What works where
 
@@ -76,7 +76,11 @@ To try real accounts on your Mac, put the two lines in `web/.env.local` (git ign
 How a library stays right on two devices: every save says which version it started from. If another
 device saved first, the app takes that newer version, puts this device's changes on top and saves
 again (`src/lib/kept.ts`, `src/state/keeping.ts`). Without a connection the changes wait on the device,
-and signing out waits until they are safe.
+and signing out waits until they are safe, or until you say to go without them.
+
+An account belongs to whoever can read its email. Supabase keeps the password an account was first
+started with, even if somebody else started it with your address. So confirming a new account also sets
+the password you typed, and when the app doesn't have it any more, it asks for it once more.
 
 ### Setting up Supabase and Resend
 
