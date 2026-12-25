@@ -138,5 +138,13 @@
 }
 
 .small + .small {
-  border-top: 1px solid var(--line);
+  position: relative;
+}
+
+.small + .small::before {
+  content: "";
+  position: absolute;
+  inset: 0 10px auto 0;
+  height: 1px;
+  background: var(--line);
 }

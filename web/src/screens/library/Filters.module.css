@@ -1,7 +1,13 @@
+/* As wide as the screen, so the row that waits beside it doesn't make the page wider. */
 .filters {
   position: relative;
   height: 44px;
-  margin-top: 4px;
+  margin: 4px calc(-1 * var(--gap)) 0;
+  overflow-x: clip;
+}
+
+.filters .strip {
+  margin-inline: 0;
 }
 
 .strip {

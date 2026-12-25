@@ -155,3 +155,58 @@
     font-size: 13px;
   }
 }
+
+/* A phone on its side, or a page zoomed in a lot: the fingerprint and its words stand next to each other. */
+@container (max-height: 520px) {
+  .home {
+    --print: clamp(104px, 100cqh - 322px, 150px);
+  }
+
+  .home .centre {
+    inset: calc(var(--head) + 8px) var(--gap) auto;
+    flex-direction: row;
+    gap: 16px;
+    height: var(--print);
+  }
+
+  .home[data-mode="scan"] .print {
+    transform: none;
+  }
+
+  .home .words {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  .home .invite {
+    align-items: flex-start;
+  }
+
+  .home .upload {
+    height: auto;
+    min-height: 44px;
+    white-space: normal;
+  }
+
+  .home .phrase {
+    top: 50%;
+    left: 0;
+    width: 100%;
+    translate: 0 -50%;
+    text-align: left;
+  }
+}
+
+/* No room is left under them. What was found lately is in the Library as well, and the sample clips are in the search. */
+@container (max-height: 424px) {
+  .rest > section {
+    display: none;
+  }
+}
+
+@container (max-height: 372px) {
+  .rest > button {
+    display: none;
+  }
+}
