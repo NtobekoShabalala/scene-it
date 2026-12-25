@@ -41,3 +41,14 @@
   padding: 0 20px;
   border-radius: 36px;
 }
+
+@container (max-width: 339px) {
+  .find {
+    gap: 10px;
+  }
+
+  .find img {
+    width: 76px !important;
+    height: 57px !important;
+  }
+}

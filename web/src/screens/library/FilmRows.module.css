@@ -76,3 +76,10 @@
     height: 66px !important;
   }
 }
+
+/* Then the genre goes: the filter above the list still has it. */
+@container (max-width: 339px) {
+  .genre {
+    display: none;
+  }
+}

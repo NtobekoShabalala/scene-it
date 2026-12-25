@@ -27,7 +27,7 @@ function TasteCard({ taste }: { taste: Taste }) {
       <p className="t15">{taste.films.length} of your {taste.total} saved films</p>
       <ul className={styles.traits}>
         {taste.decade && <Trait icon="calendar" text={`Mostly the ${taste.decade.start}s`} count={`${taste.decade.count} of ${taste.total}`} />}
-        {taste.minutes !== null && <Trait icon="clock" text="Short films" count={`${taste.minutes} min on average`} />}
+        {taste.minutes !== null && <Trait icon="clock" text="Short films" count={`about ${taste.minutes} min`} />}
       </ul>
     </section>
   );

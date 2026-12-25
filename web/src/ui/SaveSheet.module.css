@@ -52,3 +52,10 @@
   gap: 12px;
   margin-top: 4px;
 }
+
+/* A long name goes on a second line instead of being cut off. */
+@container (max-width: 359px) {
+  .choice :global(.clip-text) {
+    white-space: normal;
+  }
+}

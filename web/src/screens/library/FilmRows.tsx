@@ -24,11 +24,12 @@ function PlayPicture({ film }: { film: TitleId }) {
 
 function Words({ film }: { film: TitleId }) {
   const { title, year, minutes, genres, directors } = titleOf(film);
+  const when = [year, minutes && `${minutes} min`].filter(Boolean).join(", ");
   return (
     <>
       <span className="t17">{title}</span>
       <span className="t15 muted">{directors[0]}</span>
-      <span className="t13 muted clip-text">{[genres[0], year, minutes && `${minutes} min`].filter(Boolean).join(", ")}</span>
+      <span className="t13 muted clip-text">{genres[0] && <span className={styles.genre}>{genres[0]}, </span>}{when}</span>
     </>
   );
 }

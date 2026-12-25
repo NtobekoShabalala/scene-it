@@ -28,3 +28,12 @@
   margin-top: 8px;
   white-space: nowrap;
 }
+
+/* Names are as wide as they are: on a narrow screen each column takes what its name needs. */
+@container (max-width: 359px) {
+  .list {
+    grid-template-columns: repeat(3, auto);
+    justify-content: start;
+    column-gap: 18px;
+  }
+}

@@ -81,6 +81,19 @@
   opacity: 0;
 }
 
+/* No room for all three above the pop-up's words. */
+@container (max-height: 800px) {
+  .counts > :last-child {
+    display: none !important;
+  }
+}
+
+@container (max-height: 640px) {
+  .counts > :not(:first-child) {
+    display: none !important;
+  }
+}
+
 .counts span {
   display: flex;
   flex-direction: column;
