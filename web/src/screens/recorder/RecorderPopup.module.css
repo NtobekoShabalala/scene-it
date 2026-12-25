@@ -1,0 +1,268 @@
+/* Everything here is measured from the bottom of the screen, where thumbs are. --low is the home bar of the phone. */
+.recorder {
+  --low: env(safe-area-inset-bottom, 0px);
+  --middle: calc(272px + var(--low));
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+
+.video {
+  position: absolute;
+  inset: 0;
+  transform: translateY(100%);
+  transition: transform 640ms var(--ease);
+}
+
+.recorder:not([data-step="home"], [data-step="switch"], [data-step="away"]) .video,
+.recorder[data-answered] .video {
+  transform: none;
+}
+
+/* The answer opens on the app's own page, so everything on top of it lets it through. */
+.recorder[data-answered] {
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.popup {
+  position: absolute;
+  inset: 0;
+  color: #fff;
+  pointer-events: none;
+}
+
+.popup > * {
+  pointer-events: auto;
+}
+
+/* A video can be any brightness, so the glass dims what it lets through. */
+.popup :global(.glass-sheet),
+.popup :global(.glass-over) {
+  background-color: rgba(15, 20, 18, 0.66);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2) brightness(0.55);
+  backdrop-filter: blur(20px) saturate(1.2) brightness(0.55);
+}
+
+.popup .dark {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--middle) - 225px);
+  width: 450px;
+  height: 450px;
+  translate: -50% 0;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.3) 34%, rgba(0, 0, 0, 0.13) 62%, rgba(0, 0, 0, 0.03) 85%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms ease;
+}
+
+.recorder:not([data-step="home"], [data-step="away"]) .dark {
+  opacity: 1;
+}
+
+/* The fingerprint starts where it was on Home and moves to the middle of the pop-up, at 144px. */
+.disc {
+  --size: 264px;
+  position: absolute;
+  left: var(--from-x, calc(50cqw - 132px));
+  top: var(--from-y, 30cqh);
+  touch-action: none;
+  cursor: grab;
+  transition: transform 640ms var(--spring), opacity 240ms ease;
+}
+
+.disc button {
+  --size: inherit;
+  pointer-events: none;
+}
+
+.recorder:not([data-step="home"], [data-step="away"]) .disc {
+  transform: translate(
+      calc(50cqw - var(--from-x, calc(50cqw - 132px)) - var(--size) / 2),
+      calc(100cqh - var(--middle) - var(--from-y, 30cqh) - var(--size) / 2)
+    ) scale(var(--shrink, var(--fit, 0.545)));
+}
+
+.recorder:not([data-step="home"], [data-step="switch"], [data-step="watch"], [data-step="away"]) .disc {
+  --shrink: 0.3;
+  opacity: 0;
+}
+
+.recorder[data-answered] .disc {
+  opacity: 0;
+  transition: none;
+}
+
+.ring {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--middle) - 83px);
+  width: 166px;
+  height: 166px;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.pill,
+.tip {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  touch-action: none;
+  cursor: grab;
+}
+
+.pill {
+  bottom: calc(126px + var(--low));
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 264px;
+  height: 46px;
+  padding: 0 18px;
+  border-radius: 23px;
+}
+
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--red);
+  animation: dot 1.6s ease-in-out infinite;
+}
+
+@keyframes dot {
+  50% { opacity: 0.35; }
+}
+
+.phrase {
+  flex: 1 1 0;
+  white-space: nowrap;
+}
+
+.time {
+  color: var(--soft);
+}
+
+.tip {
+  bottom: calc(122px + var(--low));
+  width: min(320px, 100% - 32px);
+  padding: 11px 20px;
+  border-radius: 34px;
+  text-align: center;
+}
+
+.tip > :last-child {
+  margin-top: 1px;
+  color: var(--soft);
+}
+
+.ring,
+.pill,
+.tip {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 260ms ease, visibility 260ms;
+}
+
+.recorder[data-step="watch"] :is(.ring, .pill),
+.recorder[data-step="switch"] .tip {
+  opacity: 1;
+  visibility: inherit;
+}
+
+.popup .card {
+  position: absolute;
+  inset: auto 16px calc(124px + var(--low));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 36px;
+  transform: translateY(46px) scale(0.9);
+  transform-origin: 50% 100%;
+  opacity: 0;
+  visibility: hidden;
+  transition: transform 520ms var(--spring), opacity 220ms ease, visibility 220ms;
+}
+
+.recorder[data-step="stopped"] .card {
+  bottom: calc(60px + var(--low));
+}
+
+.popup .card[data-on] {
+  transform: none;
+  opacity: 1;
+  visibility: inherit;
+}
+
+.card :global(.t13) {
+  margin: -4px 8px 0;
+}
+
+.found {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+  color: #fff;
+}
+
+p.words,
+.card > .words {
+  padding: 6px 8px 0;
+}
+
+.words > :global(.t15) {
+  margin-top: 3px;
+  color: var(--soft);
+}
+
+.words > :global(.mint) {
+  color: var(--mint);
+}
+
+.pair {
+  display: flex;
+  gap: 8px;
+}
+
+.pair button {
+  padding: 0 12px;
+}
+
+.popup .stop {
+  position: absolute;
+  left: calc(50% - 28px);
+  bottom: calc(46px + var(--low));
+  width: 56px;
+  height: 56px;
+  border-radius: 28px;
+  transition: transform 420ms var(--spring), opacity 220ms ease, visibility 220ms;
+}
+
+.recorder:is([data-step="home"], [data-step="stopped"], [data-step="away"]) .stop {
+  transform: scale(0.5);
+  opacity: 0;
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recorder *,
+  .dot {
+    animation: none;
+    transition-duration: 1ms !important;
+  }
+}

@@ -1,0 +1,54 @@
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.words > :last-child {
+  margin-top: 2px;
+}
+
+.choices {
+  max-height: min(452px, 52cqh);
+  margin: 12px 0 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 6px 2px;
+}
+
+.face {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+}

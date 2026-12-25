@@ -1,0 +1,21 @@
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  margin-top: 12px;
+}
+
+.saved {
+  margin-top: 20px;
+}
+
+.made {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.list {
+  margin-top: 14px;
+}

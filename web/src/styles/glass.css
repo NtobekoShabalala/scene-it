@@ -1,0 +1,87 @@
+/* Liquid glass. Each class is one kind of surface: a thin bright edge, a soft light that follows the finger (glass.ts
+   sets --x, --y and --lit), and blur only where something moves behind it. */
+.glass,
+.glass-card,
+.glass-pine,
+.glass-over,
+.glass-sheet {
+  position: relative;
+}
+
+.glass::before,
+.glass-card::before,
+.glass-pine::before,
+.glass-over::before,
+.glass-sheet::before,
+.blob::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.08) 36%, rgba(255, 255, 255, 0.05) 66%, rgba(255, 255, 255, 0.2));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.glass-card::before {
+  opacity: 0.62;
+}
+
+.glass,
+.glass-card {
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.05);
+}
+
+.glass { background: var(--control); }
+.glass-card { background: var(--card); }
+.glass-pine { background: var(--pine); }
+.glass-over { background: var(--over); }
+.glass-sheet { background: url("/print/grain.png") 0 0 / 64px 64px, var(--sheet); }
+
+.glass::after,
+.glass-card::after,
+.glass-pine::after,
+.glass-over::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(130px circle at var(--x, 50%) var(--y, 50%), rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.05) 55%, transparent);
+  opacity: var(--lit, 0);
+  transition: opacity 0.35s ease;
+}
+
+.glass-card::after {
+  background: radial-gradient(190px circle at var(--x, 50%) var(--y, 50%), rgba(255, 255, 255, 0.085), transparent);
+}
+
+.glass-pine {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -8px 14px -8px rgba(255, 255, 255, 0.2), 0 8px 22px rgba(0, 0, 0, 0.3);
+}
+
+.glass-over,
+.glass-sheet {
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  backdrop-filter: blur(20px) saturate(1.25);
+}
+
+.glass-sheet {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+}
+
+/* The bright shape behind whichever tab is chosen. */
+.blob {
+  background: rgba(190, 236, 226, 0.13);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-sheet,
+  .glass-over {
+    background: #232826;
+  }
+}

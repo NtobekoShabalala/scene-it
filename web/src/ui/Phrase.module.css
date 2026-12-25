@@ -1,0 +1,26 @@
+.phrase {
+  background: linear-gradient(100deg, #93a09b 38%, var(--ink) 50%, #93a09b 62%) 0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.9s linear infinite;
+}
+
+.phrase[data-done] {
+  background: none;
+  color: var(--ink);
+  animation: none;
+}
+
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -50% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phrase {
+    background: none;
+    color: var(--ink);
+    animation: none;
+  }
+}

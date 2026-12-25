@@ -1,0 +1,60 @@
+.list {
+  padding: 5px 6px;
+  border-radius: 36px;
+}
+
+.list > li + li {
+  background: linear-gradient(var(--line), var(--line)) 10px 0 / calc(100% - 20px) 1px no-repeat;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0 12px 10px;
+  border-radius: 31px;
+  transition: background-color 120ms ease;
+}
+
+.row[data-lit] {
+  background: rgba(121, 205, 191, 0.18);
+}
+
+.play {
+  position: relative;
+  flex: none;
+  border-radius: 16px;
+}
+
+.play > span {
+  position: absolute;
+  left: 35px;
+  top: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.words > * + * {
+  margin-top: 2px;
+}
+
+.end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -8px;
+  border-radius: 22px;
+  color: var(--muted);
+}

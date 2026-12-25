@@ -1,0 +1,209 @@
+.door {
+  padding: 0 var(--gap) var(--under-tabs);
+}
+
+/* One line on the left, a hand of film stills on the right. */
+.head {
+  position: relative;
+  height: calc(var(--top) + 160px);
+  margin: 0 calc(-1 * var(--gap));
+}
+
+.line {
+  position: absolute;
+  left: var(--gap);
+  bottom: 14px;
+  width: calc(100% - 202px);
+}
+
+.line h1 {
+  text-wrap: balance;
+}
+
+.back {
+  justify-content: flex-start;
+  max-width: 100%;
+  margin-left: -6px;
+}
+
+.panes {
+  display: grid;
+}
+
+.pane {
+  grid-area: 1 / 1;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 240ms ease, visibility 360ms, transform 440ms var(--glide);
+}
+
+.pane[data-side="left"] {
+  transform: translateX(-36px);
+}
+
+.pane[data-side="right"] {
+  transform: translateX(36px);
+}
+
+.pane[data-on] {
+  opacity: 1;
+  visibility: inherit;
+  transform: none;
+}
+
+.halves {
+  position: relative;
+  display: flex;
+  height: 52px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: 26px;
+}
+
+.halves button {
+  position: relative;
+  flex: none;
+  width: 58%;
+  height: 44px;
+  border-radius: 22px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  transition: width 460ms var(--glide), color 240ms ease;
+}
+
+.halves button + button {
+  width: 42%;
+}
+
+.halves[data-up] button {
+  width: 42%;
+}
+
+.halves[data-up] button + button {
+  width: 58%;
+}
+
+.halves button[aria-selected="true"] {
+  color: var(--ink);
+}
+
+/* Its front edge leaves first, so it stretches on the way. */
+.halves .thumb {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  right: calc(42% + 1px);
+  height: 44px;
+  border-radius: 22px;
+  background: var(--chosen);
+  transition: left 340ms var(--glide), right 520ms var(--glide);
+}
+
+.halves[data-up] .thumb {
+  left: calc(42% + 1px);
+  right: 4px;
+  transition: left 520ms var(--glide), right 340ms var(--glide);
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+}
+
+.or::before,
+.or::after {
+  content: "";
+  flex: 1 1 0;
+  height: 1px;
+  background: var(--line);
+}
+
+.tell {
+  padding-bottom: 18px;
+}
+
+.before {
+  padding-bottom: 10px;
+}
+
+.after {
+  padding-top: 10px;
+}
+
+.good {
+  position: absolute;
+  right: 18px;
+  top: 17px;
+  opacity: 0;
+  scale: 0;
+  transition: opacity 160ms ease, scale 380ms var(--pop);
+}
+
+.good[data-on] {
+  opacity: 1;
+  scale: 1;
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  padding-left: 18px;
+}
+
+.go {
+  padding-top: 16px;
+}
+
+.middle {
+  margin: 4px auto 0;
+  padding: 0 12px;
+}
+
+.small {
+  padding: 10px 24px 0;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.about {
+  margin: 8px 0 20px;
+  overflow-wrap: anywhere;
+}
+
+.about b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 24px;
+  padding-top: 6px;
+}
+
+.waiting {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 359px) {
+  .line h1 {
+    font-size: 24px;
+    line-height: 28px;
+  }
+}

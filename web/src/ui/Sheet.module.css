@@ -1,0 +1,69 @@
+.over {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  visibility: hidden;
+  transition: visibility 460ms;
+}
+
+.over[data-open] {
+  visibility: visible;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  background: var(--scrim);
+  opacity: 0;
+  cursor: default;
+  transition: opacity 260ms ease;
+}
+
+.over[data-open] .scrim {
+  opacity: 1;
+}
+
+.sheet {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: calc(100% - 24px);
+  padding: 24px var(--gap) calc(env(safe-area-inset-bottom, 0px) + 28px);
+  border-radius: 36px 36px 0 0;
+  outline: 0;
+  overflow: hidden;
+  transform: translateY(105%);
+  transition: transform 460ms var(--ease);
+}
+
+.over[data-open] .sheet {
+  transform: none;
+}
+
+/* Everything above the first line can be pulled, except where the X is. */
+.grip {
+  position: absolute;
+  inset: 0 68px auto 0;
+  height: 76px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.grip::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: calc(50% + 34px - 20px);
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .over,
+  .scrim,
+  .sheet {
+    transition-duration: 1ms;
+  }
+}

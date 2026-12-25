@@ -1,53 +1,46 @@
-/* Generated from the Scene-It design system tokens.json. Edit the design system, then regenerate. */
-@font-face { font-family: Archivo; src: url('/fonts/Archivo-Variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
-@font-face { font-family: 'Fragment Mono'; src: url('/fonts/FragmentMono-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
-:root {
-  --table: #f2f3f1;
-  --table-lit: #f7f8f6;
-  --ink: #000000;
-  --ink-muted: #5a625f;
-  --on-ink: #ffffff;
-  --green: #275955;
-  --green-deep: #1b403d;
-  --green-wash: #dbe8e4;
-  --on-green: #ffffff;
-  --saffron: #e3a72f;
-  --rule: #c9cfcc;
-  --rule-strong: #7b8783;
-  --frame: #000000;
-  --focus: var(--green);
+/* The app's colours, sizes and curves. Everything else refers to these. */
+@font-face {
+  font-family: Archivo;
+  src: url("/fonts/Archivo-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
 }
-[data-theme="dark"] {
-  --table: #161817;
-  --table-lit: #1f2221;
+
+:root {
+  color-scheme: dark;
+
+  --bg: #0e100f;
   --ink: #f3f5f4;
-  --ink-muted: #a9b1ae;
-  --on-ink: #000000;
-  --green: #7cc2b7;
-  --green-deep: #9ad3c9;
-  --green-wash: #24403c;
-  --on-green: #000000;
-  --saffron: #e9b23e;
-  --rule: #333836;
-  --rule-strong: #7a8481;
-  --frame: #000000;
-  --focus: var(--green);
-}
-:root {
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-12: 48px;
-  --space-16: 64px;
-  --space-14: 56px;
-  --radius-none: 0;
-  --radius-gate: 4px;
-  --radius-pill: 999px;
-  --duration-quick: 120ms;
-  --duration-reveal: 320ms;
-  --font-sans: Archivo, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Fragment Mono", ui-monospace, Menlo, monospace;
+  --soft: #d3d8d6;
+  --muted: #a9b1ae;
+  --mint: #79cdbf; /* links, icons and whatever is chosen */
+  --pine: #2a8378; /* the main button; white on it is 4.55:1 */
+  --amber: #e9b23e; /* something needs attention */
+  --red: #f4756c; /* a wrong answer, or something that can't be undone */
+  --tick: #7c8783; /* the outline of an empty checkbox */
+
+  /* Glass: how see-through each kind of surface is. */
+  --card: rgba(226, 244, 239, 0.06);
+  --control: rgba(226, 244, 239, 0.1);
+  --chosen: rgba(226, 244, 239, 0.15);
+  --line: rgba(226, 244, 239, 0.1);
+  --hero: rgba(42, 131, 120, 0.32);
+  --hero-ink: #b9d6d0;
+  --sheet: rgba(28, 33, 31, 0.74);
+  --bar: rgba(27, 32, 30, 0.6);
+  --over: rgba(16, 20, 19, 0.54); /* small controls on top of a picture */
+  --scrim: rgba(0, 0, 0, 0.52);
+
+  --font: Archivo, "Helvetica Neue", Arial, sans-serif;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --glide: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --pop: cubic-bezier(0.3, 1.7, 0.5, 1);
+  --spring: cubic-bezier(0.3, 1.35, 0.4, 1);
+
+  --gap: 20px; /* left and right edge of every screen */
+  --top: calc(env(safe-area-inset-top, 0px) + 16px);
+  --bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  --tabs: 64px;
+  --under-tabs: calc(var(--bottom) + var(--tabs) + 24px); /* what a scrolling screen leaves free at its end */
 }

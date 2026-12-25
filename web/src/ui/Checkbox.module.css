@@ -1,0 +1,27 @@
+.box {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--tick);
+  border-radius: 9px;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.box[data-on] {
+  border-color: var(--mint);
+  background: var(--mint);
+}
+
+.box svg {
+  opacity: 0;
+  scale: 0.4;
+  transition: opacity 120ms ease, scale 320ms var(--pop);
+}
+
+.box[data-on] svg {
+  opacity: 1;
+  scale: 1;
+}

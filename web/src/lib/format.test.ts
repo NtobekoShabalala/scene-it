@@ -1,40 +1,44 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clockText, ratioText, speedSentence, timecodeLabel, timecodeText } from "./format.ts";
+import test from "node:test";
+import { bytesText, clockText, countText, dayGroup, daysAgo, secondsText, whenText } from "./format.ts";
 
-test("timecode counts frames into the second at the film's frame rate", () => {
-  assert.equal(timecodeText(309.6, 24), "00:05:09:14");
-  assert.equal(timecodeText(402.7, 24), "00:06:42:16");
-  assert.equal(timecodeText(218.444, 30), "00:03:38:13");
-  assert.equal(timecodeText(3725.999, 29.97), "01:02:05:29");
+test("moments in a film", () => {
+  assert.equal(clockText(347.9), "5:47");
+  assert.equal(clockText(9), "0:09");
+  assert.equal(clockText(5025), "1:23:45");
+  assert.equal(clockText(-3), "0:00");
 });
 
-test("timecode without a frame rate shows hundredths", () => {
-  assert.equal(timecodeText(309.6, null), "00:05:09.60");
+test("counting", () => {
+  assert.equal(secondsText(8.2), "8 seconds");
+  assert.equal(secondsText(0.4), "1 second");
+  assert.equal(countText(1, "film"), "1 film");
+  assert.equal(countText(0, "film"), "0 films");
 });
 
-test("timecode never goes negative", () => {
-  assert.equal(timecodeText(-0.2, 24), "00:00:00:00");
+test("file sizes", () => {
+  assert.equal(bytesText(200 * 1024 * 1024), "200.0 MB");
+  assert.equal(bytesText(10), "1 KB");
 });
 
-test("timecode label is spoken words", () => {
-  assert.equal(timecodeLabel(309.6, 24), "5 minutes 9 seconds, frame 14");
+const NOW = new Date(2026, 11, 25, 0, 41).getTime();
+
+test("days follow the calendar, not 24 hours", () => {
+  assert.equal(daysAgo(new Date(2026, 11, 24, 23, 50).getTime(), NOW), 1);
+  assert.equal(daysAgo(new Date(2026, 11, 25, 0, 2).getTime(), NOW), 0);
 });
 
-test("film clock for lengths", () => {
-  assert.equal(clockText(634.6), "10:34");
-  assert.equal(clockText(3725), "1:02:05");
+test("finds are grouped by day, then by week", () => {
+  const on = (day: number, month = 11) => dayGroup(new Date(2026, month, day, 12).getTime(), NOW);
+  assert.equal(on(25), "Today");
+  assert.equal(on(24), "Yesterday");
+  assert.equal(on(19), "This week");
+  assert.equal(on(18), "Last week");
+  assert.equal(on(1), "Earlier");
 });
 
-test("speed sentence", () => {
-  assert.equal(speedSentence(1.002).lead, "Your clip plays at the film's speed");
-  const fast = speedSentence(1.2502);
-  assert.equal(fast.value + fast.tail, "1.25× faster than the film");
-  assert.equal(speedSentence(0.8).tail, " slower than the film");
-});
-
-test("ratio text", () => {
-  assert.equal(ratioText(0.22, 0.005, true), "44× over");
-  assert.equal(ratioText(0.15, 0.075, true), "2.0× over");
-  assert.equal(ratioText(0.0012, 0.005, false), "below");
+test("when something was found", () => {
+  assert.equal(whenText(NOW, NOW, "en-GB"), "Today, 00:41");
+  assert.equal(whenText(new Date(2026, 11, 24, 21, 30).getTime(), NOW, "en-GB"), "Yesterday, 21:30");
+  assert.equal(whenText(new Date(2026, 11, 18, 21, 30).getTime(), NOW, "en-GB"), "Fri 18 Dec");
 });

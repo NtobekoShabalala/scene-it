@@ -1,0 +1,139 @@
+.page {
+  padding: var(--top) var(--gap) var(--under-tabs);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+}
+
+.head h1 {
+  flex: 1 1 0;
+  min-width: 0;
+  line-height: 44px;
+}
+
+.account {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px 0 14px;
+  border-radius: 22px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.page .taste {
+  margin-top: 16px;
+  padding: 24px 20px;
+  border-radius: 36px;
+  background: var(--hero);
+}
+
+.three {
+  display: flex;
+  gap: 6px;
+  margin: 16px 0 10px;
+}
+
+.three img {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.taste > p,
+.trait > :last-child {
+  color: var(--hero-ink);
+}
+
+.traits {
+  margin: 14px 0 -14px;
+}
+
+.trait {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 52px;
+  border-top: 1px solid rgba(121, 205, 191, 0.22);
+}
+
+.trait > :nth-child(2) {
+  flex: 1 0 auto;
+}
+
+.then {
+  margin-top: 6px;
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 54px));
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 20px;
+}
+
+.slots > span {
+  position: relative;
+}
+
+.slots svg {
+  position: absolute;
+  left: calc(50% - 10px);
+  top: 17px;
+}
+
+.next {
+  margin: 32px 0 14px;
+}
+
+.next p {
+  margin-top: 2px;
+}
+
+.page .large {
+  overflow: hidden;
+  border-radius: 36px;
+}
+
+.large img {
+  object-position: 50% 8%;
+}
+
+.large > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px 18px 20px;
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.words > * + * {
+  margin-top: 2px;
+}
+
+.list {
+  margin-top: 12px;
+  padding: 2px 6px 2px 16px;
+  border-radius: 36px;
+}
+
+.small {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.small + .small {
+  border-top: 1px solid var(--line);
+}

@@ -1,0 +1,54 @@
+.cards {
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.card {
+  flex: none;
+  width: 148px;
+  animation: join 460ms var(--ease);
+}
+
+.card button {
+  display: block;
+  width: 100%;
+}
+
+@keyframes join {
+  from { width: 0; margin-right: -12px; opacity: 0; }
+}
+
+.name {
+  margin-top: 8px;
+}
+
+.pile {
+  display: block;
+}
+
+.pile i {
+  display: block;
+  height: 3px;
+  margin: 0 22px 2px;
+  border-radius: 3px 3px 0 0;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.pile i + i {
+  margin-inline: 14px;
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.pile[data-large] i {
+  margin-inline: 40px;
+}
+
+.pile[data-large] i + i {
+  margin-inline: 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
+}

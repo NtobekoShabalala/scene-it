@@ -7,11 +7,13 @@ playback speed, or says "no match". It uses audio and video fingerprints built f
 first principles, with no external AI identification service or cloud matching API.
 
 **Status:** a working prototype that runs on one laptop: the matcher, a local service
-and a web app, with a catalogue of 7 films. Not deployed.
+and a web app, with a catalogue of 7 films. The web app is online at
+https://sceneit.ntobekoshabalala.com as a demo with sample clips; the matcher is not.
 
 ## Screenshots
 
-The web app running against the real matcher on my laptop. The match shown is a clip
+The first version of the web app, running against the real matcher on my laptop (the
+app looks different now). The match shown is a clip
 I cut from my own copy of Cosmos Laundromat. The last history row is a 177.6 s clip,
 refused before searching because clips must be 3–30 s.
 
@@ -56,7 +58,7 @@ What these numbers do not show:
   evidence could have given a wrong film.
 - **Speed.** Median time per clip on a MacBook Air M1 (8 GB): about 1.1 s for sound
   and 0.4 s for picture (Milestone 1).
-- **The web app** has 24 unit tests and has been used with the real matcher, but it
+- **The web app** has 51 unit tests and has been used with the real matcher, but it
   has had no measured evaluation of its own.
 
 ## Try it yourself
@@ -73,7 +75,7 @@ python3 -m venv .venv                     # must be Python 3.15 or newer
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pip install -e .
 .venv/bin/python -m pytest                # 1,091 tests passed at commit bed923a
-cd web && npm ci && npm test && cd ..     # 24 web-app tests
+cd web && npm ci && npm test && cd ..     # 51 web-app tests
 ```
 
 The Python tests make their own small synthetic clips, so they need no films.
@@ -133,7 +135,7 @@ Run the web app, in two terminals:
 cd web && npm ci && npm run dev           # terminal 2: then open http://127.0.0.1:5173
 ```
 
-Drop a clip on the page. Everything stays on your machine: the service listens only on
+Tap "upload a short clip". Everything stays on your machine: the service listens only on
 127.0.0.1 and sends nothing anywhere ([`docs/api.md`](docs/api.md)).
 
 ## Where it's going (not built yet)
@@ -187,14 +189,15 @@ approved every commit, ran evaluations myself, and checked the clips and the num
 Films, test clips, the music used in tests, fingerprint indexes (`data/`) and run
 reports (`reports/`) are git-ignored and have never been committed. Film licences are
 deferred: [`docs/sources.md`](docs/sources.md) records sources as they are checked and
-is not complete yet. Apart from the credited film frames in the screenshots, nothing
+is not complete yet. Apart from the credited film frames in the screenshots and the web app, nothing
 made from the films is published here.
 
 ## Credits
 
 - Methods: the papers listed in [`docs/notes.md`](docs/notes.md).
-- Fonts in the web app: Archivo and Fragment Mono, under the SIL Open Font License
-  (licence files in `web/public/fonts/`).
+- Font in the web app: Archivo, under the SIL Open Font License (licence file in
+  `web/public/fonts/`).
+- Film stills and icons in the web app: see [`web/README.md`](web/README.md).
 - Film frames in the screenshots: Cosmos Laundromat © Blender Foundation |
   gooseberry.blender.org, Creative Commons Attribution.
 - The command-line output rules in `AGENTS.md` are based on the AXI principles

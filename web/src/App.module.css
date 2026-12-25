@@ -1,0 +1,31 @@
+/* While the recording pop-up is out, the app steps back behind it (state/recorder.ts). */
+.app {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  transition: transform 640ms var(--ease), opacity 420ms ease, border-radius 420ms ease;
+}
+
+.app[data-pose="back"] {
+  transform: scale(0.93);
+  opacity: 0.3;
+  border-radius: 44px;
+}
+
+.app[data-pose="far"] {
+  transform: translateY(-26px) scale(0.84);
+  opacity: 0;
+  border-radius: 44px;
+}
+
+.app[data-pose="under"],
+.app[data-pose="far"] {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app {
+    transition: none;
+  }
+}

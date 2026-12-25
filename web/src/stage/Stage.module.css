@@ -1,0 +1,28 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  outline: 0;
+  isolation: isolate;
+}
+
+.layer[data-state="active"] {
+  z-index: 2;
+}
+
+.layer[data-state="leaving"] {
+  z-index: 1;
+}
+
+.layer[data-state="resting"] {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.sky {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}

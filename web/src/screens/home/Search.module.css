@@ -1,0 +1,52 @@
+.search {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(24px);
+  transition: opacity 260ms ease, visibility 260ms, transform 420ms var(--ease);
+}
+
+.search[data-open] {
+  opacity: 1;
+  visibility: inherit;
+  transform: none;
+}
+
+/* The globe takes the height that is left, within reason. */
+.scroll {
+  --globe: clamp(250px, calc(100cqh - 420px), 336px);
+  top: calc(var(--top) + 44px);
+  padding: 20px var(--gap) var(--under-tabs);
+}
+
+.top {
+  min-height: 172px;
+}
+
+.top h2 {
+  margin-bottom: 12px;
+}
+
+.hits {
+  gap: 12px;
+}
+
+.hit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 296px;
+  max-width: 78cqw;
+  padding: 12px;
+  border-radius: 28px;
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.words > :last-child {
+  margin-top: 2px;
+}

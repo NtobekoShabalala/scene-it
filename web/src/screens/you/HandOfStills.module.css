@@ -1,0 +1,39 @@
+.hand {
+  position: absolute;
+  right: 68px;
+  top: calc(var(--top) + 4px);
+  width: 104px;
+  height: 134px;
+  transform: translate(var(--lean-x, 0), var(--lean-y, 0));
+  transition: transform 500ms var(--glide);
+}
+
+.hand img {
+  position: absolute;
+  inset: 0;
+  width: 104px;
+  height: 134px;
+  object-fit: cover;
+  border-radius: 20px;
+  background: var(--control);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 14px 30px rgba(0, 0, 0, 0.42);
+  transition: transform 560ms var(--glide), opacity 300ms ease;
+}
+
+/* In front, twice behind, and off to the side while a card goes to the back. */
+.hand img[data-slot="0"] { z-index: 4; transform: rotate(-5deg); }
+.hand img[data-slot="1"] { z-index: 3; transform: translate(24px, -5px) rotate(5deg) scale(0.96); }
+.hand img[data-slot="2"] { z-index: 2; transform: translate(46px, -2px) rotate(14deg) scale(0.91); }
+.hand img[data-slot="3"] { z-index: 1; transform: translate(-96px, -14px) rotate(-24deg) scale(0.96); opacity: 0; }
+
+.hand[data-busy] img[data-slot="0"] {
+  transform: scale(1.06);
+}
+
+@container (max-width: 359px) {
+  .hand {
+    scale: 0.82;
+    transform-origin: 100% 0;
+    right: 56px;
+  }
+}

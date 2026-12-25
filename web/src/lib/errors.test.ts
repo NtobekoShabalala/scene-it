@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { asMatcherError, errorCopy } from "./errors.ts";
 
-test("too short names the real length when known", () => {
-  assert.equal(errorCopy({ code: "too_short", message: "" }, { durationS: 1.84 }).title, "This clip is 1.8 seconds long.");
-  assert.equal(errorCopy({ code: "too_short", message: "" }).title, "This clip is too short.");
+test("a clip of the wrong length says how long it is, when that is known", () => {
+  assert.match(errorCopy({ code: "too_long", message: "" }, { durationS: 72 }).text, /^It runs for 1 minute 12 seconds\. SceneIt reads/);
+  assert.match(errorCopy({ code: "too_short", message: "" }, { durationS: 2.86 }).text, /^It runs for 2\.8 seconds\./);
+  assert.match(errorCopy({ code: "too_short", message: "" }).text, /^SceneIt reads clips of 3 to 30 seconds/);
 });
 
 test("offline shows the start command and offers a retry", () => {

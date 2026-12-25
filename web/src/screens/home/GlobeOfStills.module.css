@@ -1,0 +1,75 @@
+/* --globe is its height; everything else follows from it. */
+.room {
+  --radius: calc(var(--globe) * 0.452);
+  position: relative;
+  height: var(--globe);
+  margin-inline: calc(-1 * var(--gap));
+  perspective: calc(var(--globe) * 2.68);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.back,
+.shade {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.back {
+  width: calc(var(--globe) * 0.88);
+  height: calc(var(--globe) * 0.88);
+  background: radial-gradient(circle at 50% 42%, #17201e, var(--bg) 72%);
+}
+
+.shade {
+  width: calc(var(--globe) * 0.976);
+  height: calc(var(--globe) * 0.976);
+  background: radial-gradient(circle at 50% 46%, rgba(14, 16, 15, 0) 50%, rgba(14, 16, 15, 0.6) 72%);
+}
+
+.ball {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.tile {
+  --w: calc(var(--globe) / 7);
+  --h: calc(var(--globe) * 0.19);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--w);
+  height: var(--h);
+  margin: calc(var(--h) / -2) 0 0 calc(var(--w) / -2);
+  border-radius: 6px;
+  background: #1a1d1c url("/globe/globe.webp") 0 0 / 900% 700%;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transition: scale 280ms cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 300ms;
+}
+
+.tile[data-dim] {
+  opacity: 0.16;
+}
+
+@media (hover: hover) {
+  .tile:hover {
+    scale: 1.16 1.16 1.16;
+  }
+}
+
+.caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-top: 12px;
+  text-align: center;
+}

@@ -1,9 +1,8 @@
-// What each error says to a person (design system, Notice). Pure; tested in errors.test.ts.
+// What each error says to a person: what went wrong, and what to do about it. Pure; tested in errors.test.ts.
 import type { ErrorCode, MatcherError } from "../api/types.ts";
-import { bytesText } from "./format.ts";
+import { bytesText, secondsText } from "./format.ts";
 
 export interface ErrorCopy {
-  label: string;
   title: string;
   text: string;
   /** "choose": pick another clip. "retry": try the same clip again. */
@@ -18,73 +17,51 @@ export interface ClipFacts {
 }
 
 const START_COMMAND = ".venv/bin/sceneit serve";
-
-function seconds(value: number): string {
-  return `${Number(value.toFixed(1))} seconds`;
-}
+const TRY_AGAIN = "Try again. If it keeps happening, export the clip once more.";
 
 export function errorCopy(error: MatcherError, clip: ClipFacts = {}): ErrorCopy {
-  const d = clip.durationS ?? null;
+  // Rounded away from the limit, so a clip of 2.8 seconds isn't said to be 3 seconds long.
+  const shortBy = clip.durationS ? `It runs for ${Math.floor(clip.durationS * 10) / 10} seconds. ` : "";
+  const longBy = clip.durationS ? `It runs for ${secondsText(Math.ceil(clip.durationS))}. ` : "";
   const copy: Record<ErrorCode, ErrorCopy> = {
     too_short: {
-      label: "Error, clip too short",
-      title: d !== null ? `This clip is ${seconds(d)} long.` : "This clip is too short.",
-      text: "Scene-It needs at least 3 seconds of a film to identify it. Export a longer piece of the same scene and try again.",
+      title: "That clip is too short",
+      text: `${shortBy}SceneIt reads clips of 3 to 30 seconds, so export a longer piece of the scene and try again.`,
       action: "choose",
     },
     too_long: {
-      label: "Error, clip too long",
-      title: d !== null ? `This clip is ${seconds(d)} long.` : "This clip is too long.",
-      text: "Scene-It reads up to 30 seconds. Trim it to the scene you want identified, then try again.",
+      title: "That clip is too long",
+      text: `${longBy}SceneIt reads clips of 3 to 30 seconds, so trim it to the scene you want and try again.`,
       action: "choose",
     },
     unreadable: {
-      label: "Error, unreadable file",
-      title: "Scene-It can't read this file.",
-      text: "It may be damaged, in a format the matcher can't open, or smaller than 72 pixels tall. Export it again as MP4 (H.264) and try again.",
+      title: "That file won’t open",
+      text: "It may be damaged, or in a format SceneIt can’t read. Export it again as an MP4 and try that one.",
       action: "choose",
     },
-    no_video: {
-      label: "Error, no picture",
-      title: "This file has no picture.",
-      text: "Scene-It needs a video clip. Sound-only files can't be identified yet.",
-      action: "choose",
-    },
-    not_a_video: {
-      label: "Error, not a video",
-      title: "This isn't a video file.",
-      text: "Choose a video clip, such as an MP4, MOV or WebM file.",
-      action: "choose",
-    },
+    no_video: { title: "That file has no picture", text: "SceneIt needs a video clip. Sound on its own isn’t enough yet.", action: "choose" },
+    not_a_video: { title: "That file isn’t a video", text: "Choose a video clip of 3 to 30 seconds, such as an MP4 or a MOV.", action: "choose" },
     too_large: {
-      label: "Error, file too large",
-      title: clip.sizeBytes ? `This file is ${bytesText(clip.sizeBytes)}.` : "This file is too large.",
-      text: "Scene-It accepts files up to 200 MB. A 30-second clip is usually far smaller: export it again at a lower size.",
+      title: "That file is too large",
+      text: `${clip.sizeBytes ? `It is ${bytesText(clip.sizeBytes)}. ` : ""}SceneIt takes files up to 200 MB. Export the clip again at a lower size.`,
       action: "choose",
     },
-    busy: {
-      label: "Error, matcher busy",
-      title: "The matcher is busy with another clip.",
-      text: "It handles one clip at a time. Try again in a moment.",
-      action: "retry",
-    },
+    busy: { title: "Another clip is being read", text: "SceneIt reads one clip at a time. Try again in a moment.", action: "retry" },
     offline: {
-      label: "Error, matcher offline",
-      title: "The matcher isn't running.",
-      text: "The app opened, but it can't reach the matcher on your Mac. Start it from the scene-it folder, then try again.",
+      title: "SceneIt can’t reach the matcher",
+      text: "Start it on your Mac from the scene-it folder, then try again.",
       action: "retry",
       command: START_COMMAND,
     },
-    bad_upload: { label: "Error, upload", title: "The upload didn't arrive whole.", text: "Try again. If it keeps happening, export the clip again.", action: "retry" },
-    length_required: { label: "Error, upload", title: "The upload didn't arrive whole.", text: "Try again. If it keeps happening, export the clip again.", action: "retry" },
-    bad_request: { label: "Error, request", title: "The matcher refused the request.", text: error.message, action: "retry" },
-    t_out_of_range: { label: "Error, frame", title: "That frame is outside the film.", text: error.message, action: "retry" },
-    unknown_film: { label: "Error, frame", title: "The matcher doesn't know that film.", text: error.message, action: "retry" },
-    not_found: { label: "Error, upload", title: "The clip went missing on the way.", text: "Try again.", action: "retry" },
+    bad_upload: { title: "The clip didn’t arrive whole", text: TRY_AGAIN, action: "retry" },
+    length_required: { title: "The clip didn’t arrive whole", text: TRY_AGAIN, action: "retry" },
+    not_found: { title: "The clip went missing on the way", text: TRY_AGAIN, action: "retry" },
+    bad_request: { title: "The matcher refused the clip", text: `It said: ${error.message}`, action: "retry" },
+    t_out_of_range: { title: "That picture is outside the film", text: `The matcher said: ${error.message}`, action: "retry" },
+    unknown_film: { title: "The matcher doesn’t know that film", text: `It said: ${error.message}`, action: "retry" },
     internal: {
-      label: "Error, inside the matcher",
-      title: "The matcher failed on this clip.",
-      text: `It said: ${error.message}. Try again; if it fails again, the matcher's terminal has the details.`,
+      title: "The matcher failed on this clip",
+      text: `It said: ${error.message}. Try again. If it fails again, the matcher’s own window has the details.`,
       action: "retry",
     },
   };

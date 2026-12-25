@@ -1,0 +1,137 @@
+.page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.scroll {
+  padding: calc(var(--top) + 60px) var(--gap) var(--under-tabs);
+  -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--top) + 8px), #000 calc(var(--top) + 56px));
+  mask-image: linear-gradient(to bottom, transparent calc(var(--top) + 8px), #000 calc(var(--top) + 56px));
+}
+
+.back {
+  position: absolute;
+  top: var(--top);
+  left: var(--gap);
+}
+
+.pictures {
+  display: flex;
+  gap: 3px;
+  height: 168px;
+  border-radius: 28px;
+  overflow: hidden;
+}
+
+.none {
+  align-items: center;
+  justify-content: center;
+}
+
+.pictures > img {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.others {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 118px;
+}
+
+.title {
+  margin: 18px 0 4px;
+}
+
+.fill {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 68px;
+  margin-top: 18px;
+  padding: 10px 20px;
+  border-radius: 34px;
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.words > :last-child {
+  margin-top: 2px;
+}
+
+.switch {
+  flex: none;
+  width: 50px;
+  height: 30px;
+  padding: 4px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: background-color 220ms ease;
+}
+
+.switch i {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--bg);
+  transition: transform 320ms var(--ease);
+}
+
+.switch[data-on] {
+  background: var(--mint);
+}
+
+.switch[data-on] i {
+  transform: translateX(20px);
+}
+
+.pick {
+  margin-top: 18px;
+}
+
+.tonight {
+  padding-top: 14px;
+  text-align: center;
+}
+
+.films {
+  margin: 16px 0 20px;
+}
+
+.section {
+  margin-top: 28px;
+}
+
+.section h2 {
+  margin-bottom: 12px;
+}
+
+.save {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -8px;
+  border-radius: 22px;
+}
+
+.sure {
+  margin-top: 8px;
+}
+
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
+}

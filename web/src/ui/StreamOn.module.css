@@ -1,0 +1,30 @@
+.stream {
+  margin-top: 28px;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 8px;
+  margin-top: 12px;
+}
+
+.link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+}
+
+.name {
+  margin-top: 8px;
+  white-space: nowrap;
+}

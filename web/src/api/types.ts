@@ -1,33 +1,15 @@
 // Shapes from docs/api.md (the matcher's contract). Keep in step with that file.
 
-export interface Health {
-  status: "ok";
-  films: number;
-  version: string;
-  index_mb: { audio: number; video: number };
-}
-
-export interface Film {
-  film_id: string;
-  title: string;
-  duration_s: number;
-  fps: number;
-}
-
-export interface FilmList {
-  count: number;
-  films: Film[];
-}
-
 export type StageName = "reading" | "sound" | "speed_check" | "picture" | "decision";
 
-export type Branch = "agree" | "audio_only" | "video_only" | "disagree" | "none";
+export type Branch = "agree" | "audio_only" | "video_only" | "disagree_audio" | "disagree_video" | "none";
 
 export interface PathResult {
   film_id: string | null;
   start_s: number | null;
   speed: number | null;
-  score: number;
+  /** Null when the path had nothing to judge. */
+  score: number | null;
   signal: string;
   threshold: number;
   clears: boolean;
@@ -42,7 +24,9 @@ export interface ClipAnswer {
     start_s: number | null;
     speed: number | null;
     branch: Branch;
+    /** The test for a match: an edit of several scenes is one, and has no start_s. */
     accepted: boolean;
+    several_scenes: boolean;
   };
   audio: PathResult;
   video: PathResult;

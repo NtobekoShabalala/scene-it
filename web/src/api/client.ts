@@ -1,16 +1,19 @@
 // Calls to the local matcher service (`sceneit serve`). The contract is docs/api.md.
 import { SseParser } from "./sse.ts";
-import type { ClipAnswer, FilmList, Health, MatcherError, StageName } from "./types.ts";
+import type { ClipAnswer, MatcherError, StageName } from "./types.ts";
 
-export const MATCHER_URL: string = import.meta.env?.VITE_MATCHER_URL ?? "http://127.0.0.1:8765";
+const LOCAL_URL = "http://127.0.0.1:8765";
+
+const ownMac = ["127.0.0.1", "localhost"].includes(globalThis.location?.hostname);
+
+/** Where the matcher answers. Null on a website, unless it was built with an address: a public page can't reach the Mac. */
+export const MATCHER_URL: string | null = import.meta.env?.VITE_MATCHER_URL || (ownMac ? LOCAL_URL : null);
 
 /** docs/api.md: uploads above 200 MB are refused with 413. */
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
-const HEALTH_TIMEOUT_MS = 3000;
-
 function offline(): MatcherError {
-  return { code: "offline", message: "The matcher did not answer at " + MATCHER_URL };
+  return { code: "offline", message: `The matcher did not answer at ${MATCHER_URL}` };
 }
 
 async function errorFromResponse(response: Response): Promise<MatcherError> {
@@ -23,32 +26,6 @@ async function errorFromResponse(response: Response): Promise<MatcherError> {
   return { code: "internal", message: `HTTP ${response.status}` };
 }
 
-export async function getHealth(): Promise<Health | null> {
-  try {
-    const response = await fetch(`${MATCHER_URL}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
-    if (!response.ok) return null;
-    return (await response.json()) as Health;
-  } catch {
-    return null;
-  }
-}
-
-export async function getFilms(): Promise<FilmList> {
-  let response: Response;
-  try {
-    response = await fetch(`${MATCHER_URL}/films`);
-  } catch {
-    throw offline();
-  }
-  if (!response.ok) throw await errorFromResponse(response);
-  return (await response.json()) as FilmList;
-}
-
-export function frameUrl(filmId: string, seconds: number): string {
-  const t = Math.max(0, seconds).toFixed(3);
-  return `${MATCHER_URL}/films/${encodeURIComponent(filmId)}/frame?t=${t}`;
-}
-
 export type StageListener = (stage: StageName, elapsedMs: number) => void;
 
 /**
@@ -56,6 +33,7 @@ export type StageListener = (stage: StageName, elapsedMs: number) => void;
  * Resolves with the answer; rejects with a MatcherError (never anything else).
  */
 export async function queryClip(file: File, onStage: StageListener, signal?: AbortSignal): Promise<ClipAnswer> {
+  if (MATCHER_URL === null) throw offline();
   const body = new FormData();
   body.append("clip", file);
   let response: Response;

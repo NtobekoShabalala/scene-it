@@ -1,0 +1,157 @@
+.home {
+  --print: clamp(150px, min(68cqw, 33cqh, 100cqh - 400px), 264px);
+  --head: calc(var(--top) + 44px);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.rest,
+.scanning {
+  position: absolute;
+  inset: 0;
+  transition: opacity 260ms ease, visibility 260ms;
+}
+
+.rest {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--top) var(--gap) calc(var(--bottom) + var(--tabs) + 20px);
+}
+
+.home:not([data-mode="home"]) .rest,
+.home:not([data-mode="scan"]) .scanning {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.scanning {
+  pointer-events: none;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.bar {
+  position: absolute;
+  top: var(--top);
+  left: var(--gap);
+  right: var(--gap);
+  height: 0;
+}
+
+/* The fingerprint and its words sit in the middle of what is left between the logo and "Recently found". */
+.centre {
+  position: absolute;
+  inset: var(--head) 0 calc(var(--bottom) + var(--tabs) + 160px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.centre button {
+  pointer-events: auto;
+}
+
+.print {
+  transition: transform 620ms var(--ease), opacity 260ms ease, visibility 260ms;
+}
+
+.print > button {
+  --size: var(--print);
+}
+
+.home[data-mode="scan"] .print {
+  transform: translateY(20px) scale(1.1);
+}
+
+.home[data-mode="search"] .print,
+.home[data-mode="search"] .words {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.home[data-mode="search"] .print {
+  transform: scale(0.9);
+}
+
+.home[data-mode="search"] .centre button {
+  pointer-events: none;
+}
+
+/* While the pop-up is out, the fingerprint is there and not here. */
+.print[data-gone] {
+  opacity: 0;
+  transition: none;
+}
+
+.words {
+  position: relative;
+  margin-top: 20px;
+  transition: opacity 260ms ease, visibility 260ms;
+}
+
+.invite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: opacity 260ms ease, visibility 260ms;
+}
+
+.home[data-mode="scan"] .invite {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.tap {
+  padding: 2px 12px;
+}
+
+.upload {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.upload b {
+  color: var(--mint);
+  font-weight: 600;
+}
+
+.phrase {
+  position: absolute;
+  top: calc(var(--print) * 0.05 + 40px);
+  left: 50%;
+  width: 90cqw;
+  translate: -50% 0;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 260ms ease, visibility 260ms;
+}
+
+.home[data-mode="scan"] .phrase {
+  opacity: 1;
+  visibility: inherit;
+}
+
+.note {
+  margin: 4px 0 16px;
+}
+
+@container (max-width: 359px) {
+  .upload {
+    font-size: 13px;
+  }
+}

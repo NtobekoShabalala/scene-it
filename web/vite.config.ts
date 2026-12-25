@@ -13,13 +13,14 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["icons/favicon.svg", "icons/apple-touch-icon.png", "fonts/*.woff2"],
       manifest: {
-        name: "Scene-It",
-        short_name: "Scene-It",
-        description: "Find which film a short clip comes from, where it starts and how fast it plays.",
+        name: "SceneIt",
+        short_name: "SceneIt",
+        description: "Scan a short clip and SceneIt tells you which film it is from, and the moment it starts.",
         start_url: "/",
         display: "standalone",
-        background_color: "#f2f3f1",
-        theme_color: "#275955",
+        orientation: "portrait",
+        background_color: "#0e100f",
+        theme_color: "#0e100f",
         icons: [
           { src: "icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -27,8 +28,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Only the app shell is cached. Matcher calls go to another origin and are never cached.
-        globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // The app and its pictures are cached, so a second visit opens at once. Matcher calls go to another origin and are never cached.
+        globPatterns: ["**/*.{js,css,html,svg,png,webp,woff2}"],
         navigateFallback: "index.html",
       },
     }),

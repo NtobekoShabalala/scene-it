@@ -1,0 +1,38 @@
+.scanning {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cancel {
+  position: absolute;
+  top: var(--top);
+  left: var(--gap);
+  pointer-events: auto;
+}
+
+.clip {
+  position: absolute;
+  inset: auto 0 calc(var(--bottom) + 36px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.clip img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.example {
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.example[data-on] {
+  opacity: 1;
+}

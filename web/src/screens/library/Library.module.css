@@ -1,0 +1,152 @@
+/* liquid.ts sets --left, --wide, --tall and --slide. */
+.library {
+  --fade: linear-gradient(to bottom, transparent, #000 16px);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.bar {
+  position: absolute;
+  top: var(--top);
+  left: var(--gap);
+  right: var(--gap);
+  height: 0;
+}
+
+.halves,
+.results {
+  transition: opacity 260ms ease, visibility 260ms, transform 420ms var(--ease);
+}
+
+.halves {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--top);
+}
+
+.library[data-searching] .halves {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-12px);
+}
+
+.library .results {
+  top: calc(var(--top) + 44px);
+  padding: 20px var(--gap) var(--under-tabs);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(24px);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+
+.library[data-searching] .results {
+  opacity: 1;
+  visibility: inherit;
+  transform: none;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 var(--gap);
+}
+
+.tabs {
+  --inner: calc(100% - 8px);
+  flex: none;
+  position: relative;
+  display: flex;
+  height: 52px;
+  margin: 16px var(--gap) 0;
+  padding: 4px;
+  border-radius: 26px;
+}
+
+.library .thumb {
+  position: absolute;
+  top: calc(26px - var(--tall, 44px) / 2);
+  left: calc(4px + var(--inner) * var(--left, 0));
+  width: calc(var(--inner) * var(--wide, 0.626));
+  height: var(--tall, 44px);
+  border-radius: 22px;
+  background: var(--chosen);
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 22px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 260ms ease;
+}
+
+/* The line between the two tabs moves with the page. */
+.tab:nth-of-type(1) {
+  width: calc(62.6% - 25.2% * var(--slide, 0));
+}
+
+.tab:nth-of-type(2) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+}
+
+.count {
+  max-width: 0;
+  margin-left: -8px;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: max-width 380ms var(--ease), margin 380ms var(--ease), opacity 220ms ease;
+}
+
+.tab[aria-selected="true"] .count {
+  max-width: 40px;
+  margin-left: 0;
+  opacity: 1;
+}
+
+.panes {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
+}
+
+.pane {
+  padding: 0 var(--gap) var(--under-tabs);
+  visibility: hidden;
+}
+
+.pane[data-on],
+.library[data-moving] .pane {
+  visibility: inherit;
+}
+
+.pane:nth-child(1) {
+  transform: translateX(calc(var(--slide, 0) * -100%));
+}
+
+.pane:nth-child(2) {
+  transform: translateX(calc((1 - var(--slide, 0)) * 100%));
+}

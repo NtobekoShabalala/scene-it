@@ -1,0 +1,81 @@
+.box {
+  position: relative;
+  min-height: 48px;
+  margin-top: 10px;
+  overflow: hidden;
+  transition: height 460ms var(--ease);
+}
+
+.tease,
+.full {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.tease {
+  width: 100%;
+}
+
+.tease[data-off],
+.full[data-off] {
+  visibility: hidden;
+}
+
+.more {
+  color: var(--mint);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.more svg {
+  display: inline-block;
+  margin-left: 4px;
+  vertical-align: -3px;
+}
+
+.rest {
+  opacity: 0;
+  transition: opacity 300ms ease 60ms;
+}
+
+.rest[data-open] {
+  opacity: 1;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px 12px;
+  margin-top: 18px;
+}
+
+/* The box cuts off what sticks out, so the focus ring goes inside the button. */
+.box button:focus-visible {
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+
+.whole {
+  white-space: nowrap;
+}
+
+.score {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.score .muted {
+  font-weight: 400;
+}
+
+.less {
+  height: 44px;
+  margin-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .box {
+    transition: none;
+  }
+}

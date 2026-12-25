@@ -521,7 +521,7 @@
   - **Results:** 1266/1266 decisions equal MS-1's rule. Dev: fused right film 311 → 313 of
     315, right time 311 → 310, 3 single scenes wrongly flagged, 0 wrong films, 0/603 false
     accepts. Suite: 1306 passed (about 90 s in three parallel parts).
-  - **Known gap:** the web app shows an edit as "No match" (see Next).
+  - **Known gap:** the web app showed an edit as "No match". Fixed in the redesign (Task W-1).
   - **Not measured:** query time before and after; the machine was not quiet (see Next).
 
 - Task P-1 (2026-12-22): phone videos stored sideways. Report in
@@ -581,21 +581,30 @@
   - **Proposed (not built):** when a film folder is a link whose target is missing, `serve`
     should say "plug in the drive" instead of "Put the downloaded film in data/raw/".
 
+- Task W-1 (2026-12-25): the web app redesigned for phones and put online as a demo.
+  - **App:** Home with the fingerprint, search with a globe of film stills, film pages, a library
+    with playlists, and the sign-in screens. Its guide is `web/README.md`. 51 web tests.
+  - **Edits:** `web/src/lib/answer.ts` now tests `accepted`, so an edit of several scenes shows its
+    film without a start time. This closes the gap noted in MS-2.
+  - **Online:** https://sceneit.ntobekoshabalala.com, built by Cloudflare from the branch `main`.
+    Visitors scan sample clips; uploading needs the matcher and is only offered on the Mac.
+  - **Not real yet:** the sample answers in `web/src/data/samples.ts` are written by hand and marked
+    "Example answer for now". Accounts are a preview that stays in the visitor's browser.
+  - **Pictures in git (user's decision, 2026-12-25):** small, credited film stills for the web app.
+
 ## Next
 1. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the
    rule "crop only after 'no match'", with and without the 1.25 margin. Known weak points of the
    finder: thin status strips, films with their own black borders, dark scenes on black.
 
 Other open points:
+- **Web app:** run the real matcher on the three sample clips and save its answers and stage times
+  in `web/src/data/samples.ts`; then real accounts.
 - Found in P-1 (proposals, nothing built; none matters while the raw films have no flag):
   - `distort._probe_video_size` is a second copy of `video_size` and ignores the flag;
   - `media.frame_rate` still parses csv, which ffprobe 6.1.1 breaks on a flagged file;
   - `check_realworld_set.source_sizes` would apply non-square pixels to the wrong side of a
     flagged source.
-- **Proposed next task: the web app and edits.** `web/src/lib/answer.ts` tests
-  `fused.start_s === null` in two places and then says "No match" (or "the other path
-  disagreed"). It should test `accepted`, and show the film with "edit of several scenes"
-  and no matched frame. The contract is in docs/api.md.
 - **Query time of MS-2, before and after:** 30 clips, seed 1234 (10 single scenes, 10 edits,
   10 outside clips), the code of commit 31960f2 against MS-2, taking turns in one process,
   3 rounds. Needs a quiet machine. In the 1,266-clip run, 247 clips went through all 8

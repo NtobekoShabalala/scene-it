@@ -1,0 +1,10 @@
+.still {
+  flex: none;
+  object-fit: cover;
+  background: var(--control);
+}
+
+.empty {
+  display: block;
+  flex: none;
+}

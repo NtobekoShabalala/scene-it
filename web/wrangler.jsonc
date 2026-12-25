@@ -1,0 +1,10 @@
+{
+  // The website on Cloudflare. Every push to `main` builds the app and puts it there (see README.md).
+  "name": "sceneit",
+  "compatibility_date": "2026-12-17",
+  // Only the built files: there is no program to run, so visits cost nothing.
+  "assets": { "directory": "dist" },
+  "routes": [{ "pattern": "sceneit.ntobekoshabalala.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

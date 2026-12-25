@@ -1,0 +1,127 @@
+.print {
+  --size: 264px;
+  position: relative;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  color: var(--mint);
+  touch-action: pan-y;
+}
+
+.print[data-busy] {
+  cursor: default;
+}
+
+.lens,
+.glass,
+.deep,
+.lens img,
+.rings,
+.rings i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+
+.lens {
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.4);
+  will-change: transform;
+}
+
+.lens img {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.glass {
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.lit {
+  -webkit-mask-image: linear-gradient(transparent, transparent);
+  mask-image: linear-gradient(transparent, transparent);
+}
+
+/* As tall as the button, so moving it by a percentage puts its line at that height. */
+.beam {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.beam::before,
+.beam::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.beam::before {
+  top: -34px;
+  height: 68px;
+  background: linear-gradient(to bottom, rgba(150, 222, 209, 0), rgba(150, 222, 209, 0.36) 50%, rgba(150, 222, 209, 0));
+}
+
+.beam::after {
+  top: -1px;
+  height: 2px;
+  background: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(214, 246, 239, 0.95) 20%, rgba(214, 246, 239, 0.95) 80%, rgba(255, 255, 255, 0));
+}
+
+.bloom {
+  position: absolute;
+  inset: 4.5%;
+  opacity: 0;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.08) 50%, transparent);
+}
+
+.halo {
+  position: absolute;
+  inset: -37%;
+  pointer-events: none;
+  background:
+    url("/print/grain.png") 0 0 / 64px 64px,
+    url("/print/grain.png") 21px 37px / 90px 90px,
+    radial-gradient(closest-side, rgba(121, 205, 191, 0.23), rgba(121, 205, 191, 0.16) 28%, rgba(121, 205, 191, 0.095) 52%, rgba(121, 205, 191, 0.034) 76%, transparent);
+  -webkit-mask-image: radial-gradient(closest-side, #000 70%, transparent);
+  mask-image: radial-gradient(closest-side, #000 70%, transparent);
+  animation: halo 9s ease-in-out infinite alternate;
+}
+
+@keyframes halo {
+  from { transform: translate(-14px, -12px); }
+  to { transform: translate(16px, 12px) scale(1.05); }
+}
+
+.rings {
+  pointer-events: none;
+}
+
+.rings i {
+  border: 1.5px solid rgba(150, 222, 209, 0.6);
+  opacity: 0;
+}
+
+.print[data-busy] .rings i {
+  animation: ring 3s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
+
+.print[data-busy] .rings i:nth-child(2) { animation-delay: 1s; }
+.print[data-busy] .rings i:nth-child(3) { animation-delay: 2s; }
+
+@keyframes ring {
+  from { transform: scale(0.98); opacity: 0.6; }
+  to { transform: scale(1.3); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .halo,
+  .print[data-busy] .rings i {
+    animation: none;
+  }
+}

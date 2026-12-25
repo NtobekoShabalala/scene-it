@@ -1,19 +1,15 @@
-# Scene-It web app (PWA)
+# SceneIt web app
 
-The interface for Scene-It: drop a 3–30 s clip, get the film, where it starts and how fast it
-plays, or an honest "No match." It talks only to the local matcher service (`sceneit serve`,
-contract in `../docs/api.md`) and sends nothing anywhere else.
-
-The look comes from the Scene-It design system (artifact "Scene-It"): `src/styles/tokens.css` is
-generated from its `tokens.json`, and `src/styles/components.css` is a copy of its
-`components/bundle.css`. Change them there first, then copy.
+The phone app for SceneIt: scan a short clip and it names the film and the moment the clip
+starts, or says honestly that there is no match. It is made for a phone first. On a computer it
+shows a phone-sized app in the middle of the window.
 
 ## Run it
 
 Needs Node 22.18 or newer (`node -v`).
 
 ```
-# terminal 1, in the repo root: the matcher
+# terminal 1, in the repo root: the matcher (only needed for scanning your own clips)
 .venv/bin/sceneit serve
 
 # terminal 2, in web/
@@ -21,51 +17,87 @@ npm ci          # first time only: installs the exact versions in package-lock.j
 npm run dev     # http://127.0.0.1:5173
 ```
 
-The installable PWA (with its service worker) is the built version:
+The installable app (with its service worker) is the built version:
 
 ```
 npm run build
-npm run preview # http://127.0.0.1:4173 — in Chrome, use "Install Scene-It" in the address bar
+npm run preview # http://127.0.0.1:4173, then use "Install SceneIt" in Chrome's address bar
 ```
-
-Both ports are on the matcher's CORS list. To point at a matcher elsewhere on this machine, set
-`VITE_MATCHER_URL` (for example `VITE_MATCHER_URL=http://127.0.0.1:9000 npm run dev`) and start
-the matcher with a matching `--cors-origin`.
 
 ## Check it
 
 ```
-npm test        # unit tests (Node's built-in runner): SSE parsing, timecodes, answers, stages, errors
+npm test        # unit tests, with Node's own runner
 npm run typecheck
 ```
 
-Expected: `# pass 24`, `# fail 0`, and no type errors.
+Expected: `# pass 51`, `# fail 0`, and no type errors.
+
+## What works where
+
+| | on your Mac (127.0.0.1) | on a website |
+|---|---|---|
+| "Tap to scan" | a demo: the recording pop-up over a sample clip | the same |
+| sample clips | saved answers, played back | the same |
+| your own clips | uploaded to the matcher on your Mac | not offered |
+
+- A web page can't record other apps, so "Tap to scan" shows how that will look in a phone app.
+- The matcher runs on your Mac and a public website can't reach it. To let a website use a matcher,
+  build it with the matcher's address: `VITE_MATCHER_URL=https://… npm run build`. The matcher must
+  then allow that website (`--cors-origin`). Both local ports above are already allowed.
+- The sample clips' answers are in `src/data/samples.ts`. While `measured` is `false` they were
+  filled in by hand, and the app says "Example answer for now".
+
+## Accounts are a preview
+
+`src/account/accounts.ts` lists what the app needs from an account service. For now
+`src/account/preview.ts` plays that part inside this browser: it sends no email, throws the password
+away, and takes any six digits as the code except `000000`. The sign-in page says so. A real service
+gets its own file with the same functions, and only `src/state/session.ts` has to change.
+
+The library and the finds are kept in this browser too (localStorage).
+
+## Online
+
+The website is https://sceneit.ntobekoshabalala.com, a Cloudflare Worker called `sceneit` that only
+serves the built files (`wrangler.jsonc`, with its security and caching rules in `public/_headers`).
+**Every push to `main` goes live** in a minute or two, so run the type check, the tests and the build
+first. Work on another branch until it is ready.
 
 ## What's where
 
 | path | what |
 |---|---|
-| `src/api/client.ts` | calls to the matcher: `/health`, `/films`, the streamed `POST /query`, frame URLs |
-| `src/api/sse.ts` | reads the server-sent events of `POST /query` across network chunks |
-| `src/api/types.ts` | the answer and error shapes from `docs/api.md` |
-| `src/lib/answer.ts` | turns an answer into what the result screen says; never names a runner-up film |
-| `src/lib/stages.ts` | turns stage events into the five progress rows with real timings |
-| `src/lib/errors.ts` | the wording for every error code |
-| `src/lib/format.ts` | timecodes (HH:MM:SS:FF at the film's frame rate), speeds, ratios |
-| `src/lib/clip.ts` | reads a clip's length and first frame in the browser before upload |
-| `src/lib/history.ts` | past queries, kept in this browser's localStorage only |
-| `src/useIdentify.ts` | the identify flow: ready → processing → result or error |
-| `src/screens/` | Ready, Processing, Result (match, no match, evidence), ErrorScreen, History, Catalogue |
-| `src/components/` | app bar, pill actions, numbered rows, timecode, sync strip, meters, frames |
+| `src/App.tsx` | the tabs, the pages, and what lies on top of them |
+| `src/stage/` | which screen is open, the browser's back button, and the moves between screens |
+| `src/screens/home/` | the fingerprint, scanning, search and the globe of stills |
+| `src/screens/recorder/` | the recording pop-up and the made-up video app under it |
+| `src/screens/film/` | a film's page, "No match" and "Wrong film?" |
+| `src/screens/library/` | the Watchlist with its playlists and filters, and the History |
+| `src/screens/you/` | signing in, your own page and your account |
+| `src/ui/` | shared pieces: buttons, sheets, rows, the tab bar, the glass |
+| `src/state/` | what the app remembers: the scan, finds, library, who is signed in |
+| `src/lib/` | plain functions without screens, most of them with tests |
+| `src/data/` | the films, their stills and the sample clips |
+| `src/api/` | calls to the matcher (`../docs/api.md`) |
+| `src/styles/` | colours, type and glass for the whole app; each part has its own `.module.css` |
 
 ## Behaviour worth knowing
 
-- Clips shorter than 2.9 s or longer than 30.1 s are stopped in the browser when it can read
-  their length (the matcher's own limits). If the browser can't read the file, it is uploaded
-  anyway and the matcher decides.
-- Progress fills only on the matcher's stage events. A stage that never started before a later one
-  shows "No sound" or "Not needed". With no event for 5 s, the running row says "Still working".
-- Cancel stops waiting, but the matcher finishes the clip anyway (a few seconds); a new clip sent
-  meanwhile gets "The matcher is busy", with Try again.
-- Timecodes count frames into the second at the film's average frame rate from `/films`
-  (29.97 fps gives 00–29). Click the big timecode to copy it.
+- Clips shorter than 2.9 s or longer than 30.1 s are stopped in the browser when it can read their
+  length (the matcher's own limits). If it can't, the clip is uploaded and the matcher decides.
+- The working phrases follow the matcher's real stages. Each stays for about a second, so a fast
+  answer can still be read.
+- A film that was only a runner-up is never named.
+- With "reduce motion" switched on, screens change with a short fade.
+
+## Pictures and names that belong to others
+
+- Big Buck Bunny, Tears of Steel, Cosmos Laundromat and Elephants Dream: © Blender Foundation
+  (bigbuckbunny.org, mango.blender.org, gooseberry.blender.org, orange.blender.org), Creative Commons
+  Attribution. Elephants Dream is also © Netherlands Media Art Institute.
+- The other stills are from films first shown between 1898 and 1929, in the public domain in the
+  United States.
+- Archivo: SIL Open Font License (`public/fonts/OFL-Archivo.txt`).
+- The signs of streaming services: Simple Icons (CC0) and, for Disney+, Tabler Icons (MIT). The names
+  and signs belong to their owners.

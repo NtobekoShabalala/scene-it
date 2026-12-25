@@ -1,0 +1,42 @@
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+ul + .head {
+  margin-top: 28px;
+}
+
+.playlists {
+  padding: 5px 6px;
+  border-radius: 36px;
+}
+
+.playlist {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 72px;
+  padding: 0 12px 0 10px;
+}
+
+.playlists li + li {
+  border-top: 1px solid var(--line);
+}
+
+.words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.words > :last-child {
+  margin-top: 2px;
+}
+
+.nothing p {
+  margin: 6px 0 20px;
+  overflow-wrap: anywhere;
+}
