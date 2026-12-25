@@ -285,9 +285,35 @@ session.subscribe(() => {
   travel(door);
 });
 
+// ---- the browser's own back button
+
+/** What lies over the screens now, the last one on top, and how to close it. */
+const covers: (() => void)[] = [];
+/** The browser is on its way back to the page that lies under a cover. */
+let staying = false;
+
+/** Going back closes this first, and the page under it stays. Returns what to call when it closes by itself. */
+export function cover(close: () => void): () => void {
+  covers.push(close);
+  return () => { covers.splice(covers.indexOf(close), 1); };
+}
+
 window.addEventListener("popstate", () => {
+  if (staying) {
+    staying = false;
+    return;
+  }
   const to = kept();
-  index = to?.i ?? 0;
+  const steps = to ? index - to.i : 0;
+  const close = returning ? undefined : covers.at(-1);
+  close?.();
+  if (close && steps > 0) {
+    staying = true;
+    window.history.go(steps);
+    return;
+  }
+  // A place without a number is new: somebody changed the address by hand.
+  index = to?.i ?? index + 1;
   const nav = allowed(to?.nav ?? fromHash(window.location.hash));
   if (!to) record(nav, "replace");
   if (nav.tab !== "you") gate.set(null);

@@ -1,8 +1,9 @@
-// A sheet that comes up from the bottom. It closes with its X, the scrim, Escape, or a pull downward. Any screen can hold
+// A sheet that comes up from the bottom. It closes with its X, the scrim, Escape, going back, or a pull downward. Any screen can hold
 // one: it is drawn in a room of its own, above the screens and the tab bar.
 import { useEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { createStore, useStore } from "../lib/store.ts";
+import { cover } from "../stage/stage.ts";
 import styles from "./Sheet.module.css";
 
 const room = createStore<HTMLElement | null>(null);
@@ -64,8 +65,10 @@ export function Sheet({ open, label, onClose, children, focus, role = "dialog" }
       closing.current();
     };
     window.addEventListener("keydown", onKey, true);
+    const uncover = cover(() => closing.current());
     return () => {
       window.clearTimeout(timer);
+      uncover();
       window.removeEventListener("keydown", onKey, true);
       if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };

@@ -9,7 +9,7 @@ import { follow, replay, wait } from "../../lib/follow.ts";
 import { clockText } from "../../lib/format.ts";
 import { calm } from "../../lib/motion.ts";
 import { useStore } from "../../lib/store.ts";
-import { focusPage, openFilm } from "../../stage/stage.ts";
+import { cover, focusPage, openFilm } from "../../stage/stage.ts";
 import { addFind } from "../../state/finds.ts";
 import { endRecorder, pose, pressedForRecorder, recorder, type Recorder } from "../../state/recorder.ts";
 import { Button, RoundButton } from "../../ui/Button.tsx";
@@ -114,7 +114,7 @@ function Popup({ from }: { from: Recorder["from"] }) {
   };
   const stop = () => (step === "watch" || step === "found" || step === "none" ? setStep("stopped") : leave());
 
-  // The keyboard moves into the pop-up, Escape is its X, and afterwards it is back where it was, or on the answer.
+  // The keyboard moves into the pop-up, Escape and going back are its X, and afterwards it is back where it was, or on the answer.
   const escape = useRef(leave);
   escape.current = step === "home" || step === "away" ? () => undefined : step === "stopped" ? leave : stop;
   const answered = useRef(false);
@@ -122,8 +122,10 @@ function Popup({ from }: { from: Recorder["from"] }) {
     popup.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && escape.current();
     window.addEventListener("keydown", onKey);
+    const uncover = cover(() => escape.current());
     return () => {
       window.removeEventListener("keydown", onKey);
+      uncover();
       if (answered.current) focusPage();
       else pressedForRecorder()?.focus({ preventScroll: true });
     };
