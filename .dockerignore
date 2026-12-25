@@ -1,0 +1,6 @@
+# Only what the Dockerfile copies goes to the build.
+*
+!requirements.txt
+!sceneit
+!docker
+**/__pycache__

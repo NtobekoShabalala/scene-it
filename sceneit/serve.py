@@ -30,6 +30,7 @@ import math
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -375,12 +376,21 @@ async def save_upload(request: Request, upload_parent: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
+def _nothing() -> None:
+    """The default QueryJob.on_end."""
+
+
 @dataclass(frozen=True)
 class QueryJob:
     clip: Path                        # alone in its own temp directory
     settings: ServeSettings
     lock: threading.Lock              # held by the job until it ends
     emit: Callable[[str | None], None]  # sends one event's text; END_OF_STREAM ends it
+    # How sceneit.online opens its read-only indexes, and what it does after each query,
+    # before the lock is free again.
+    open_audio: Callable[[Path], sqlite3.Connection] = open_db
+    open_video: Callable[[Path], sqlite3.Connection] = open_video_db
+    on_end: Callable[[], None] = _nothing
 
 
 def _run_query_clip(job: QueryJob) -> query.ClipAnswer:
@@ -388,9 +398,9 @@ def _run_query_clip(job: QueryJob) -> query.ClipAnswer:
     def on_stage(name: str, elapsed_ms: float) -> None:
         job.emit(sse_event(EVENT_STAGE, {"stage": name, "elapsed_ms": elapsed_ms}))
 
-    audio_conn = open_db(job.settings.audio_db, create=False)
+    audio_conn = job.open_audio(job.settings.audio_db)
     try:
-        video_conn = open_video_db(job.settings.video_db, create=False)
+        video_conn = job.open_video(job.settings.video_db)
         try:
             return query.query_clip(job.clip, audio_conn, video_conn,
                                     job.settings.thresholds, on_stage)
@@ -424,7 +434,10 @@ def run_query_job(job: QueryJob) -> None:
             final = _final_event(job)
         finally:
             shutil.rmtree(job.clip.parent, ignore_errors=True)
-            job.lock.release()
+            try:
+                job.on_end()
+            finally:
+                job.lock.release()
         job.emit(final)
     finally:
         job.emit(END_OF_STREAM)
@@ -446,10 +459,11 @@ async def _drain(events: asyncio.Queue) -> AsyncIterator[str]:
         yield item
 
 
-def _start_job(service: Service, clip: Path) -> StreamingResponse:
+def start_job(service: Service, clip: Path,
+              make_job: Callable[..., QueryJob] = QueryJob) -> StreamingResponse:
     """Start the worker on a saved upload; it owns the upload and the lock from here."""
     events: asyncio.Queue = asyncio.Queue()
-    job = QueryJob(clip, service.settings, service.query_lock,
+    job = make_job(clip, service.settings, service.query_lock,
                    _emitter(asyncio.get_running_loop(), events))
     threading.Thread(target=run_query_job, args=(job,), name="sceneit-query").start()
     return StreamingResponse(_drain(events), media_type=EVENT_STREAM,
@@ -471,7 +485,7 @@ async def post_query(request: Request, service: Service) -> Response:
         service.query_lock.release()
         raise
     try:
-        return _start_job(service, clip)
+        return start_job(service, clip)
     except BaseException:
         shutil.rmtree(clip.parent, ignore_errors=True)
         service.query_lock.release()

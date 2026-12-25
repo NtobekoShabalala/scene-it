@@ -1,0 +1,7 @@
+#!/bin/sh
+# ffprobe for files from strangers. See the Dockerfile.
+ulimit -t 25
+exec env -i PATH=/usr/bin /usr/bin/ffprobe \
+    -protocol_whitelist file,pipe \
+    -format_whitelist mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mpegvideo,flv,asf,ogg,wav,aiff,mp3,aac \
+    "$@"
