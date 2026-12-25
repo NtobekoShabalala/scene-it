@@ -644,6 +644,19 @@
   - **Found, not fixed (outside this task):** `felix_cat_in_the_swim_R2`, from a film that is not in the catalogue, is
     named The Immigrant. The matcher before MS-2 (bed923a) says "no match" for it.
 
+- Task W-5 (2026-12-26): the screens compared with the approved design, and flow tests. On the branch `build-screens`,
+  **not live yet**: it waits for the user's go-ahead.
+  - **Compared:** all 42 designed screens. 39 are in the app. The two episode screens wait for a series in the catalogue
+    (it has films only, and an example would be made up), and the recording in the iPhone's Dynamic Island needs an
+    iPhone app.
+  - **Changed to match:** a film's keywords open with "See more", an empty Library has no search button, and the row
+    for a director's playlist ends in a plus.
+  - **Fixed:** nothing showed for up to 4 s while a clip opened slowly; the browser's back button changed the page under
+    an open sheet and left the sheet there; words under the globe shone through an opened still on a low screen.
+  - **Flow tests:** `npm run flows` in `web/` goes through the app in a real browser, on a phone, a small phone and a
+    computer: 37 flows, 107 runs. They need Playwright. **Proposed:** make it a package of the web app (ask first);
+    until then the flows are skipped where it is missing.
+
 ## Next
 1. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the
    rule "crop only after 'no match'", with and without the 1.25 margin. Known weak points of the
