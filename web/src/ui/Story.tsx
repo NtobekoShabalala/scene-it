@@ -1,6 +1,6 @@
 // The film's story in two lines that end in "… See more". The rest, and the facts, open in place and push what is below.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { factsOf, type Film } from "../data/films.ts";
+import { factsOf, type Film } from "../catalogue/films.ts";
 import { calm } from "../lib/motion.ts";
 import { Icon } from "./Icon.tsx";
 import styles from "./Story.module.css";

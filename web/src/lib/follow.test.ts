@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { StageName } from "../api/types.ts";
-import { SAMPLES } from "../data/samples.ts";
+import { SAMPLES } from "../catalogue/samples.ts";
 import { follow, replay, type Reader } from "./follow.ts";
 
 const signal = () => new AbortController().signal;

@@ -1,6 +1,6 @@
 // A list of films on one card. The picture plays the film where it can be watched free, the words open its page.
 import type { ReactNode } from "react";
-import { CATALOGUE, isFilmId, titleOf, type TitleId } from "../../data/films.ts";
+import { CATALOGUE, isFilmId, titleOf, type TitleId } from "../../catalogue/films.ts";
 import { openFilm } from "../../stage/stage.ts";
 import { saving } from "../../state/saving.ts";
 import { Fold } from "../../ui/Fold.tsx";

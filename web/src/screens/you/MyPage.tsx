@@ -1,6 +1,6 @@
 // Someone's own page: what they keep coming back to, and what to watch next.
 import type { Person } from "../../account/accounts.ts";
-import { WATCH_NEXT, titleOf, type TitleId } from "../../data/films.ts";
+import { WATCH_NEXT, titleOf, type TitleId } from "../../catalogue/films.ts";
 import { countText } from "../../lib/format.ts";
 import { savedFilms } from "../../lib/library.ts";
 import { useStore } from "../../lib/store.ts";

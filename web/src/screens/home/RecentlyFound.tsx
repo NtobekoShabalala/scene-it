@@ -1,5 +1,5 @@
 // The last films found on this device. Before the first one, something to look at.
-import { FILMS, titleOf } from "../../data/films.ts";
+import { FILMS, titleOf } from "../../catalogue/films.ts";
 import { whenText } from "../../lib/format.ts";
 import { useStore } from "../../lib/store.ts";
 import { openFilm, openSearch, openTab } from "../../stage/stage.ts";

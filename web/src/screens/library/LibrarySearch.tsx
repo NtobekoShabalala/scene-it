@@ -1,5 +1,5 @@
 // What fits the words typed in the Library, with those words in green.
-import { titleOf } from "../../data/films.ts";
+import { titleOf } from "../../catalogue/films.ts";
 import { countText, dayGroup, dateText, daysAgo } from "../../lib/format.ts";
 import { coversOf, type Library } from "../../lib/library.ts";
 import { openPlaylist, openSearch } from "../../stage/stage.ts";

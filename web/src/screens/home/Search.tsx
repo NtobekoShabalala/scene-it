@@ -1,7 +1,7 @@
 // Search, on the Home screen: sample clips to try, the globe of everything SceneIt knows, and what fits the words typed.
 import { useRef } from "react";
-import { FILMS, lengthText, searchFilms, type FilmId } from "../../data/films.ts";
-import { middleStill } from "../../data/stills.ts";
+import { FILMS, lengthText, searchFilms, type FilmId } from "../../catalogue/films.ts";
+import { middleStill } from "../../catalogue/stills.ts";
 import { countText } from "../../lib/format.ts";
 import { back, openStill } from "../../stage/stage.ts";
 import { scanSample } from "../../state/scan.ts";

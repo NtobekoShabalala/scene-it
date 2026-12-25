@@ -2,8 +2,8 @@
 // and stops by itself when it finds the film. The X always stops it.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { StageName } from "../../api/types.ts";
-import { SAMPLES, type Sample } from "../../data/samples.ts";
-import { titleOf, type FilmId } from "../../data/films.ts";
+import { SAMPLES, type Sample } from "../../catalogue/samples.ts";
+import { titleOf, type FilmId } from "../../catalogue/films.ts";
 import { outcomeOf, type Outcome } from "../../lib/answer.ts";
 import { follow, replay, wait } from "../../lib/follow.ts";
 import { clockText } from "../../lib/format.ts";

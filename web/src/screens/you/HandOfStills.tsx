@@ -1,6 +1,6 @@
 // Four film stills held like cards. They are dealt again when the form changes, and keep going while someone waits.
 import { useEffect, useRef, useState, type PointerEvent, type Ref } from "react";
-import { stillUrl, type TitleId } from "../../data/films.ts";
+import { stillUrl, type TitleId } from "../../catalogue/films.ts";
 import { calm } from "../../lib/motion.ts";
 import styles from "./HandOfStills.module.css";
 

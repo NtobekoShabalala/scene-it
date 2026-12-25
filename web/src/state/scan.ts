@@ -1,7 +1,7 @@
 // One clip being read, from the moment it is chosen to its answer. The Home screen draws it.
 import { MATCHER_URL, MAX_UPLOAD_BYTES, queryClip } from "../api/client.ts";
 import type { MatcherError, StageName } from "../api/types.ts";
-import type { Sample } from "../data/samples.ts";
+import type { Sample } from "../catalogue/samples.ts";
 import { outcomeOf, type Outcome } from "../lib/answer.ts";
 import { isVideoFile, readClipPreview } from "../lib/clip.ts";
 import { asMatcherError, errorCopy, type ClipFacts, type ErrorCopy } from "../lib/errors.ts";

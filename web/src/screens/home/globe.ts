@@ -1,5 +1,5 @@
 // The globe's movement: it drifts, turns with a drag, keeps rolling after a flick, and can turn one still to the front.
-import { STILLS } from "../../data/stills.ts";
+import { STILLS } from "../../catalogue/stills.ts";
 import { calm, eachFrame } from "../../lib/motion.ts";
 
 const TILT_LIMIT = 48;

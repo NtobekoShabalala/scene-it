@@ -1,5 +1,5 @@
 // The films that clips turned out to be from: "Recently found" and the Library's History. Kept on this device.
-import { isFilmId, type FilmId } from "../data/films.ts";
+import { isFilmId, type FilmId } from "../catalogue/films.ts";
 import { readDevice, writeDevice } from "../lib/device.ts";
 import type { Match } from "../lib/answer.ts";
 import { createStore } from "../lib/store.ts";

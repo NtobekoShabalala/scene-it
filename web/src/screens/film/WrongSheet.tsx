@@ -1,5 +1,5 @@
 // "Wrong film?": takes the answer out of what was found. SceneIt keeps no clips, so that is all it can do by itself.
-import type { Film } from "../../data/films.ts";
+import type { Film } from "../../catalogue/films.ts";
 import { clockText } from "../../lib/format.ts";
 import type { Moment } from "../../lib/nav.ts";
 import { back } from "../../stage/stage.ts";

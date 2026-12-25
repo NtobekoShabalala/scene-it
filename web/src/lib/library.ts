@@ -1,6 +1,6 @@
 // What a person saved, and the playlists they sorted it into. A playlist made from a filter keeps that filter as its
 // rule and fills itself with matching films as they are saved. Pure; tested in library.test.ts.
-import { TITLES, isTitleId, titleOf, type Title, type TitleId } from "../data/films.ts";
+import { TITLES, isTitleId, titleOf, type Title, type TitleId } from "../catalogue/films.ts";
 
 export const LENGTHS = [
   { name: "Under 10 min", from: 0, below: 10 },

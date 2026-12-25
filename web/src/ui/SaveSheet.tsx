@@ -1,6 +1,6 @@
 // "Save to": the Watchlist and every playlist, with a checkbox beside each.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { titleOf, type TitleId } from "../data/films.ts";
+import { titleOf, type TitleId } from "../catalogue/films.ts";
 import { countText } from "../lib/format.ts";
 import { PLAYLIST_NAME_MAX, addedByRule, coversOf, directorOf, filmsIn, isSaved } from "../lib/library.ts";
 import { useStore } from "../lib/store.ts";

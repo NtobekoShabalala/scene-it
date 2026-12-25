@@ -1,5 +1,5 @@
 // Where to watch a film, free places first.
-import type { Film } from "../data/films.ts";
+import type { Film } from "../catalogue/films.ts";
 import { SERVICES, ServiceIcon } from "./ServiceIcon.tsx";
 import styles from "./StreamOn.module.css";
 

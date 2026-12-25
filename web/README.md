@@ -45,7 +45,7 @@ Expected: `# pass 51`, `# fail 0`, and no type errors.
 - The matcher runs on your Mac and a public website can't reach it. To let a website use a matcher,
   build it with the matcher's address: `VITE_MATCHER_URL=https://… npm run build`. The matcher must
   then allow that website (`--cors-origin`). Both local ports above are already allowed.
-- The sample clips' answers are in `src/data/samples.ts`. While `measured` is `false` they were
+- The sample clips' answers are in `src/catalogue/samples.ts`. While `measured` is `false` they were
   filled in by hand, and the app says "Example answer for now".
 
 ## Accounts are a preview
@@ -78,7 +78,7 @@ first. Work on another branch until it is ready.
 | `src/ui/` | shared pieces: buttons, sheets, rows, the tab bar, the glass |
 | `src/state/` | what the app remembers: the scan, finds, library, who is signed in |
 | `src/lib/` | plain functions without screens, most of them with tests |
-| `src/data/` | the films, their stills and the sample clips |
+| `src/catalogue/` | the films, their stills and the sample clips |
 | `src/api/` | calls to the matcher (`../docs/api.md`) |
 | `src/styles/` | colours, type and glass for the whole app; each part has its own `.module.css` |
 

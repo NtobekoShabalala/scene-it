@@ -1,6 +1,6 @@
 // The Watchlist: playlists on top, then every saved film with filters that can become a playlist.
 import { useState } from "react";
-import { titleOf } from "../../data/films.ts";
+import { titleOf } from "../../catalogue/films.ts";
 import { countText } from "../../lib/format.ts";
 import { fits, ruleName, savedFilms, type Library, type Rule } from "../../lib/library.ts";
 import { makePlaylist } from "../../state/library.ts";

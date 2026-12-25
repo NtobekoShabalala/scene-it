@@ -1,6 +1,6 @@
 // One playlist: its films, a pick for tonight, and for a director the films of theirs that aren't saved yet.
 import { useEffect, useRef, useState } from "react";
-import { TITLES, titleOf, type TitleId } from "../../data/films.ts";
+import { TITLES, titleOf, type TitleId } from "../../catalogue/films.ts";
 import { calm } from "../../lib/motion.ts";
 import { directorOf, filmsIn, isSaved, minutesIn, type Library, type Playlist } from "../../lib/library.ts";
 import { useStore } from "../../lib/store.ts";

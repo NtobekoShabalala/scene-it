@@ -1,7 +1,7 @@
 // What the matcher's answer (docs/api.md, ClipAnswer) means for the screens: a film, with or without the moment the
 // clip starts at, or nothing. A film that was only a runner-up is never named. Pure; tested in answer.test.ts.
 import type { ClipAnswer } from "../api/types.ts";
-import { isFilmId, type FilmId } from "../data/films.ts";
+import { isFilmId, type FilmId } from "../catalogue/films.ts";
 
 export interface Match {
   kind: "match";

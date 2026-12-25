@@ -4,7 +4,7 @@ import {
   EMPTY_LIBRARY, addPlaylist, addedByRule, coversOf, directorOf, filmsIn, fits, isSaved, minutesIn, removePlaylist, ruleName, save, savedFilms,
   setAuto, toLibrary, toggleIn, unsave, whereSaved, type Library,
 } from "./library.ts";
-import { titleOf } from "../data/films.ts";
+import { titleOf } from "../catalogue/films.ts";
 
 const THREE = (["one_week", "the_immigrant", "the_skeleton_dance"] as const).reduce<Library>((l, film, i) => save(l, film, i + 1), EMPTY_LIBRARY);
 const get = (l: Library, id: string) => {

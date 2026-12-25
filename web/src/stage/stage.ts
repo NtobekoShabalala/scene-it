@@ -2,7 +2,7 @@
 // as it was. This file decides which layers are there, runs the move between two of them, and keeps the browser's
 // history in step; Stage.tsx draws the layers.
 import { flushSync } from "react-dom";
-import type { FilmId, TitleId } from "../data/films.ts";
+import type { FilmId, TitleId } from "../catalogue/films.ts";
 import { calm } from "../lib/motion.ts";
 import { HOME, TABS, fromHash, pageKey, toHash, topPage, type Moment, type Nav, type Page, type Tab } from "../lib/nav.ts";
 import { createStore } from "../lib/store.ts";

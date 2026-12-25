@@ -1,7 +1,7 @@
 // "Our Catalogue": a globe of stills from the films SceneIt knows. Films that don't fit what was typed grow dim.
 import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { CATALOGUE, FILMS, lengthText, type Film } from "../../data/films.ts";
-import { STILLS, STILLS_PER_FILM, middleStill } from "../../data/stills.ts";
+import { CATALOGUE, FILMS, lengthText, type Film } from "../../catalogue/films.ts";
+import { STILLS, STILLS_PER_FILM, middleStill } from "../../catalogue/stills.ts";
 import { Globe } from "./globe.ts";
 import styles from "./GlobeOfStills.module.css";
 

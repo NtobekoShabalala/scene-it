@@ -588,7 +588,7 @@
     film without a start time. This closes the gap noted in MS-2.
   - **Online:** https://sceneit.ntobekoshabalala.com, built by Cloudflare from the branch `main`.
     Visitors scan sample clips; uploading needs the matcher and is only offered on the Mac.
-  - **Not real yet:** the sample answers in `web/src/data/samples.ts` are written by hand and marked
+  - **Not real yet:** the sample answers in `web/src/catalogue/samples.ts` are written by hand and marked
     "Example answer for now". Accounts are a preview that stays in the visitor's browser.
   - **Pictures in git (user's decision, 2026-12-25):** small, credited film stills for the web app.
 
@@ -599,7 +599,7 @@
 
 Other open points:
 - **Web app:** run the real matcher on the three sample clips and save its answers and stage times
-  in `web/src/data/samples.ts`; then real accounts.
+  in `web/src/catalogue/samples.ts`; then real accounts.
 - Found in P-1 (proposals, nothing built; none matters while the raw films have no flag):
   - `distort._probe_video_size` is a second copy of `video_size` and ignores the flag;
   - `media.frame_rate` still parses csv, which ffprobe 6.1.1 breaks on a flagged file;

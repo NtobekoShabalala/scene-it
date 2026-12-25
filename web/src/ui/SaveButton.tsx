@@ -1,5 +1,5 @@
 // Saving a film: the wide button on its page, and the small mark at the end of a row. Both open the playlists.
-import { titleOf, type TitleId } from "../data/films.ts";
+import { titleOf, type TitleId } from "../catalogue/films.ts";
 import { isSaved, whereSaved } from "../lib/library.ts";
 import { useStore } from "../lib/store.ts";
 import { library } from "../state/library.ts";

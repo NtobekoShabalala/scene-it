@@ -1,7 +1,7 @@
 // Who is signed in, and what they were about to do when an account was needed.
 import type { Session } from "../account/accounts.ts";
 import { previewAccounts } from "../account/preview.ts";
-import type { TitleId } from "../data/films.ts";
+import type { TitleId } from "../catalogue/films.ts";
 import type { Nav } from "../lib/nav.ts";
 import { createStore } from "../lib/store.ts";
 import { openLibraryOf } from "./library.ts";

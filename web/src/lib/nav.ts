@@ -1,6 +1,6 @@
 // Where someone is in the app: one of three tabs, with any number of pages open on top of it. The address after the #
 // says the same, so a page can be opened directly and the browser's back button works. Pure; tested in nav.test.ts.
-import { isFilmId, type FilmId } from "../data/films.ts";
+import { isFilmId, type FilmId } from "../catalogue/films.ts";
 
 export type Tab = "home" | "library" | "you";
 export const TABS: Tab[] = ["home", "library", "you"];

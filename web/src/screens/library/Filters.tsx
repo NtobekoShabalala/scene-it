@@ -1,6 +1,6 @@
 // Genre, director and length. They work together, and an option shows only when it would find something.
 import { useState, type ReactNode } from "react";
-import { titleOf, type TitleId } from "../../data/films.ts";
+import { titleOf, type TitleId } from "../../catalogue/films.ts";
 import { LENGTHS, fits, type Rule } from "../../lib/library.ts";
 import { RoundButton } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";

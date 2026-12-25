@@ -1,6 +1,6 @@
 // Follows one clip from its first stage to the answer, whoever reads it: the matcher, or a saved answer played back.
 import type { ClipAnswer, StageName } from "../api/types.ts";
-import type { Sample } from "../data/samples.ts";
+import type { Sample } from "../catalogue/samples.ts";
 
 export type Answer = Pick<ClipAnswer, "fused">;
 export type Reader = (onStage: (stage: StageName) => void, signal: AbortSignal) => Promise<Answer>;

@@ -1,6 +1,6 @@
 // A made-up video app that plays a sample clip, so the pop-up has something to watch. A website can't record another
 // app's screen; a phone app can.
-import type { Sample } from "../../data/samples.ts";
+import type { Sample } from "../../catalogue/samples.ts";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import styles from "./VideoApp.module.css";
 

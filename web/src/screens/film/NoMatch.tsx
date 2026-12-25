@@ -1,5 +1,5 @@
 // No film came close enough. SceneIt says so instead of guessing.
-import { FILMS } from "../../data/films.ts";
+import { FILMS } from "../../catalogue/films.ts";
 import { back, clearStack, openSearch } from "../../stage/stage.ts";
 import { Button, RoundButton } from "../../ui/Button.tsx";
 import { Row, RowCard } from "../../ui/Rows.tsx";

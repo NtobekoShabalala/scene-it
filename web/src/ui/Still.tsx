@@ -1,5 +1,5 @@
 // A film's picture. `data-pic` lets it grow into the film's page.
-import { stillUrl, type TitleId } from "../data/films.ts";
+import { stillUrl, type TitleId } from "../catalogue/films.ts";
 import styles from "./Still.module.css";
 
 interface Props {

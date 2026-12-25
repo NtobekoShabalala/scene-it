@@ -1,5 +1,5 @@
 // What someone keeps coming back to, in one plain sentence. It follows the films they saved. Pure; tested in taste.test.ts.
-import { WATCH_NEXT, titleOf, type Title, type TitleId } from "../data/films.ts";
+import { WATCH_NEXT, titleOf, type Title, type TitleId } from "../catalogue/films.ts";
 
 /** Saved films before that sentence means anything. */
 export const ENOUGH = 5;

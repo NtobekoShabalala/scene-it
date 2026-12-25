@@ -1,5 +1,5 @@
 // Every film found on this device, by day.
-import { titleOf } from "../../data/films.ts";
+import { titleOf } from "../../catalogue/films.ts";
 import { dateText, dayGroup, daysAgo, timeText } from "../../lib/format.ts";
 import { openFilm } from "../../stage/stage.ts";
 import type { Find } from "../../state/finds.ts";

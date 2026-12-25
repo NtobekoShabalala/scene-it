@@ -1,5 +1,5 @@
 // The signed-in person's library. Kept on this device under their id until a service keeps it with their account.
-import type { TitleId } from "../data/films.ts";
+import type { TitleId } from "../catalogue/films.ts";
 import { readDevice, writeDevice } from "../lib/device.ts";
 import * as lib from "../lib/library.ts";
 import { createStore } from "../lib/store.ts";

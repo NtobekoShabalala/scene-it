@@ -1,5 +1,5 @@
 // Search inside the Library: every film saved or found, and every playlist. Pure; tested in search.test.ts.
-import { TITLES, titleOf, type TitleId } from "../../data/films.ts";
+import { TITLES, titleOf, type TitleId } from "../../catalogue/films.ts";
 import type { Library, Playlist } from "../../lib/library.ts";
 
 export interface FilmHit {

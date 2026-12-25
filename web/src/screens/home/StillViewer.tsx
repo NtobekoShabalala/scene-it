@@ -1,7 +1,7 @@
 // A still from the globe, opened: it springs out of the place it had there, with what film it is from and how to watch it.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { CATALOGUE, lengthText } from "../../data/films.ts";
-import { STILLS, sheetPosition, sheetUrl } from "../../data/stills.ts";
+import { CATALOGUE, lengthText } from "../../catalogue/films.ts";
+import { STILLS, sheetPosition, sheetUrl } from "../../catalogue/stills.ts";
 import { Spring, calm, eachFrame } from "../../lib/motion.ts";
 import { RoundButton } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";

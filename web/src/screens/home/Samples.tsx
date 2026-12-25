@@ -1,5 +1,5 @@
 // Sample clips to try, as pictures with a play sign.
-import { SAMPLES, type Sample } from "../../data/samples.ts";
+import { SAMPLES, type Sample } from "../../catalogue/samples.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import styles from "./Samples.module.css";
 

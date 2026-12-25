@@ -1,6 +1,6 @@
 // A film's page. Opened from a find, it also shows where the clip starts, and lets people say the answer is wrong.
 import { useRef, useState, type RefObject } from "react";
-import { CATALOGUE, heroUrl, lengthText, titleOf, type Film, type FilmId } from "../../data/films.ts";
+import { CATALOGUE, heroUrl, lengthText, titleOf, type Film, type FilmId } from "../../catalogue/films.ts";
 import { clockText } from "../../lib/format.ts";
 import { calm } from "../../lib/motion.ts";
 import type { Moment } from "../../lib/nav.ts";
