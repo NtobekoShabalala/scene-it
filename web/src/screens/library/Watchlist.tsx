@@ -3,9 +3,12 @@ import { useState } from "react";
 import { titleOf } from "../../catalogue/films.ts";
 import { countText } from "../../lib/format.ts";
 import { fits, ruleName, savedFilms, type Library, type Rule } from "../../lib/library.ts";
+import { useStore } from "../../lib/store.ts";
+import { keeping } from "../../state/keeping.ts";
 import { makePlaylist } from "../../state/library.ts";
 import { TextButton } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { Opening } from "../../ui/Opening.tsx";
 import { NameForm } from "../../ui/SaveSheet.tsx";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { Empty } from "./Empty.tsx";
@@ -17,8 +20,10 @@ import styles from "./Watchlist.module.css";
 export function Watchlist({ library }: { library: Library }) {
   const [rule, setRule] = useState<Rule>({});
   const [naming, setNaming] = useState(false);
+  const opening = useStore(keeping) === "opening";
   const saved = savedFilms(library);
   if (saved.length === 0 && library.playlists.length === 0) {
+    if (opening) return <Opening />;
     return <Empty icon="save" title="Nothing saved yet" text="Save a film when you find it, and it waits here until you watch it." />;
   }
   const filtered = Object.keys(rule).length > 0;

@@ -17,6 +17,14 @@ function people(): Person[] {
   return Array.isArray(kept) ? (kept as Person[]) : [];
 }
 
+/** Takes everyone out of this device, and says who they were. */
+export function endPreview(): string[] {
+  const everyone = people().map((p) => p.id);
+  writeDevice(PEOPLE_KEY, null);
+  writeDevice(HERE_KEY, null);
+  return everyone;
+}
+
 export function previewAccounts(): Accounts {
   const listeners = new Set<(session: Session) => void>();
   let session: Session = { person: people().find((p) => p.id === readDevice(HERE_KEY)) ?? null, choosing: false };
@@ -33,11 +41,14 @@ export function previewAccounts(): Accounts {
 
   return {
     preview: true,
+    drawer: null,
     watch: (listener) => {
       listeners.add(listener);
       listener(session);
       return () => listeners.delete(listener);
     },
+    hasGoogle: async () => true,
+    known: async (email) => find(email) !== null,
     google: async () => {
       await pause();
       throw new Refused("no_google");
@@ -52,6 +63,7 @@ export function previewAccounts(): Accounts {
       await pause();
       if (find(email)) throw new Refused("taken");
       joining = { id: tidy(email), name: name.trim(), email: tidy(email) };
+      return true;
     },
     send: pause,
     check: async (what, email, code) => {
@@ -61,10 +73,14 @@ export function previewAccounts(): Accounts {
       if (what === "confirm") keep(person);
       tell({ person, choosing: what === "reset" });
     },
+    follow: async () => {
+      throw new Refused("stale");
+    },
     choose: async () => {
       await pause();
       tell({ ...session, choosing: false });
     },
+    keepPassword: () => tell({ ...session, choosing: false }),
     rename: async (name) => {
       if (!session.person) return;
       const person = { ...session.person, name: name.trim() };

@@ -3,15 +3,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NAME_MAX, inWords, whyOf, type Person } from "../../account/accounts.ts";
 import { countText } from "../../lib/format.ts";
 import { useStore } from "../../lib/store.ts";
-import { finds } from "../../state/finds.ts";
-import { forgetLibraryOf, library } from "../../state/library.ts";
-import { accounts } from "../../state/session.ts";
+import { keeping } from "../../state/keeping.ts";
+import { library } from "../../state/library.ts";
+import { accounts, eraseAccount, signOut } from "../../state/session.ts";
 import { Button, RoundButton } from "../../ui/Button.tsx";
 import { Field, Wrong } from "../../ui/Field.tsx";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { Sheet } from "../../ui/Sheet.tsx";
 import styles from "./AccountSheet.module.css";
 import { keptText } from "./MyPage.tsx";
+import { PrivacyLink } from "./PrivacyLink.tsx";
 
 type View = "account" | "name" | "delete";
 
@@ -55,7 +56,30 @@ function NameView({ person, onDone }: { person: Person; onDone: () => void }) {
   );
 }
 
-function DeleteView({ person, loss, onKeep, onGone }: { person: Person; loss: string; onKeep: () => void; onGone: () => void }) {
+/** Leaves once everything is in the account. */
+function SignOutItem() {
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState<string | null>(null);
+  const leave = async () => {
+    if (busy) return;
+    setBusy(true);
+    setWrong(null);
+    try {
+      await signOut();
+    } catch (thrown) {
+      setWrong(inWords(whyOf(thrown)));
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <Item icon="leave" label={busy ? "Signing out…" : "Sign out"} note="Your films stay in your account" onPress={() => void leave()} />
+      <Wrong text={wrong} />
+    </>
+  );
+}
+
+function DeleteView({ loss, onKeep, onGone }: { loss: string; onKeep: () => void; onGone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<string | null>(null);
   const erase = async () => {
@@ -63,9 +87,7 @@ function DeleteView({ person, loss, onKeep, onGone }: { person: Person; loss: st
     setBusy(true);
     setWrong(null);
     try {
-      await accounts.erase();
-      forgetLibraryOf(person.id);
-      finds.set([]);
+      await eraseAccount();
       onGone();
     } catch (thrown) {
       setWrong(inWords(whyOf(thrown)));
@@ -96,6 +118,7 @@ interface Props {
 export function AccountSheet({ person, open, onClose, onDeleted }: Props) {
   const [view, setView] = useState<View>("account");
   const mine = useStore(library);
+  const waiting = useStore(keeping) === "waiting";
   const [films, playlists] = [Object.keys(mine.saved).length, mine.playlists.length];
   useEffect(() => {
     if (open) setView("account");
@@ -115,14 +138,18 @@ export function AccountSheet({ person, open, onClose, onDeleted }: Props) {
           </div>
           <RoundButton icon="close" label="Close" onClick={onClose} />
         </header>
-        <p className={`t15 ${styles.kept}`}><Icon name="check" size={20} weight={2.4} color="var(--mint)" />{keptText(films, playlists)}</p>
+        <p className={`t15 ${styles.kept}`}>
+          <Icon name={waiting ? "clock" : "check"} size={20} weight={2.4} color="var(--mint)" />
+          {waiting ? "Your last changes are safe on this device. They go to your account once it can be reached." : keptText(films, playlists)}
+        </p>
         <Item icon="pen" label="Change your first name" note="It is the name on your tab" leads onPress={() => setView("name")} />
-        <Item icon="leave" label="Sign out" note="Your films stay in your account" onPress={() => { onClose(); void accounts.signOut(); }} />
+        <SignOutItem />
         <Item icon="bin" label="Delete my account" red leads onPress={() => setView("delete")} />
+        <PrivacyLink />
       </>
     ),
     name: <NameView person={person} onDone={toAccount} />,
-    delete: <DeleteView person={person} loss={loss} onKeep={toAccount} onGone={() => { onClose(); onDeleted(); }} />,
+    delete: <DeleteView loss={loss} onKeep={toAccount} onGone={() => { onClose(); onDeleted(); }} />,
   };
   return <Sheet open={open} label="Account" onClose={onClose}>{views[view]}</Sheet>;
 }

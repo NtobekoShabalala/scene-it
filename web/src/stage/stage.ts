@@ -6,7 +6,7 @@ import type { FilmId, TitleId } from "../catalogue/films.ts";
 import { calm } from "../lib/motion.ts";
 import { HOME, TABS, fromHash, pageKey, toHash, topPage, type Moment, type Nav, type Page, type Tab } from "../lib/nav.ts";
 import { createStore } from "../lib/store.ts";
-import { gate, session } from "../state/session.ts";
+import { came, gate, session } from "../state/session.ts";
 import { aside, deeper, fade, grow, nearer, shrink, slide, type Move } from "./moves.ts";
 
 export interface View {
@@ -17,11 +17,13 @@ export interface View {
   closing: Page[];
 }
 
+const YOU: Nav = { tab: "you", stack: [] };
+
 /** The library needs an account, also when it is opened by its address. */
 function allowed(nav: Nav): Nav {
   if (nav.tab !== "library" || session.get().person) return nav;
   gate.set({ to: "library" });
-  return { tab: "you", stack: [] };
+  return YOU;
 }
 
 interface Kept { i: number; nav: Nav }
@@ -33,7 +35,9 @@ function kept(): Kept | null {
 
 const first = kept();
 let index = first?.i ?? 0;
-export const view = createStore<View>({ nav: allowed(first?.nav ?? fromHash(window.location.hash)), leaving: null, closing: [] });
+// Someone who followed a link from an email, or comes back from Google, goes on where their account is.
+export const view = createStore<View>({ nav: came ? YOU : allowed(first?.nav ?? fromHash(window.location.hash)), leaving: null, closing: [] });
+if (view.get().nav.tab !== "you") gate.set(null);
 
 const layers = new Map<string, HTMLElement>();
 /** Where each page was opened from: its small picture, and what was pressed. */
@@ -233,10 +237,9 @@ export function clearStack(): void {
 
 export function askToSignIn(film: TitleId): void {
   gate.set({ to: "film", film, from: view.get().nav });
-  const you: Nav = { tab: "you", stack: [] };
   if (layerOf(view.get().nav) === "you") return;
-  record(you, "push");
-  show(you, (a, b) => slide(a, b, 1));
+  record(YOU, "push");
+  show(YOU, (a, b) => slide(a, b, 1));
 }
 
 /** The move to make once the browser has gone back past the sign-in page. */
@@ -265,8 +268,17 @@ export function leaveDoor(pic: HTMLElement | null): void {
 
 /** Someone signed out: the library's pages in the history are no longer theirs to see. */
 export function onSignedOut(): void {
-  record({ tab: "you", stack: [] }, "replace");
+  record(YOU, "replace");
 }
+
+// Signed out somewhere else, or the account is gone: the library can't stay open.
+session.subscribe(() => {
+  const { nav } = view.get();
+  if (session.get().person || nav.tab !== "library") return;
+  const door = allowed(nav);
+  record(door, "replace");
+  travel(door);
+});
 
 window.addEventListener("popstate", () => {
   const to = kept();

@@ -27,8 +27,11 @@
   font-weight: 600;
 }
 
-.page .taste {
+.note {
   margin-top: 16px;
+}
+
+.page .taste {
   padding: 24px 20px;
   border-radius: 36px;
   background: var(--hero);

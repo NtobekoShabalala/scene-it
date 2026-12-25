@@ -173,6 +173,7 @@
 }
 
 .title {
+  min-height: 26px;
   display: flex;
   align-items: center;
   gap: 10px;

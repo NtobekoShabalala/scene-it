@@ -1,8 +1,11 @@
-// Every film found on this device, by day.
+// Every film that was found, by day.
 import { titleOf } from "../../catalogue/films.ts";
 import { dateText, dayGroup, daysAgo, timeText } from "../../lib/format.ts";
+import { useStore } from "../../lib/store.ts";
 import { openFilm } from "../../stage/stage.ts";
-import type { Find } from "../../state/finds.ts";
+import { keeping } from "../../state/keeping.ts";
+import { Opening } from "../../ui/Opening.tsx";
+import type { Find } from "../../lib/finds.ts";
 import { SaveMark } from "../../ui/SaveButton.tsx";
 import { StartsAt } from "../../ui/StartsAt.tsx";
 import { Still } from "../../ui/Still.tsx";
@@ -19,6 +22,8 @@ function groups(finds: Find[], now: number): [name: string, finds: Find[]][] {
 }
 
 export function History({ finds }: { finds: Find[] }) {
+  const opening = useStore(keeping) === "opening";
+  if (finds.length === 0 && opening) return <Opening />;
   if (finds.length === 0) return <Empty icon="history" title="Nothing found yet" text="Every film SceneIt finds for you is kept here." />;
   const now = Date.now();
   return groups(finds, now).map(([name, group]) => (

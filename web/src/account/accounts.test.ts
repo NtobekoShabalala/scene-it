@@ -16,8 +16,9 @@ test("what is wrong is said in words, and nothing when nothing is", () => {
   assert.equal(trouble.newPassword("12345678"), null);
   assert.equal(trouble.newPassword("x".repeat(PASSWORD_MAX + 1)), "Use 72 characters or fewer.");
   assert.equal(trouble.password("short"), null, "an old password may have had other rules");
-  assert.equal(trouble.code("12345"), "Type the 6 digits from the email.");
+  assert.equal(trouble.code("12345"), "Type the whole code from the email.");
   assert.equal(trouble.code("123456"), null);
+  assert.equal(trouble.code("12345678"), null, "the service can be set to longer codes");
 });
 
 test("a refusal keeps its reason, and anything else gets plain words", () => {

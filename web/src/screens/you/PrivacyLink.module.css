@@ -1,0 +1,9 @@
+.link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  height: 44px;
+  margin: 0 auto;
+  padding: 0 12px;
+}

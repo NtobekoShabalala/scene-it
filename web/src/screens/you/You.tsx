@@ -5,7 +5,7 @@ import { GLIDE, calm } from "../../lib/motion.ts";
 import { useStore } from "../../lib/store.ts";
 import { layerOf, leaveDoor, onSignedOut, view } from "../../stage/stage.ts";
 import { saveFilm } from "../../state/library.ts";
-import { gate, session } from "../../state/session.ts";
+import { askForGoogle, gate, note, session } from "../../state/session.ts";
 import { AccountSheet } from "./AccountSheet.tsx";
 import { Door } from "./Door.tsx";
 import { MyPage } from "./MyPage.tsx";
@@ -74,8 +74,11 @@ export function You() {
   const { nav } = useStore(view);
   const here = layerOf(nav) === "you";
   useEffect(() => {
-    if (here) return;
-    const timer = window.setTimeout(() => setSaid(null), AWAY_MS);
+    if (here) {
+      if (!inside) askForGoogle();
+      return;
+    }
+    const timer = window.setTimeout(() => { setSaid(null); note.set(null); }, AWAY_MS);
     return () => window.clearTimeout(timer);
   }, [here]);
 

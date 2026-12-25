@@ -3,7 +3,7 @@ import { titleOf } from "../../catalogue/films.ts";
 import { countText, dayGroup, dateText, daysAgo } from "../../lib/format.ts";
 import { coversOf, type Library } from "../../lib/library.ts";
 import { openPlaylist, openSearch } from "../../stage/stage.ts";
-import type { Find } from "../../state/finds.ts";
+import type { Find } from "../../lib/finds.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Cover } from "../../ui/Still.tsx";

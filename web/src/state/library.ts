@@ -1,31 +1,9 @@
-// The signed-in person's library. Kept on this device under their id until a service keeps it with their account.
+// The signed-in person's library: what they saved, and their playlists. Where it is kept is up to keeping.ts.
 import type { TitleId } from "../catalogue/films.ts";
-import { readDevice, writeDevice } from "../lib/device.ts";
 import * as lib from "../lib/library.ts";
 import { createStore } from "../lib/store.ts";
 
-const keyOf = (person: string) => `sceneit.library.v1.${person}`;
-
 export const library = createStore<lib.Library>(lib.EMPTY_LIBRARY);
-let owner: string | null = null;
-
-/** Opens someone's library, or puts it away when nobody is signed in. */
-export function openLibraryOf(person: string | null): void {
-  if (person === owner) return;
-  owner = null;
-  library.set(person ? lib.toLibrary(readDevice(keyOf(person))) : lib.EMPTY_LIBRARY);
-  owner = person;
-}
-
-/** Deletes someone's library from this device for good. */
-export function forgetLibraryOf(person: string): void {
-  if (owner === person) openLibraryOf(null);
-  writeDevice(keyOf(person), null);
-}
-
-library.subscribe(() => {
-  if (owner) writeDevice(keyOf(owner), library.get());
-});
 
 export const saveFilm = (film: TitleId) => library.set((l) => lib.save(l, film, Date.now()));
 export const unsaveFilm = (film: TitleId) => library.set((l) => lib.unsave(l, film));

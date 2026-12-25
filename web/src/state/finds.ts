@@ -1,34 +1,16 @@
-// The films that clips turned out to be from: "Recently found" and the Library's History. Kept on this device.
-import { isFilmId, type FilmId } from "../catalogue/films.ts";
-import { readDevice, writeDevice } from "../lib/device.ts";
+// The films that clips turned out to be from: "Recently found" and the Library's History. Where they are kept is up to
+// keeping.ts.
 import type { Match } from "../lib/answer.ts";
+import { MOST_FINDS, type Find } from "../lib/finds.ts";
 import { createStore } from "../lib/store.ts";
 
-const KEY = "sceneit.finds.v1";
-const MOST = 60;
-
-export interface Find {
-  id: string;
-  /** When it was found. */
-  at: number;
-  film: FilmId;
-  startS: number | null;
-}
-
-function stored(): Find[] {
-  const raw = readDevice(KEY);
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((f) => f && typeof f.id === "string" && typeof f.at === "number" && isFilmId(f.film)) as Find[];
-}
-
 /** Newest first. */
-export const finds = createStore<Find[]>(stored());
-finds.subscribe(() => writeDevice(KEY, finds.get()));
+export const finds = createStore<Find[]>([]);
 
 export function addFind(match: Match): Find {
   const at = Date.now();
   const find: Find = { id: `${at.toString(36)}-${match.film}`, at, film: match.film, startS: match.startS };
-  finds.set((was) => [find, ...was].slice(0, MOST));
+  finds.set((was) => [find, ...was].slice(0, MOST_FINDS));
   return find;
 }
 

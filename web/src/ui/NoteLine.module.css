@@ -1,0 +1,20 @@
+.note {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 14px 18px;
+  border-radius: 24px;
+  background: rgba(244, 117, 108, 0.12);
+}
+
+.note[data-good] {
+  background: var(--hero);
+}
+
+.note svg {
+  color: var(--red);
+}
+
+.note[data-good] svg {
+  color: var(--mint);
+}

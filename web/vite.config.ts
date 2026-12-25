@@ -1,4 +1,6 @@
-import { defineConfig } from "vite";
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
@@ -6,9 +8,28 @@ import { VitePWA } from "vite-plugin-pwa";
 const DEV_PORT = 5173;
 const PREVIEW_PORT = 4173;
 
-export default defineConfig({
+/** The pages may only talk to the app itself and to where accounts are kept, and that address is a setting. */
+function onlyOurs(mode: string): Plugin {
+  const place = " %VITE_SUPABASE_URL%";
+  let file = "";
+  return {
+    name: "only-ours",
+    apply: "build",
+    configResolved({ root, build }) {
+      file = resolve(root, build.outDir, "_headers");
+    },
+    closeBundle() {
+      const { VITE_SUPABASE_URL: service } = loadEnv(mode, process.cwd());
+      writeFileSync(file, readFileSync(file, "utf8").replace(place, service ? ` ${new URL(service).origin}` : ""));
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  build: { rollupOptions: { input: ["index.html", "privacy.html"] } },
   plugins: [
     react(),
+    onlyOurs(mode),
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icons/favicon.svg", "icons/apple-touch-icon.png", "fonts/*.woff2"],
@@ -31,9 +52,10 @@ export default defineConfig({
         // The app and its pictures are cached, so a second visit opens at once. Matcher calls go to another origin and are never cached.
         globPatterns: ["**/*.{js,css,html,svg,png,webp,woff2}"],
         navigateFallback: "index.html",
+        navigateFallbackDenylist: [/^\/privacy/],
       },
     }),
   ],
   server: { host: "127.0.0.1", port: DEV_PORT, strictPort: true },
   preview: { host: "127.0.0.1", port: PREVIEW_PORT, strictPort: true },
-});
+}));

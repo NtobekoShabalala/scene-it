@@ -5,8 +5,12 @@ import { countText } from "../../lib/format.ts";
 import { savedFilms } from "../../lib/library.ts";
 import { useStore } from "../../lib/store.ts";
 import { ENOUGH, tasteOf, watchNext, type Taste } from "../../lib/taste.ts";
+import { keeping } from "../../state/keeping.ts";
 import { library } from "../../state/library.ts";
+import { note as openNote } from "../../state/session.ts";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
+import { NoteLine } from "../../ui/NoteLine.tsx";
+import { Opening } from "../../ui/Opening.tsx";
 import { SaveMark } from "../../ui/SaveButton.tsx";
 import { Cover, Still } from "../../ui/Still.tsx";
 import styles from "./MyPage.module.css";
@@ -65,6 +69,8 @@ function Suggestion({ film, why, large }: (typeof WATCH_NEXT)[number] & { film: 
 
 export function MyPage({ person, onAccount }: { person: Person; onAccount: () => void }) {
   const saved = savedFilms(useStore(library));
+  const opening = useStore(keeping) === "opening" && saved.length === 0;
+  const note = useStore(openNote);
   const taste = tasteOf(saved);
   const [first, ...others] = watchNext(saved);
   return (
@@ -74,7 +80,8 @@ export function MyPage({ person, onAccount }: { person: Person; onAccount: () =>
           <h1 className="t34 clip-text">{person.name}</h1>
           <button type="button" className={`glass ${styles.account}`} onClick={onAccount}><Icon name="tune" size={20} />Account</button>
         </header>
-        {taste ? <TasteCard taste={taste} /> : <EarlyCard saved={saved} />}
+        <div className={styles.note}><NoteLine note={note} /></div>
+        {opening ? <Opening /> : taste ? <TasteCard taste={taste} /> : <EarlyCard saved={saved} />}
         <div className={styles.next}>
           <h2 className="t20">Watch next</h2>
           <p className="t15 muted">{saved.length ? "Based on your Watchlist" : "Based on the films SceneIt knows"}</p>

@@ -12,7 +12,9 @@ export interface Person {
 export type Mail = "confirm" | "reset";
 
 /** Why someone wasn't let in, where they can do something about it. */
-export type Why = "wrong" | "taken" | "stale" | "weak" | "often" | "offline" | "no_google" | "other";
+export type Why =
+  | "wrong" | "unconfirmed" | "taken" | "stale" | "weak" | "same" | "address" | "unreached" | "often" | "offline" | "closed"
+  | "unsaved" | "no_google" | "other";
 
 export class Refused extends Error {
   readonly why: Why;
@@ -20,6 +22,17 @@ export class Refused extends Error {
     super(why);
     this.why = why;
   }
+}
+
+/** The account's library was changed on another device since it was last read here. */
+export class Overtaken extends Error {}
+
+/** Where the library of whoever is signed in is kept. */
+export interface Drawer {
+  /** Null when nothing was kept for them yet. */
+  load: (owner: string) => Promise<{ data: unknown; version: number } | null>;
+  /** Saves over `version`, the one it was read at (0 when there was none), and hands back the new one. Throws Overtaken. */
+  store: (owner: string, data: object, version: number) => Promise<number>;
 }
 
 export interface Session {
@@ -31,17 +44,28 @@ export interface Session {
 export interface Accounts {
   /** True when nothing leaves this device and no email is sent. The sign-in screen says so. */
   preview: boolean;
+  /** Keeps libraries with the account. Null when they stay on this device. */
+  drawer: Drawer | null;
   /** Tells who is signed in, now and whenever that changes. */
   watch: (listener: (session: Session) => void) => () => void;
+  /** Whether people can continue with Google. */
+  hasGoogle: () => Promise<boolean>;
+  /** Whether an address has an account already. Rejects when that can't be found out right now. */
+  known: (email: string) => Promise<boolean>;
   // Each of these says no with a Refused.
+  /** Goes to Google, which sends people back signed in. */
   google: () => Promise<void>;
   enter: (email: string, password: string) => Promise<void>;
-  /** Makes an account and emails a code to confirm the address. */
-  join: (name: string, email: string, password: string) => Promise<void>;
+  /** Makes an account. True when the address has to be confirmed first, with the code that was emailed there. */
+  join: (name: string, email: string, password: string) => Promise<boolean>;
   send: (what: Mail, email: string) => Promise<void>;
   /** Signs in with the code from that email. */
   check: (what: Mail, email: string, code: string) => Promise<void>;
+  /** Signs in with what the link in that email carried, on any device. */
+  follow: (what: Mail, token: string) => Promise<void>;
   choose: (password: string) => Promise<void>;
+  /** They'd rather keep the password they have. */
+  keepPassword: () => void;
   rename: (name: string) => Promise<void>;
   signOut: () => Promise<void>;
   /** Deletes the account and everything in it. */
@@ -50,7 +74,9 @@ export interface Accounts {
 
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 72;
-export const CODE_LENGTH = 6;
+/** The service can be set to longer codes, and doesn't say so beforehand. */
+export const CODE_LENGTHS = [6, 8, 10];
+export const CODE_MIN = CODE_LENGTHS[0];
 export const NAME_MAX = 30;
 /** Seconds before another email can be asked for. */
 export const SEND_AGAIN_S = 60;
@@ -69,17 +95,23 @@ export const trouble = {
   password: (password: string) => (password ? null : "Type your password."),
   newPassword: (password: string) =>
     password.length < PASSWORD_MIN ? `Use ${PASSWORD_MIN} characters or more.` : password.length > PASSWORD_MAX ? `Use ${PASSWORD_MAX} characters or fewer.` : null,
-  code: (code: string) => (code.length < CODE_LENGTH ? `Type the ${CODE_LENGTH} digits from the email.` : null),
+  code: (code: string) => (code.length < CODE_MIN ? "Type the whole code from the email." : null),
 };
 
 const WORDS: Record<Why, string> = {
   // The two cases aren't told apart, so a stranger can't try addresses here.
   wrong: "That address and password don’t go together.",
+  unconfirmed: "Your address isn’t confirmed yet. We can send you a new code for that.",
   taken: "There is an account with this address already.",
   stale: "That code isn’t right, or it is too old. Check it, or ask for a new one.",
   weak: "That password is too easy to guess. Try a longer one.",
+  same: "That is the password you have already. Choose another one.",
+  address: "We can’t send anything to that address. Check it for typing mistakes.",
+  unreached: "We can’t send emails to this address yet, so it can’t be used for an account.",
   often: "That was a lot of tries. Wait a minute, then try again.",
   offline: "We can’t reach your account right now. Check your connection, then try again.",
+  closed: "New accounts can’t be made right now.",
+  unsaved: "Your last changes aren’t in your account yet, so you’re still signed in. Try again when you’re connected.",
   no_google: "Google isn’t connected in this preview. Use an email address for now.",
   other: "That didn’t work. Try again in a moment.",
 };
