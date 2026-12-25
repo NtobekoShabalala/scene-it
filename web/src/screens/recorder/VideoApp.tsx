@@ -1,6 +1,7 @@
 // A made-up video app that plays a sample clip, so the pop-up has something to watch. A website can't record another
 // app's screen; a phone app can.
 import type { Sample } from "../../catalogue/samples.ts";
+import { ClipPicture } from "../../ui/ClipPicture.tsx";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import styles from "./VideoApp.module.css";
 
@@ -20,11 +21,7 @@ export function VideoApp({ sample, playing, quiet }: { sample: Sample; playing: 
           </span>
         </div>
         <div className={styles.video} style={{ aspectRatio: sample.ratio }}>
-          {sample.video ? (
-            <video src={sample.video} poster={sample.thumb} muted loop playsInline autoPlay />
-          ) : (
-            <img src={sample.thumb} alt="" className={styles.still} />
-          )}
+          <ClipPicture thumb={sample.thumb} video={sample.video} still={styles.still} />
         </div>
       </div>
       <div className={styles.counts}>

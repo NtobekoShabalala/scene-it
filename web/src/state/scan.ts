@@ -13,6 +13,8 @@ import { clearStack } from "../stage/stage.ts";
 export interface Clip {
   thumb: string | null;
   seconds: number | null;
+  /** Where the clip can be played from, if it can. */
+  video?: string | null;
 }
 
 export type Scan =
@@ -60,7 +62,7 @@ async function start(clip: Clip, read: Reader, facts: ClipFacts, again: () => vo
 }
 
 export function scanSample(sample: Sample): void {
-  void start({ thumb: sample.thumb, seconds: sample.seconds }, replay(sample), {}, () => scanSample(sample));
+  void start({ thumb: sample.thumb, seconds: sample.seconds, video: sample.video }, replay(sample), {}, () => scanSample(sample));
 }
 
 export async function scanFile(file: File): Promise<void> {

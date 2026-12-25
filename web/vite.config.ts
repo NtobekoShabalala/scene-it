@@ -8,7 +8,7 @@ import { VitePWA } from "vite-plugin-pwa";
 const DEV_PORT = 5173;
 const PREVIEW_PORT = 4173;
 
-/** The pages may only talk to the app itself and to where accounts are kept, and that address is a setting. */
+/** The pages may only talk to the app itself and to where accounts and clips are kept, and that address is a setting. */
 function onlyOurs(mode: string): Plugin {
   const place = " %VITE_SUPABASE_URL%";
   let file = "";
@@ -20,7 +20,7 @@ function onlyOurs(mode: string): Plugin {
     },
     closeBundle() {
       const { VITE_SUPABASE_URL: service } = loadEnv(mode, process.cwd());
-      writeFileSync(file, readFileSync(file, "utf8").replace(place, service ? ` ${new URL(service).origin}` : ""));
+      writeFileSync(file, readFileSync(file, "utf8").replaceAll(place, service ? ` ${new URL(service).origin}` : ""));
     },
   };
 }

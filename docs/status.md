@@ -615,6 +615,9 @@
   - **Middle run of five:** 610, 958 and 341 ms, and those are played back. The Mac was in use: a second round of the
     first two clips gave 2,376 and 1,031 ms, and the slowest single run took 5.2 s. Not a measure of the usual speed.
   - Three clean clips are a demo, not an evaluation: no recall follows from them.
+  - **They play:** small copies without sound are kept in Supabase's public folder `clips`, not in git.
+  - **The matcher online (user's decision, 2026-12-25): not now.** Measured for it: 220 MB of memory and 1 to 6 s of
+    processor time per clip, which a free Vercel account would allow.
 
 ## Next
 1. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the

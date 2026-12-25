@@ -48,6 +48,10 @@ Expected: `# pass 90`, `# fail 0`, and no type errors.
 - The sample clips' answers are in `src/catalogue/samples.ts`. The matcher gave them on 2026-12-25: a single scene
   of One Week, an edit of three scenes of Tears of Steel, and Gertie the Dinosaur, which isn't in the catalogue.
   The app keeps each working phrase on the screen for about a second, so a scan looks slower than the matcher is.
+- The clips play while they are scanned. They are kept in Supabase, in the public folder `clips` (Storage), because
+  videos don't go into git: `one-week-1.mp4`, `tears-of-steel-1.mp4` and `gertie-1.mp4`, small and without sound.
+  When a clip can't be played, its picture stays. To change one, add it under a new number and use that name in
+  `samples.ts`: browsers keep the old one for a while.
 - To ask the matcher again, run `.venv/bin/python data/samples/measure.py` on the Mac, from the project's folder.
   The clips and that script are in `data/`, so they are not in git. Copy what `answers.json` says into `samples.ts`.
 

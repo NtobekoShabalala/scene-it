@@ -6,6 +6,7 @@ import { openFilm, openNoMatch } from "../../stage/stage.ts";
 import { addFind } from "../../state/finds.ts";
 import { restScan, scan, type Scan } from "../../state/scan.ts";
 import { RoundButton } from "../../ui/Button.tsx";
+import { ClipPicture } from "../../ui/ClipPicture.tsx";
 import { Phrase } from "../../ui/Phrase.tsx";
 import { phraseFor } from "./phrases.ts";
 import styles from "./Scanning.module.css";
@@ -28,7 +29,7 @@ export function ScanWords({ now }: { now: Busy }) {
 }
 
 export function Scanning({ now }: { now: Busy }) {
-  const thumb = useRef<HTMLImageElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     if (now.k !== "done") return;
@@ -44,7 +45,9 @@ export function Scanning({ now }: { now: Busy }) {
     <section aria-label="Searching" className={styles.scanning}>
       <RoundButton icon="close" label="Cancel" className={styles.cancel} onClick={restScan} />
       <div className={styles.clip}>
-        {now.clip.thumb && <img ref={thumb} data-pic src={now.clip.thumb} alt="The first picture of your clip" />}
+        {now.clip.thumb && (
+          <ClipPicture ref={thumb} thumb={now.clip.thumb} video={now.clip.video} playing={now.k !== "done"} className={styles.picture} alt="The first picture of your clip" />
+        )}
         <div>
           <p className="t15 w6">Your clip</p>
           {now.clip.seconds !== null && <p className="t15 muted">{secondsText(now.clip.seconds)}</p>}
