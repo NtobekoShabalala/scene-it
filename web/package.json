@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "node --test \"src/**/*.test.ts\"",
+    "flows": "vite build --mode flows --outDir node_modules/.flows --emptyOutDir --logLevel error && node --test \"flows/*.flow.ts\"",
     "typecheck": "tsc -b"
   },
   "dependencies": {

@@ -33,6 +33,15 @@ npm run typecheck
 
 Expected: `# pass 100`, `# fail 0`, and no type errors.
 
+```
+npm run flows   # goes through the app like a visitor, in a real browser
+```
+
+The flows are in `flows/`: finding a film, keeping films, accounts, and getting around. Each one runs on a phone, a
+small phone and a computer, and also fails when a page can be pushed sideways or something goes wrong in the console.
+They use the preview accounts and a stand-in for the matcher, so nothing leaves the computer. They need Playwright,
+which isn't one of the app's packages. Without it they are skipped, and say how to install it.
+
 ## What works where
 
 | | on your Mac (127.0.0.1) | on a website |
@@ -145,6 +154,7 @@ first. Work on another branch until it is ready.
 | `src/screens/film/` | a film's page, "No match" and "Wrong film?" |
 | `src/screens/library/` | the Watchlist with its playlists and filters, and the History |
 | `src/screens/you/` | signing in, your own page and your account |
+| `flows/` | the app gone through like a visitor, in a real browser |
 | `src/ui/` | shared pieces: buttons, sheets, rows, the tab bar, the glass |
 | `src/state/` | what the app remembers: the scan, finds, library, who is signed in, and saving it to the account |
 | `src/account/` | the account service: Supabase, or the preview on this device |
