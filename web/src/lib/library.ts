@@ -145,6 +145,14 @@ export function minutesIn(films: TitleId[]): number | null {
   return lengths.length > 0 && lengths.every((m) => m !== null) ? lengths.reduce<number>((a, m) => a + (m ?? 0), 0) : null;
 }
 
+/** A rule is one to three words; anything else in it is not one of this app's. */
+function toRule(raw: unknown): Rule | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { genre, director, length } = raw as Record<string, unknown>;
+  const rule = Object.fromEntries(Object.entries({ genre, director, length }).filter(([, word]) => typeof word === "string")) as Rule;
+  return Object.keys(rule).length > 0 ? rule : undefined;
+}
+
 /** Reads a stored library back, leaving out whatever this version doesn't know. */
 export function toLibrary(raw: unknown): Library {
   if (!raw || typeof raw !== "object") return EMPTY_LIBRARY;
@@ -154,6 +162,9 @@ export function toLibrary(raw: unknown): Library {
     saved: Object.fromEntries(Object.entries(saved && typeof saved === "object" ? saved : {}).filter(([id, at]) => isTitleId(id) && typeof at === "number")),
     playlists: (Array.isArray(playlists) ? playlists : [])
       .filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
-      .map((p) => ({ id: p.id, name: p.name, films: known(p.films), without: known(p.without), auto: p.auto === true, ...(p.rule ? { rule: p.rule as Rule } : {}) })),
+      .map((p) => {
+        const rule = toRule(p.rule);
+        return { id: p.id, name: p.name, films: known(p.films), without: known(p.without), auto: p.auto === true, ...(rule && { rule }) };
+      }),
   };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HOME, fromHash, toHash, topPage, type Nav, type Page } from "./nav.ts";
+import { HOME, fromHash, titleFor, toHash, topPage, type Nav, type Page } from "./nav.ts";
 
 const at = (page: Page, tab: Nav["tab"] = "home"): Nav => ({ tab, stack: [page] });
 
@@ -24,6 +24,13 @@ test("every place has an address that leads back to it", () => {
 
 test("an address that means nothing leads Home", () => {
   for (const hash of ["", "#/", "#/film/metropolis", "#/nowhere", "#/no-match"]) assert.deepEqual(fromHash(hash), HOME, hash);
+});
+
+test("the browser's tab says where someone is", () => {
+  assert.equal(titleFor(HOME), "SceneIt");
+  assert.equal(titleFor({ tab: "library", stack: [] }), "Library | SceneIt");
+  assert.equal(titleFor(at({ k: "film", key: "a", film: "one_week" })), "One Week | SceneIt");
+  assert.equal(titleFor(at({ k: "playlist", key: "a", id: "b" }, "library")), "Playlist | SceneIt");
 });
 
 test("the last page opened is the one on top", () => {

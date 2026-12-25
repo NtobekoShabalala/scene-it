@@ -1,6 +1,6 @@
 // Where someone is in the app: one of three tabs, with any number of pages open on top of it. The address after the #
 // says the same, so a page can be opened directly and the browser's back button works. Pure; tested in nav.test.ts.
-import { isFilmId, type FilmId } from "../catalogue/films.ts";
+import { isFilmId, titleOf, type FilmId } from "../catalogue/films.ts";
 
 export type Tab = "home" | "library" | "you";
 export const TABS: Tab[] = ["home", "library", "you"];
@@ -54,6 +54,16 @@ export function toHash(nav: Nav): string {
     case "playlist":
       return `#/library/${encodeURIComponent(page.id)}`;
   }
+}
+
+const TAB_TITLE: Record<Tab, string | null> = { home: null, library: "Library", you: "Account" };
+
+/** What the browser's tab and its history call this place. */
+export function titleFor(nav: Nav): string {
+  const page = topPage(nav);
+  const names = { search: () => "Search", nomatch: () => "No match", playlist: () => "Playlist" };
+  const name = !page ? TAB_TITLE[nav.tab] : page.k === "film" ? titleOf(page.film).title : names[page.k]();
+  return name ? `${name} | SceneIt` : "SceneIt";
 }
 
 /** An address someone typed can hold a broken % code. */

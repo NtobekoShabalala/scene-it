@@ -44,7 +44,7 @@ export function dayGroup(at: number, now: number): string {
 }
 
 export function timeText(at: number, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(at);
+  return new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(at);
 }
 
 export function dateText(at: number, locale?: string): string {

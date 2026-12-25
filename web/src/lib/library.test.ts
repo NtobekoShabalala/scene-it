@@ -86,4 +86,6 @@ test("a stored library comes back whole, without anything unknown", () => {
   assert.deepEqual(toLibrary(JSON.parse(JSON.stringify(l))), l);
   assert.deepEqual(toLibrary({ saved: { gone_film: 3, one_week: 1 }, playlists: [{ id: 4 }, null] }), { saved: { one_week: 1 }, playlists: [] });
   assert.deepEqual(toLibrary("nonsense"), EMPTY_LIBRARY);
+  const odd = (rule: unknown) => toLibrary({ playlists: [{ id: "a", name: "A", rule }] }).playlists[0].rule;
+  assert.deepEqual([odd({ genre: { a: 1 } }), odd("Silent"), odd({ genre: "Silent", more: 1 })], [undefined, undefined, { genre: "Silent" }]);
 });

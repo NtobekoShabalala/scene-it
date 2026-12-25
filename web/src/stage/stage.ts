@@ -4,7 +4,7 @@
 import { flushSync } from "react-dom";
 import type { FilmId, TitleId } from "../catalogue/films.ts";
 import { calm } from "../lib/motion.ts";
-import { HOME, TABS, fromHash, pageKey, toHash, topPage, type Moment, type Nav, type Page, type Tab } from "../lib/nav.ts";
+import { HOME, TABS, fromHash, pageKey, titleFor, toHash, topPage, type Moment, type Nav, type Page, type Tab } from "../lib/nav.ts";
 import { createStore } from "../lib/store.ts";
 import { came, gate, session } from "../state/session.ts";
 import { aside, deeper, fade, grow, nearer, shrink, slide, type Move } from "./moves.ts";
@@ -140,7 +140,12 @@ function openPage(page: Page, pressed: HTMLElement | null, base: Nav = view.get(
   origins.set(page.key, { pic: smallPicture(pressed), pressed });
   const nav = { ...base, stack: [...base.stack, page] };
   record(nav, "push");
-  show(nav, opening(page), () => layers.get(layerOf(nav))?.focus({ preventScroll: true }));
+  show(nav, opening(page), focusPage);
+}
+
+/** Puts the keyboard, and whoever is read to, on the page that is open. */
+export function focusPage(): void {
+  layers.get(layerOf(view.get().nav))?.focus({ preventScroll: true });
 }
 
 /** Opens a film's page. `pressed` is what was tapped: the picture in it grows into the page. */
@@ -291,3 +296,7 @@ window.addEventListener("popstate", () => {
   go(nav);
 });
 record(view.get().nav, "replace");
+
+const nameTab = () => { document.title = titleFor(view.get().nav); };
+view.subscribe(nameTab);
+nameTab();

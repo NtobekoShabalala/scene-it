@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bytesText, clockText, countText, dayGroup, daysAgo, secondsText, whenText } from "./format.ts";
+import { bytesText, clockText, countText, dayGroup, daysAgo, secondsText, timeText, whenText } from "./format.ts";
 
 test("moments in a film", () => {
   assert.equal(clockText(347.9), "5:47");
@@ -35,6 +35,11 @@ test("finds are grouped by day, then by week", () => {
   assert.equal(on(19), "This week");
   assert.equal(on(18), "Last week");
   assert.equal(on(1), "Earlier");
+});
+
+test("the time is written the way people there write it", () => {
+  assert.match(timeText(new Date(2026, 11, 24, 14, 58).getTime(), "en-US"), /^2:58\sPM$/);
+  assert.equal(timeText(new Date(2026, 11, 24, 14, 58).getTime(), "en-ZA"), "14:58");
 });
 
 test("when something was found", () => {
