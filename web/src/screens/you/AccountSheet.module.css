@@ -76,3 +76,8 @@
 .stack .buttons {
   margin-top: 4px;
 }
+
+/* Under the words of the line above it. */
+.anyway {
+  margin-left: 44px;
+}

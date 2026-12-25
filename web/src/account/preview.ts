@@ -42,6 +42,7 @@ export function previewAccounts(): Accounts {
   return {
     preview: true,
     drawer: null,
+    ready: async () => {},
     watch: (listener) => {
       listeners.add(listener);
       listener(session);
@@ -71,7 +72,7 @@ export function previewAccounts(): Accounts {
       const person = what === "confirm" ? joining : find(email);
       if (code === WRONG_CODE || !person) throw new Refused("stale");
       if (what === "confirm") keep(person);
-      tell({ person, choosing: what === "reset" });
+      tell({ person, choosing: what === "reset" && "forgot" });
     },
     follow: async () => {
       throw new Refused("stale");

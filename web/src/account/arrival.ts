@@ -35,9 +35,9 @@ export function arrivalFrom(search: string, hash: string): Arrival | null {
   return link ? { link, token: null, returning: false, failed: null } : null;
 }
 
-/** Why a link couldn't sign someone in. `inside`: they are signed in already. */
-export function linkTrouble(link: Mail, why: Why, inside: boolean): string {
+/** Why a link couldn't sign someone in. */
+export function linkTrouble(link: Mail, why: Why): string {
   if (why === "offline") return "We can’t reach your account right now. Check your connection, then open the link again.";
   if (why !== "stale") return "That link didn’t work. Open it once more, or ask for a new one here.";
-  return inside ? `${USED}To choose a new password, sign out and use “Forgot password?”.` : stale(link);
+  return stale(link);
 }

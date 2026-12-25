@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { arrivalFrom, linkTrouble } from "./arrival.ts";
-import { personOf } from "./person.ts";
+import { isStartedBefore, personOf } from "./person.ts";
 
 test("an ordinary address says nothing about an account", () => {
   for (const [search, hash] of [["", ""], ["", "#/film/one_week?at=3"], ["?utm=1", "#/you"], ["?account=other&token_hash=x", ""]]) {
@@ -23,9 +23,8 @@ test("back from Google, let in or not", () => {
 test("an old link says what to do next", () => {
   assert.match(arrivalFrom("?account=reset&error=access_denied", "#error=access_denied&error_code=otp_expired")?.failed ?? "", /ask for a new one here/);
   assert.match(arrivalFrom("?account=confirm&error=access_denied", "")?.failed ?? "", /you can sign in here/);
-  assert.match(linkTrouble("reset", "stale", true), /sign out and use/);
-  assert.match(linkTrouble("confirm", "stale", false), /sign in here/);
-  assert.match(linkTrouble("confirm", "offline", false), /connection/);
+  assert.match(linkTrouble("confirm", "stale"), /sign in here/);
+  assert.match(linkTrouble("confirm", "offline"), /connection/);
 });
 
 test("the first name is the one typed here, then Google's, then the address", () => {
@@ -36,4 +35,11 @@ test("the first name is the one typed here, then Google's, then the address", ()
   assert.equal(named({ first_name: 4 }), "sam.jones");
   assert.equal(named({}, ""), "You");
   assert.equal(named({ first_name: "x".repeat(200) }).length, 30);
+});
+
+test("an account that was started before the email that let someone in", () => {
+  const made = "2026-12-25T10:00:00.120Z";
+  assert.equal(isStartedBefore({ id: "1", created_at: made, confirmation_sent_at: "2026-12-25T10:00:02.5Z" }), false);
+  assert.equal(isStartedBefore({ id: "1", created_at: made, confirmation_sent_at: "2026-12-25T10:01:01Z" }), true);
+  assert.equal(isStartedBefore({ id: "1", created_at: made }), false, "Google's people never got one");
 });

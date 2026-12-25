@@ -1,12 +1,12 @@
 // The account: who is signed in, their name, signing out, and deleting it all behind a second question.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NAME_MAX, inWords, whyOf, type Person } from "../../account/accounts.ts";
+import { NAME_MAX, inWords, whyOf, type Person, type Why } from "../../account/accounts.ts";
 import { countText } from "../../lib/format.ts";
 import { useStore } from "../../lib/store.ts";
 import { keeping } from "../../state/keeping.ts";
 import { library } from "../../state/library.ts";
 import { accounts, eraseAccount, signOut } from "../../state/session.ts";
-import { Button, RoundButton } from "../../ui/Button.tsx";
+import { Button, RoundButton, TextButton } from "../../ui/Button.tsx";
 import { Field, Wrong } from "../../ui/Field.tsx";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { Sheet } from "../../ui/Sheet.tsx";
@@ -56,25 +56,25 @@ function NameView({ person, onDone }: { person: Person; onDone: () => void }) {
   );
 }
 
-/** Leaves once everything is in the account. */
+/** Leaves once everything is in the account, or without what can't be saved. */
 function SignOutItem() {
   const [busy, setBusy] = useState(false);
-  const [wrong, setWrong] = useState<string | null>(null);
-  const leave = async () => {
+  const [wrong, setWrong] = useState<Why | null>(null);
+  const leave = async (anyway = false) => {
     if (busy) return;
     setBusy(true);
     setWrong(null);
     try {
-      await signOut();
+      await signOut(anyway);
     } catch (thrown) {
-      setWrong(inWords(whyOf(thrown)));
+      setWrong(whyOf(thrown));
     }
     setBusy(false);
   };
   return (
     <>
       <Item icon="leave" label={busy ? "Signing out…" : "Sign out"} note="Your films stay in your account" onPress={() => void leave()} />
-      <Wrong text={wrong} />
+      <Wrong text={wrong && inWords(wrong)} help={wrong === "unsaved" && <TextButton className={styles.anyway} onClick={() => void leave(true)}>Sign out without those changes</TextButton>} />
     </>
   );
 }

@@ -37,8 +37,15 @@ export interface Drawer {
 
 export interface Session {
   person: Person | null;
-  /** They came in through "Forgot password?" and still have to choose a new one. */
-  choosing: boolean;
+  /** They are in, and have to choose a password first. "forgot": they asked for that. "unsure": the account was started
+      more than once, and maybe the first time by somebody who doesn't own the address. */
+  choosing: false | "forgot" | "unsure";
+}
+
+/** What someone typed when they made their account. */
+export interface Made {
+  name: string;
+  password: string;
 }
 
 export interface Accounts {
@@ -46,6 +53,8 @@ export interface Accounts {
   preview: boolean;
   /** Keeps libraries with the account. Null when they stay on this device. */
   drawer: Drawer | null;
+  /** Resolves once the service can be asked anything. Rejects when it can't be reached. */
+  ready: () => Promise<void>;
   /** Tells who is signed in, now and whenever that changes. */
   watch: (listener: (session: Session) => void) => () => void;
   /** Whether people can continue with Google. */
@@ -59,8 +68,8 @@ export interface Accounts {
   /** Makes an account. True when the address has to be confirmed first, with the code that was emailed there. */
   join: (name: string, email: string, password: string) => Promise<boolean>;
   send: (what: Mail, email: string) => Promise<void>;
-  /** Signs in with the code from that email. */
-  check: (what: Mail, email: string, code: string) => Promise<void>;
+  /** Signs in with the code from that email. For a new account, `made` is what it gets, whoever started it before. */
+  check: (what: Mail, email: string, code: string, made?: Made) => Promise<void>;
   /** Signs in with what the link in that email carried, on any device. */
   follow: (what: Mail, token: string) => Promise<void>;
   choose: (password: string) => Promise<void>;
@@ -111,7 +120,7 @@ const WORDS: Record<Why, string> = {
   often: "That was a lot of tries. Wait a minute, then try again.",
   offline: "We can’t reach your account right now. Check your connection, then try again.",
   closed: "New accounts can’t be made right now.",
-  unsaved: "Your last changes aren’t in your account yet, so you’re still signed in. Try again when you’re connected.",
+  unsaved: "Your last changes aren’t in your account yet, so you’re still signed in. Try again in a moment.",
   no_google: "Google isn’t connected in this preview. Use an email address for now.",
   other: "That didn’t work. Try again in a moment.",
 };

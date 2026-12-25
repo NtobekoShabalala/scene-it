@@ -1,9 +1,9 @@
 // Accounts and libraries kept in Supabase. This is the only file that knows about it. The key in here is the public one:
 // what someone may see or change is decided by the rules in supabase/migrations, which give each person only their own.
 import { createClient, type AuthError, type Session as Held, type VerifyOtpParams } from "@supabase/supabase-js";
-import { readDevice } from "../lib/device.ts";
-import { Overtaken, Refused, type Accounts, type Mail, type Person, type Session, type Why } from "./accounts.ts";
-import { personOf, type Account } from "./person.ts";
+import { readDevice, writeDevice } from "../lib/device.ts";
+import { Overtaken, Refused, type Accounts, type Made, type Mail, type Person, type Session, type Why } from "./accounts.ts";
+import { isStartedBefore, personOf, type Account } from "./person.ts";
 import { AUTH_KEY } from "./settings.ts";
 
 const WHY: Record<string, Why> = {
@@ -28,19 +28,24 @@ const TYPE = { confirm: "email", reset: "recovery" } as const;
 /** Someone else saved a first version in the meantime. */
 const ALREADY_THERE = "23505";
 
+/** Who still has to choose a password here, also after closing the page. */
+const UNSURE_KEY = "sceneit.unsure.v1";
+
 /** Where Supabase's own link in an email leads. The ones in supabase/templates have the app's address in them. */
 const linkBack = (what: Mail) => `${window.location.origin}/?account=${what}`;
 
 export function supabaseAccounts(url: string, key: string): Accounts {
   // Each link in an email then finds what belongs to it, also when another one was asked for since.
   const db = createClient(url, key, { auth: { storageKey: AUTH_KEY, flowType: "pkce", experimental: { appendPkceFlowIdToRedirects: true } } });
-  const verify = async (what: VerifyOtpParams) => orThrow(await db.auth.verifyOtp(what));
   const listeners = new Set<(session: Session) => void>();
-  let choosing = false;
+  let choosing: Session["choosing"] = false;
+  /** Someone is let in, and not everything about them is settled yet. */
+  let settling = false;
   let told: Session | null = null;
 
   const tell = (person: Person | null) => {
-    choosing &&= person !== null;
+    if (!person) choosing = false;
+    else if (readDevice(UNSURE_KEY) === person.id) choosing ||= "unsure";
     const was = told;
     // It says so again with every new key to the door, which is nothing anyone has to hear about.
     if (was && was.choosing === choosing && was.person?.id === person?.id && was.person?.name === person?.name && was.person?.email === person?.email) return;
@@ -53,9 +58,32 @@ export function supabaseAccounts(url: string, key: string): Accounts {
     return account && personOf(account);
   };
 
+  /** Lets someone in with a code or a link. Supabase keeps the name and the password an account was first started with,
+      also when somebody started it with an address that isn't theirs. So what its owner typed goes over that. */
+  const letIn = async (what: VerifyOtpParams, made?: Made) => {
+    settling = true;
+    try {
+      const { data: { user }, error } = await db.auth.verifyOtp(what);
+      if (error) throw refused(error);
+      if (what.type !== TYPE.confirm || !user) return;
+      const set = made ? (await db.auth.updateUser({ password: made.password })).error : null;
+      const isTheirs = made !== undefined && (set === null || set.code === "same_password");
+      if (!isTheirs && isStartedBefore(user)) {
+        choosing = "unsure";
+        writeDevice(UNSURE_KEY, user.id);
+      }
+      if (made && personOf(user).name !== made.name) await db.auth.updateUser({ data: { first_name: made.name } });
+    } finally {
+      settling = false;
+      const { data } = await db.auth.getSession();
+      tell(held(data.session));
+    }
+  };
+
   const libraries = () => db.from("libraries");
   return {
     preview: false,
+    ready: async () => {},
     drawer: {
       load: async (owner) => {
         const { data, error } = await libraries().select("data, version").eq("owner", owner).maybeSingle();
@@ -77,8 +105,8 @@ export function supabaseAccounts(url: string, key: string): Accounts {
     watch: (listener) => {
       listeners.add(listener);
       const { data } = db.auth.onAuthStateChange((event, session) => {
-        if (event === "PASSWORD_RECOVERY") choosing = true;
-        tell(event === "SIGNED_OUT" ? null : held(session));
+        if (event === "PASSWORD_RECOVERY") choosing = "forgot";
+        if (!settling) tell(event === "SIGNED_OUT" ? null : held(session));
       });
       return () => {
         listeners.delete(listener);
@@ -112,13 +140,15 @@ export function supabaseAccounts(url: string, key: string): Accounts {
     send: async (what, email) => orThrow(what === "reset"
       ? await db.auth.resetPasswordForEmail(email.trim(), { redirectTo: linkBack("reset") })
       : await db.auth.resend({ type: "signup", email: email.trim(), options: { emailRedirectTo: linkBack("confirm") } })),
-    check: (what, email, code) => verify({ email: email.trim(), token: code, type: TYPE[what] }),
-    follow: (what, token) => verify({ token_hash: token, type: TYPE[what] }),
+    check: (what, email, code, made) => letIn({ email: email.trim(), token: code, type: TYPE[what] }, made),
+    follow: (what, token) => letIn({ token_hash: token, type: TYPE[what] }),
     choose: async (password) => {
       const { data, error } = await db.auth.updateUser({ password });
-      if (error) throw refused(error);
+      // The password it has already is as good as a new one, when all that matters is whose it is.
+      if (error && !(choosing === "unsure" && error.code === "same_password")) throw refused(error);
+      writeDevice(UNSURE_KEY, null);
       choosing = false;
-      tell(personOf(data.user));
+      tell(data.user ? personOf(data.user) : told?.person ?? null);
     },
     keepPassword: () => {
       choosing = false;

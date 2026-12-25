@@ -85,8 +85,6 @@ export function useDoor() {
   now.current = typed;
   const working = useRef(false);
   const pause = useRef(0);
-  /** What the account was made with. They may go back and change it before the address is confirmed. */
-  const made = useRef<Pick<Typed, "name" | "email" | "password"> | null>(null);
 
   // Coming back with the browser's own button finds the page as it was left, on its way to Google.
   useEffect(() => {
@@ -165,19 +163,17 @@ export function useDoor() {
 
   const confirm = async (digits: string) => {
     const mail = sent?.mail ?? "confirm";
-    const { name, password } = typed;
+    const { password } = typed;
     const email = typed.email.trim();
+    // They may have gone back and changed something since the account was made.
+    const made = mail === "confirm" && password ? { name: typed.name.trim(), password } : undefined;
     try {
-      await accounts.check(mail, email, digits);
+      await accounts.check(mail, email, digits, made);
     } catch (thrown) {
       // Their link may have been used already, by them or by a mail program that looks at links. Then the password will do.
       if (mail !== "confirm" || !password || whyOf(thrown) !== "stale") throw thrown;
       await accounts.enter(email, password).catch(() => { throw thrown; });
     }
-    if (mail !== "confirm" || made.current?.email !== email) return;
-    // The service keeps what the account was first made with.
-    if (made.current.password !== password) await accounts.choose(password).catch(() => {});
-    if (made.current.name !== name.trim()) await accounts.rename(name).catch(() => {});
   };
 
   /** Whoever went back and comes here again has that email already. */
@@ -201,8 +197,6 @@ export function useDoor() {
         let toConfirm = true;
         const done = await ask("form", async () => { toConfirm = await accounts.join(all.name, all.email, all.password); });
         if (!done || !toConfirm) return;
-        const email = all.email.trim();
-        if (made.current?.email !== email) made.current = { name: all.name.trim(), email, password: all.password };
         return wentOut("confirm");
       }
       case "forgot":

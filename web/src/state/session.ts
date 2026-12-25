@@ -71,9 +71,10 @@ if (came?.failed) {
 
 async function follow(link: Mail, token: string, inside: boolean): Promise<void> {
   // Nobody is moved from one account to another by a link they were sent.
-  if (inside && link === "confirm") {
+  if (inside) {
     arrival.set({ arriving: false, after: null });
-    well("You’re signed in already. If the link was for another account, sign out and open it again.");
+    well(link === "confirm" ? "You’re signed in already. If the link was for another account, sign out and open it again."
+      : "You’re signed in already. To choose a new password with that link, sign out and open it again.");
     return;
   }
   try {
@@ -81,8 +82,8 @@ async function follow(link: Mail, token: string, inside: boolean): Promise<void>
     if (link === "confirm") well("Your account is ready.");
     arrival.set({ arriving: false, after: null });
   } catch (thrown) {
-    badly(linkTrouble(link, whyOf(thrown), inside));
-    arrival.set({ arriving: false, after: inside ? null : link });
+    badly(linkTrouble(link, whyOf(thrown)));
+    arrival.set({ arriving: false, after: link });
   }
 }
 
@@ -126,11 +127,18 @@ accounts.watch((next) => {
   heard = true;
   goOn(next);
 });
+if (arrival.get().arriving) {
+  accounts.ready().catch(() => {
+    badly(linkTrouble(came?.link ?? "confirm", "offline"));
+    arrival.set({ arriving: false, after: came?.link ?? null });
+  });
+}
 
-/** Signs out once everything is in the account, and leaves nothing of it on this device. */
-export async function signOut(): Promise<void> {
+/** Signs out once everything is in the account, and leaves nothing of it on this device. `anyway`: they were told that
+    their last changes can't be saved, and go without them. */
+export async function signOut(anyway = false): Promise<void> {
   const { person } = session.get();
-  if (!(await settle())) throw new Refused("unsaved");
+  if (!anyway && !(await settle())) throw new Refused("unsaved");
   await accounts.signOut();
   // In the preview this device is the only place where their library is.
   if (person && !accounts.preview) forget(person.id);

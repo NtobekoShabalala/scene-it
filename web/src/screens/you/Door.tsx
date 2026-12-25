@@ -48,7 +48,8 @@ const Pane = ({ on, side, children }: { on: boolean; side: "left" | "right"; chi
 );
 
 export function Door({ said, front }: { said: string | null; front: Ref<HTMLImageElement> }) {
-  const { person } = useStore(session);
+  const { person, choosing } = useStore(session);
+  const unsure = choosing === "unsure";
   const hasGoogle = useStore(withGoogle);
   const note = useStore(openNote);
   const { mode, typed, faults, refused, words, busy, wait, mail, form, code, type, typeCode, go, send, again, confirmNow, toGoogle } = useDoor();
@@ -62,7 +63,7 @@ export function Door({ said, front }: { said: string | null; front: Ref<HTMLImag
   return (
     <div className="scroll">
       <div className={styles.door}>
-        <Head mode={mode} said={mode === "in" ? said : null} busy={busy !== null || mode === "arriving"} front={front} />
+        <Head mode={mode} said={mode === "in" ? said : mode === "choose" && unsure ? "Make this account yours." : null} busy={busy !== null || mode === "arriving"} front={front} />
         <div ref={form} className={styles.panes}>
           <Pane on={first} side="left">
             <form noValidate onSubmit={submit}>
@@ -118,14 +119,14 @@ export function Door({ said, front }: { said: string | null; front: Ref<HTMLImag
           </Pane>
           <Pane on={mode === "choose"} side="right">
             <form noValidate onSubmit={submit}>
-              <h2 className={`t20 ${styles.title}`}><Icon name="lock" size={26} color="var(--mint)" />Choose a new password</h2>
-              <p className={`body muted ${styles.about}`}>For <b>{person?.email ?? typed.email.trim()}</b>. You’re signed in already.</p>
+              <h2 className={`t20 ${styles.title}`}><Icon name="lock" size={26} color="var(--mint)" />{unsure ? "Choose your password" : "Choose a new password"}</h2>
+              <p className={`body muted ${styles.about}`}>For <b>{person?.email ?? typed.email.trim()}</b>. {unsure ? "This account was started more than once, so choose it once more. Then only you know it." : "You’re signed in already."}</p>
               {/* So that a password manager knows whose it is. */}
               <input className="unseen" type="email" name="username" autoComplete="username" value={person?.email ?? ""} readOnly tabIndex={-1} aria-hidden="true" />
-              <PasswordField label="New password" value={typed.fresh} wrong={faults.fresh ?? null} fresh onChange={type("fresh")} />
+              <PasswordField label={unsure ? "Your password" : "New password"} value={typed.fresh} wrong={faults.fresh ?? null} fresh onChange={type("fresh")} />
               <Wrong text={mode === "choose" ? words : null} />
               <div className={styles.go}>{main("choose")}</div>
-              <TextButton className={styles.middle} onClick={accounts.keepPassword}>Keep the password I have</TextButton>
+              {!unsure && <TextButton className={styles.middle} onClick={accounts.keepPassword}>Keep the password I have</TextButton>}
             </form>
           </Pane>
         </div>

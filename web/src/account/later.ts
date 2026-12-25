@@ -1,11 +1,21 @@
 // Accounts from a part of the app that is fetched after the first screen, so opening the app doesn't wait for it.
-import { Refused, type Accounts } from "./accounts.ts";
+import { Refused, type Accounts, type Session } from "./accounts.ts";
 
 type Asked = "hasGoogle" | "known" | "google" | "enter" | "join" | "send" | "check" | "follow" | "choose" | "rename" | "signOut" | "erase";
+type Listener = (session: Session) => void;
 
 export function accountsLater(load: () => Promise<Accounts>): Accounts {
+  let loaded: Accounts | null = null;
   let loading: Promise<Accounts> | null = null;
-  const service = () => (loading ??= load().catch(() => {
+  /** Who wants to hear about the session, and how to stop telling them. They may have to wait for a later try. */
+  const listeners = new Map<Listener, () => void>();
+  const tell = (accounts: Accounts, listener: Listener) => void listeners.set(listener, accounts.watch(listener));
+
+  const service = () => (loading ??= load().then((accounts) => {
+    loaded = accounts;
+    [...listeners.keys()].forEach((listener) => tell(accounts, listener));
+    return accounts;
+  }, () => {
     // It can be tried again once there is a connection.
     loading = null;
     throw new Refused("offline");
@@ -17,6 +27,7 @@ export function accountsLater(load: () => Promise<Accounts>): Accounts {
 
   return {
     preview: false,
+    ready: async () => void (await service()),
     drawer: {
       load: async (owner) => (await service()).drawer?.load(owner) ?? null,
       store: async (owner, data, version) => {
@@ -26,10 +37,13 @@ export function accountsLater(load: () => Promise<Accounts>): Accounts {
       },
     },
     watch: (listener) => {
-      let stop = () => {};
-      let gone = false;
-      service().then((accounts) => { if (!gone) stop = accounts.watch(listener); }, () => {});
-      return () => { gone = true; stop(); };
+      listeners.set(listener, () => {});
+      if (loaded) tell(loaded, listener);
+      else service().catch(() => {});
+      return () => {
+        listeners.get(listener)?.();
+        listeners.delete(listener);
+      };
     },
     keepPassword: () => void service().then((accounts) => accounts.keepPassword(), () => {}),
     hasGoogle: ask("hasGoogle"), known: ask("known"), google: ask("google"), enter: ask("enter"), join: ask("join"), send: ask("send"),
