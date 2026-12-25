@@ -616,7 +616,7 @@
     first two clips gave 2,376 and 1,031 ms, and the slowest single run took 5.2 s. Not a measure of the usual speed.
   - Three clean clips are a demo, not an evaluation: no recall follows from them.
   - **They play:** small copies without sound are kept in Supabase's public folder `clips`, not in git.
-  - **The matcher online (user's decision, 2026-12-25): not now.** Measured for it: 220 MB of memory and 1 to 6 s of
+  - **The matcher online (user's decision, 2026-12-25): not now.** (Superseded the same evening by O-1.) Measured for it: 220 MB of memory and 1 to 6 s of
     processor time per clip, which a free Vercel account would allow.
 
 - Task W-4 (2026-12-25): what search engines read on the website.
@@ -626,6 +626,23 @@
   - **New:** `web/public/robots.txt` and `web/public/sitemap.xml`. Add a page there when the site gets one.
   - **Links:** the sign-in screen leads to the About page, and that page to the case study on
     ntobekoshabalala.com/sceneit. 91 web tests.
+
+- Task O-1 (2026-12-26): the matcher online, and uploads on the website (user's decision, 2026-12-25).
+  - **Where:** the Vercel project `sceneit-matcher` (free plan, Frankfurt), built from the `Dockerfile`. How it
+    answers, its limits and how to put a new version online: `docs/api.md`, "Online".
+  - **The matcher is unchanged.** `sceneit/online.py` puts limits around `sceneit serve`: only the website may ask,
+    100 clips or 240 processor-seconds a day for everyone, 15 clips in 10 minutes for one visitor, 4.5 MB a clip.
+  - **The index** went from 344 to 130 MB (32 MB to download) with `scripts/pack_online_index.py`, which compares
+    every row with the original. It is on the branch `matcher-index`, not in `main`.
+  - **Same answers:** 45 clips (42 of the real-world set, 3 samples) with the packed index as with the original; 31 of
+    them again in the finished image, and 8 through the public address. Between 2 and 7 s a clip online, about 2.2 s
+    of processor time.
+  - **Large clips** are made smaller in the browser. Shrinking all 45 clips, also the small ones that the website sends
+    as they are: 44 kept their film, and 1 was lost (one_week_R8, a portrait clip of 3 s). All 14 clips over 4.4 MB kept
+    their film and start. Not tried: Safari and an iPhone's own files.
+  - This checks that the matcher online is the matcher here. It is not a new evaluation, and no recall follows from it.
+  - **Found, not fixed (outside this task):** `felix_cat_in_the_swim_R2`, from a film that is not in the catalogue, is
+    named The Immigrant. The matcher before MS-2 (bed923a) says "no match" for it.
 
 ## Next
 1. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the

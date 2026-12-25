@@ -6,9 +6,9 @@ colour-graded or laid over new music: it names the film, the start time and the
 playback speed, or says "no match". It uses audio and video fingerprints built from
 first principles, with no external AI identification service or cloud matching API.
 
-**Status:** a working prototype that runs on one laptop: the matcher, a local service
-and a web app, with a catalogue of 7 films. The web app is online at
-https://sceneit.ntobekoshabalala.com as a demo with sample clips; the matcher is not.
+**Status:** a working prototype: the matcher, a local service and a web app, with a
+catalogue of 7 films. It is online at https://sceneit.ntobekoshabalala.com, where you can
+upload a clip of your own. A free server reads them, about 100 a day.
 
 ## Screenshots
 
@@ -58,7 +58,7 @@ What these numbers do not show:
   evidence could have given a wrong film.
 - **Speed.** Median time per clip on a MacBook Air M1 (8 GB): about 1.1 s for sound
   and 0.4 s for picture (Milestone 1).
-- **The web app** has 90 unit tests and has been used with the real matcher, but it
+- **The web app** has 100 unit tests and has been used with the real matcher, but it
   has had no measured evaluation of its own.
 
 ## Try it yourself
@@ -75,7 +75,7 @@ python3 -m venv .venv                     # must be Python 3.15 or newer
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pip install -e .
 .venv/bin/python -m pytest                # 1,091 tests passed at commit bed923a
-cd web && npm ci && npm test && cd ..     # 90 web-app tests
+cd web && npm ci && npm test && cd ..     # 100 web-app tests
 ```
 
 The Python tests make their own small synthetic clips, so they need no films.
@@ -143,7 +143,7 @@ Tap "upload a short clip". Everything stays on your machine: the service listens
 The goal is that nobody has to save or upload a clip. You're scrolling a social app,
 see a film clip, tap Share and choose Scene-It, and it answers with the film and the
 moment, or "no match". Getting there needs:
-- the matcher running online, not on one laptop;
+- a server that can read more than about 100 clips a day;
 - Scene-It in the phone's share menu: as an installed web app where the phone allows
   it, otherwise through a small native app;
 - for apps that share a link instead of the video, fetching the clip from the link,

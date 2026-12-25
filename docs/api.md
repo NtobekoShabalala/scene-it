@@ -306,3 +306,33 @@ async function queryClip(file, onStage) {
 - `bad_request` (400) for a missing `t`;
 - `busy` (503);
 - `internal` (500).
+
+## Online
+
+The website uses the same matcher at https://sceneit-matcher-ntobekos-projects-83943589.vercel.app
+(`sceneit/online.py`). It has only `GET /health` (`status`, `films`, `version`) and `POST /query`, with the same
+stages, answers and stream errors as above. The differences:
+
+| status | code | when |
+|---|---|---|
+| 403 | `not_allowed` | the request doesn't come from the website (its `Origin`) |
+| 413 | `too_large` | more than 4.5 MB; the host itself often says so first, without this JSON |
+| 429 | `visitor_limit` | more than 15 clips in 10 minutes from one address |
+| 429 | `daily_limit` | the day's 100 clips or 240 processor-seconds are used up; a new day starts at 00:00 UTC |
+| 503 | `busy` | the clip waited 20 s for the ones before it |
+| 503 | `unavailable` | the database with the day's count didn't answer, so no clip is read |
+
+**Why a daily limit.** The host is free up to 4 processor-hours a month. Above that it pauses everything on the
+account, other projects too. 240 s a day is half of that. The count and the two limits are in the website's
+database (`web/supabase/migrations/20261225220000_matcher_days.sql`). To change a limit, in Supabase's SQL editor:
+`update matcher_limits set scans_a_day = 150;`
+
+**Settings** (Vercel, project `sceneit-matcher`, Environment Variables): `SUPABASE_URL`, `SUPABASE_KEY` (the public
+one), `SCAN_KEY` (secret; the database keeps only its SHA-256) and `PORT`.
+
+**A new version** doesn't go online by itself. In Vercel: Deployments, Create Deployment, and give it the branch.
+
+**A new catalogue:** build both indexes, run `scripts/pack_online_index.py`, push the two `.xz` files to the branch
+`matcher-index`, and put that commit and the two printed SHA-256 sums in the `Dockerfile`.
+
+**Try it here:** `docker build -t matcher .`, then `docker run -p 8080:8080` with the settings above.
