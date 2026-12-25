@@ -51,6 +51,9 @@ export default defineConfig(({ mode }) => ({
       workbox: {
         // The app and its pictures are cached, so a second visit opens at once. Matcher calls go to another origin and are never cached.
         globPatterns: ["**/*.{js,css,html,svg,png,webp,woff2}"],
+        // The large stills are fetched when somebody opens one, and kept from then on.
+        globIgnores: ["globe/!(globe).webp"],
+        runtimeCaching: [{ urlPattern: /\/globe\/\w+\.webp$/, handler: "StaleWhileRevalidate", options: { cacheName: "stills" } }],
         navigateFallback: "index.html",
         navigateFallbackDenylist: [/^\/privacy/],
       },

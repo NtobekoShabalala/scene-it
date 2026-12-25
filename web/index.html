@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0e100f" />
+    <meta name="color-scheme" content="dark" />
     <meta name="description" content="Scan a short clip and SceneIt tells you which film it is from, and the moment it starts." />
     <link rel="canonical" href="https://sceneit.ntobekoshabalala.com/" />
     <meta property="og:type" content="website" />
@@ -19,10 +20,16 @@
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="preload" href="/fonts/Archivo-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- The fingerprint button is what people wait for, so its pictures don't wait for the script. -->
+    <link rel="preload" href="/print/gloss.webp" as="image" />
+    <link rel="preload" href="/print/print.webp" as="image" />
+    <link rel="preload" href="/print/under.webp" as="image" />
+    <link rel="preload" href="/print/body.webp" as="image" />
     <title>SceneIt</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>SceneIt needs JavaScript. Turn it on in your browser’s settings, then open this page again.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

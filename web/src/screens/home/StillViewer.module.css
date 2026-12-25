@@ -7,9 +7,11 @@
   transition: opacity 240ms ease, visibility 240ms;
 }
 
+/* It can be seen at once, because something that can't be seen can't hold the keyboard either. */
 .viewer[data-open] {
   opacity: 1;
   visibility: inherit;
+  transition-duration: 240ms, 0s;
 }
 
 .behind {

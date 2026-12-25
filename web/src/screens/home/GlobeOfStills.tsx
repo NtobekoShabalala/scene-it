@@ -1,5 +1,5 @@
 // "Our Catalogue": a globe of stills from the films SceneIt knows. Films that don't fit what was typed grow dim.
-import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent } from "react";
 import { CATALOGUE, FILMS, lengthText, type Film } from "../../catalogue/films.ts";
 import { STILLS, STILLS_PER_FILM, middleStill } from "../../catalogue/stills.ts";
 import { Globe } from "./globe.ts";
@@ -20,16 +20,33 @@ const Tiles = memo(function Tiles({ fits }: { fits: string }) {
   ));
 });
 
+/** True once something is needed, or else when the rest of the app has loaded and the browser has nothing to do. */
+function useInTime(needed: boolean): boolean {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    // Safari can't tell when it is idle.
+    const whenIdle = window.requestIdleCallback as typeof window.requestIdleCallback | undefined;
+    const rest = () => { if (whenIdle) whenIdle(() => setIdle(true)); else window.setTimeout(() => setIdle(true), 1500); };
+    if (document.readyState === "complete") rest();
+    else window.addEventListener("load", rest, { once: true });
+    return () => window.removeEventListener("load", rest);
+  }, []);
+  return idle || needed;
+}
+
 interface Props {
   /** The films that fit what was typed; all of them when nothing was. */
   films: Film[];
   typed: boolean;
+  /** The search is open, so the globe can be seen. */
+  awake: boolean;
   /** A still is open on top of it. */
   open: boolean;
   onOpen: (still: number, from: HTMLElement) => void;
 }
 
-export function GlobeOfStills({ films, typed, open, onOpen }: Props) {
+export function GlobeOfStills({ films, typed, awake, open, onOpen }: Props) {
+  const hasPictures = useInTime(awake);
   const ball = useRef<HTMLDivElement>(null);
   const globe = useRef<Globe | null>(null);
   const [under, setUnder] = useState(NONE);
@@ -51,7 +68,7 @@ export function GlobeOfStills({ films, typed, open, onOpen }: Props) {
     if (globe.current) globe.current.held = open || under !== NONE;
   }, [open, under]);
 
-  const tileAt = (event: MouseEvent) => (event.target as Element).closest<HTMLElement>("[data-i]");
+  const tileAt = (event: MouseEvent | FocusEvent) => (event.target as Element).closest<HTMLElement>("[data-i]");
   const move = (event: PointerEvent<HTMLElement>) => {
     if (!globe.current?.move(event)) return;
     setUnder(NONE);
@@ -60,6 +77,18 @@ export function GlobeOfStills({ films, typed, open, onOpen }: Props) {
   const up = () => globe.current?.up();
   const look = (event: PointerEvent) => {
     if (event.pointerType === "mouse" && event.buttons === 0) setUnder(Number(tileAt(event)?.dataset.i ?? NONE));
+  };
+  /** Whoever comes by with the Tab key gets the still they are on turned to the front, with its film's name under it. */
+  const reach = (event: FocusEvent) => {
+    const tile = tileAt(event);
+    if (!tile?.matches(":focus-visible")) return;
+    const still = Number(tile.dataset.i);
+    globe.current?.face(still);
+    setUnder(still);
+  };
+  const leave = () => {
+    setUnder(NONE);
+    if (!first) globe.current?.letGo();
   };
   const tap = (event: MouseEvent) => {
     const tile = tileAt(event);
@@ -71,9 +100,9 @@ export function GlobeOfStills({ films, typed, open, onOpen }: Props) {
   return (
     <>
       <div className={styles.room} role="group" aria-label={`Globe of stills from the ${FILMS.length} films`} onPointerDown={(e) => globe.current?.down(e)} onPointerMove={move}
-        onPointerUp={up} onPointerCancel={up} onPointerOver={look} onPointerLeave={() => setUnder(NONE)} onClick={tap}>
+        onPointerUp={up} onPointerCancel={up} onPointerOver={look} onPointerLeave={() => setUnder(NONE)} onFocus={reach} onBlur={leave} onClick={tap}>
         <div className={styles.back} aria-hidden="true" />
-        <div ref={ball} className={styles.ball}><Tiles fits={films.map((film) => film.id).join(" ")} /></div>
+        <div ref={ball} className={styles.ball} data-pictures={hasPictures || undefined}><Tiles fits={films.map((film) => film.id).join(" ")} /></div>
         <div className={styles.shade} aria-hidden="true" />
       </div>
       <p className={styles.caption} aria-live="polite">

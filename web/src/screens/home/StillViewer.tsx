@@ -51,6 +51,9 @@ export function StillViewer({ still, open, from, onClose }: Props) {
   const shut = useRef<HTMLButtonElement>(null);
   const { film: id, index, at } = STILLS[still];
   const film = CATALOGUE[id];
+  /** Its picture is a big one, so it isn't fetched before a still is opened. */
+  const wasOpen = useRef(open);
+  wasOpen.current ||= open;
 
   useLayoutEffect(() => {
     if (!open || !picture.current) return;
@@ -71,7 +74,7 @@ export function StillViewer({ still, open, from, onClose }: Props) {
       <button type="button" data-still aria-label="Close" tabIndex={-1} className={styles.behind} onClick={onClose} />
       <div ref={scroller} className={`scroll ${styles.scroll}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
         <div ref={picture} role="img" aria-label={`Still from ${film.title}`} className={styles.picture}
-          style={{ aspectRatio: film.ratio, backgroundImage: `url("${sheetUrl(id)}")`, backgroundPosition: sheetPosition(index) }} />
+          style={{ aspectRatio: film.ratio, backgroundImage: wasOpen.current ? `url("${sheetUrl(id)}")` : undefined, backgroundPosition: sheetPosition(index) }} />
         <div className={styles.words}>
           <p className={`t15 w6 mint ${styles.time}`}><Icon name="clock" size={16} />{at} into the film</p>
           <h2 className="t28">{film.title}</h2>
