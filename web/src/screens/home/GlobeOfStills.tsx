@@ -105,7 +105,7 @@ export function GlobeOfStills({ films, typed, awake, open, onOpen }: Props) {
         <div ref={ball} className={styles.ball} data-pictures={hasPictures || undefined}><Tiles fits={films.map((film) => film.id).join(" ")} /></div>
         <div className={styles.shade} aria-hidden="true" />
       </div>
-      <p className={styles.caption} aria-live="polite">
+      <p className={styles.caption} data-under={open || undefined} aria-live="polite">
         <span className={named ? "t17" : "t17 muted"}>{named ? named.title : "Tap a picture to open it"}</span>
         <span className="t15 muted">{named ? lengthText(named) : "Drag to spin the globe"}</span>
       </p>
