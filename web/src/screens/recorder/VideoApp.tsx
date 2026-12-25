@@ -6,9 +6,10 @@ import styles from "./VideoApp.module.css";
 
 const COUNTS: [icon: IconName, count: string][] = [["heart", "24K"], ["talk", "312"], ["send", "Share"]];
 
-export function VideoApp({ sample, playing }: { sample: Sample; playing: boolean }) {
+/** `quiet`: a card of SceneIt is over it, so what would stick out from behind that card fades. */
+export function VideoApp({ sample, playing, quiet }: { sample: Sample; playing: boolean; quiet: boolean }) {
   return (
-    <div aria-hidden="true" className={styles.app} data-playing={playing || undefined}>
+    <div aria-hidden="true" className={styles.app} data-playing={playing || undefined} data-quiet={quiet || undefined}>
       <img src={sample.thumb} alt="" className={styles.glow} />
       <div className={styles.post}>
         <div className={styles.who}>

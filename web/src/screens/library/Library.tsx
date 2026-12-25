@@ -65,6 +65,7 @@ export function Library() {
         </div>
       </div>
       <section aria-label="Search results" className={`scroll ${styles.results}`} inert={!searching}>
+        <h1 className="unseen">Search your library</h1>
         {searching && <LibrarySearch library={library} finds={finds} query={query} />}
       </section>
       <div className={styles.bar}>

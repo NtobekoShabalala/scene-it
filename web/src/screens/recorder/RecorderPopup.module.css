@@ -35,6 +35,7 @@
   position: absolute;
   inset: 0;
   color: #fff;
+  outline: 0;
   pointer-events: none;
 }
 

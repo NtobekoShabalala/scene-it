@@ -121,6 +121,7 @@ export function PlaylistPage({ id }: { id: string }) {
   if (now) last.current = now;
   return (
     <article className={`room ${styles.page}`} aria-label={last.current?.name ?? "Playlist"}>
+      <RoundButton data-control icon="back" label="Back to Library" className={styles.back} onClick={back} />
       <div className={`scroll ${styles.scroll}`}>
         {last.current ? <Contents library={library} playlist={last.current} /> : (
           <>
@@ -129,7 +130,6 @@ export function PlaylistPage({ id }: { id: string }) {
           </>
         )}
       </div>
-      <RoundButton data-control icon="back" label="Back to Library" className={styles.back} onClick={back} />
     </article>
   );
 }

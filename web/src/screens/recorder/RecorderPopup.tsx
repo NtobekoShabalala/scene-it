@@ -9,9 +9,9 @@ import { follow, replay, wait } from "../../lib/follow.ts";
 import { clockText } from "../../lib/format.ts";
 import { calm } from "../../lib/motion.ts";
 import { useStore } from "../../lib/store.ts";
-import { openFilm } from "../../stage/stage.ts";
+import { focusPage, openFilm } from "../../stage/stage.ts";
 import { addFind } from "../../state/finds.ts";
-import { endRecorder, pose, recorder, type Recorder } from "../../state/recorder.ts";
+import { endRecorder, pose, pressedForRecorder, recorder, type Recorder } from "../../state/recorder.ts";
 import { Button, RoundButton } from "../../ui/Button.tsx";
 import { Fingerprint } from "../../ui/Fingerprint.tsx";
 import { Phrase } from "../../ui/Phrase.tsx";
@@ -107,11 +107,27 @@ function Popup({ from }: { from: Recorder["from"] }) {
   const seeAnswer = () => {
     if (outcome?.kind !== "match") return;
     turn++;
+    answered.current = true;
     openFilm(outcome.film, { moment: { startS: outcome.startS, find: addFind(outcome).id }, from: found.current });
     setStep("away");
     window.setTimeout(endRecorder, 320);
   };
   const stop = () => (step === "watch" || step === "found" || step === "none" ? setStep("stopped") : leave());
+
+  // The keyboard moves into the pop-up, Escape is its X, and afterwards it is back where it was, or on the answer.
+  const escape = useRef(leave);
+  escape.current = step === "home" || step === "away" ? () => undefined : step === "stopped" ? leave : stop;
+  const answered = useRef(false);
+  useEffect(() => {
+    popup.current?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && escape.current();
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (answered.current) focusPage();
+      else pressedForRecorder()?.focus({ preventScroll: true });
+    };
+  }, []);
 
   const watching = step === "watch";
   const film = outcome?.kind === "match" ? outcome.film : null;
@@ -121,8 +137,8 @@ function Popup({ from }: { from: Recorder["from"] }) {
   return (
     <div className={styles.recorder} data-step={step} data-answered={step === "away" && film ? true : undefined}>
       <button type="button" data-still aria-label="Go to the video app" className={styles.open} inert={step !== "switch"} onClick={() => setStep("watch")} />
-      <div className={styles.video}><VideoApp sample={sample} playing={step !== "switch" && step !== "home"} /></div>
-      <div ref={popup} role="dialog" aria-label="SceneIt is recording" className={styles.popup} onPointerDown={hold}>
+      <div className={styles.video}><VideoApp sample={sample} playing={step !== "switch" && step !== "home"} quiet={step === "found" || step === "none" || step === "stopped"} /></div>
+      <div ref={popup} role="dialog" aria-modal="true" aria-label="SceneIt is recording" tabIndex={-1} className={styles.popup} onPointerDown={hold}>
         <div className={styles.dark} aria-hidden="true" />
         <div className={styles.disc} style={startOf(from)}>
           <Fingerprint mode={watching ? "scan" : "rest"} progress={seconds / LIMIT_S} label="SceneIt is watching" halo={false} />
@@ -145,7 +161,7 @@ function Popup({ from }: { from: Recorder["from"] }) {
             {film && <Still film={film} width={104} height={78} radius={22} />}
             {film && <FoundWords film={film} startS={outcome?.kind === "match" ? outcome.startS : null} />}
           </div>
-          {!sample.measured && <p className="t13 muted">Example answer for now</p>}
+          {!sample.measured && <p className="t13 muted">Demo answer</p>}
           <Button icon="film" onClick={seeAnswer}>See the answer</Button>
         </Card>
         <Card label="No match" on={step === "none"}>

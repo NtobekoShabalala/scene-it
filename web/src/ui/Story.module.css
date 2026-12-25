@@ -1,7 +1,7 @@
 .box {
   position: relative;
   min-height: 48px;
-  margin-top: 10px;
+  margin: 10px -10px 0;
   overflow: hidden;
   transition: height 460ms var(--ease);
 }
@@ -10,6 +10,7 @@
 .full {
   position: absolute;
   inset: 0 0 auto;
+  padding: 0 10px;
 }
 
 .tease {
@@ -71,7 +72,8 @@
 
 .less {
   height: 44px;
-  margin-top: 8px;
+  margin: 8px 0 0 -10px;
+  padding: 0 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {

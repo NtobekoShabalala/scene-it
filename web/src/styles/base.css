@@ -159,6 +159,7 @@ input::placeholder {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding: calc(var(--top) + 64px) 0 var(--under-tabs);
   scrollbar-width: none;
 }
 

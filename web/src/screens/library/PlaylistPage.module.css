@@ -12,6 +12,7 @@
 
 .back {
   position: absolute;
+  z-index: 1;
   top: var(--top);
   left: var(--gap);
 }

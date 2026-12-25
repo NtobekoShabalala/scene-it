@@ -1,4 +1,5 @@
 .door {
+  overflow-x: clip;
   padding: 0 var(--gap) var(--under-tabs);
 }
 
@@ -87,7 +88,7 @@
   width: 58%;
 }
 
-.halves button[aria-selected="true"] {
+.halves button[aria-pressed="true"] {
   color: var(--ink);
 }
 

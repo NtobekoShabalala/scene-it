@@ -149,10 +149,10 @@ function AboutCode({ mail, email }: { mail: Mail; email: string }) {
 
 function Halves({ up, onChange }: { up: boolean; onChange: (mode: Mode) => void }) {
   return (
-    <div role="tablist" aria-label="Sign in or create an account" className={`glass-card ${styles.halves}`} data-up={up || undefined}>
+    <div role="group" aria-label="Sign in or create an account" className={`glass-card ${styles.halves}`} data-up={up || undefined}>
       <span className={`glass ${styles.thumb}`} aria-hidden="true" />
-      <button type="button" role="tab" data-still aria-selected={!up} onClick={() => onChange("in")}>Sign in</button>
-      <button type="button" role="tab" data-still aria-selected={up} onClick={() => onChange("up")}>Create account</button>
+      <button type="button" data-still aria-pressed={!up} onClick={() => onChange("in")}>Sign in</button>
+      <button type="button" data-still aria-pressed={up} onClick={() => onChange("up")}>Create account</button>
     </div>
   );
 }

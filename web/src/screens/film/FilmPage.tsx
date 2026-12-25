@@ -46,7 +46,7 @@ function When({ film, moment }: { film: Film; moment: Moment }) {
   return (
     <p className={`t15 ${styles.when}`}>
       <span className="mint w6">Your clip starts at {clockText(moment.startS)}</span>
-      <span className="muted">{clockText(film.seconds)}</span>
+      <span className="muted"><span className="unseen">The film lasts </span>{clockText(film.seconds)}</span>
     </p>
   );
 }
@@ -76,6 +76,8 @@ export function FilmPage({ film: id, moment }: { film: FilmId; moment?: Moment }
   const scrolled = useScrolling(bar, title);
   return (
     <article className={`room ${styles.page}`} aria-label={film.title}>
+      <RoundButton data-control icon="back" look="over" label="Back" className={styles.back} onClick={back} />
+      <div ref={bar} className={styles.bar} aria-hidden="true"><span className="t17 clip-text">{film.title}</span></div>
       <div className="scroll" onScroll={(e) => scrolled(e.currentTarget)}>
         <Picture film={film} moment={moment} />
         <div data-words className={styles.words}>
@@ -92,8 +94,6 @@ export function FilmPage({ film: id, moment }: { film: FilmId; moment?: Moment }
           {moment && <div className={styles.wrong}><RowCard><Row icon="flag" label="Wrong film?" note="Report a wrong answer" tone="red" onPress={() => setWrong(true)} /></RowCard></div>}
         </div>
       </div>
-      <div ref={bar} className={styles.bar} aria-hidden="true"><span className="t17 clip-text">{film.title}</span></div>
-      <RoundButton data-control icon="back" look="over" label="Back" className={styles.back} onClick={back} />
       {moment && <WrongSheet film={film} moment={moment} open={wrong} onClose={() => setWrong(false)} />}
     </article>
   );
@@ -105,7 +105,7 @@ function Keywords({ words }: { words: string[] }) {
       <h2 className="t20">Keywords</h2>
       <ul className={styles.keywords}>
         {words.map((word) => (
-          <li key={word}><button type="button" onClick={() => openSearch(word)}><span className="glass t15">{word}</span></button></li>
+          <li key={word}><button type="button" aria-label={`Search for ${word}`} onClick={() => openSearch(word)}><span className="glass t15">{word}</span></button></li>
         ))}
       </ul>
     </section>

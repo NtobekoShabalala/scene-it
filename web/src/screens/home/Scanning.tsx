@@ -23,7 +23,7 @@ export function ScanWords({ now }: { now: Busy }) {
     <>
       <Phrase text={text} done={done} className="t20 w6" />
       <span className="unseen" role="status">{done ? text : "Searching for your clip"}</span>
-      {now.clip.example && <span className={`t13 muted ${styles.example}`} data-on={done || undefined}>Example answer for now</span>}
+      {now.clip.example && <span className={`t13 muted ${styles.example}`} data-on={done || undefined}>Demo answer</span>}
     </>
   );
 }
