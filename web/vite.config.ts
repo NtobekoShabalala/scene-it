@@ -26,7 +26,7 @@ function onlyOurs(mode: string): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  build: { rollupOptions: { input: ["index.html", "privacy.html"] } },
+  build: { rollupOptions: { input: ["index.html", "about.html", "privacy.html"] } },
   plugins: [
     react(),
     onlyOurs(mode),
@@ -55,7 +55,7 @@ export default defineConfig(({ mode }) => ({
         globIgnores: ["globe/!(globe).webp"],
         runtimeCaching: [{ urlPattern: /\/globe\/\w+\.webp$/, handler: "StaleWhileRevalidate", options: { cacheName: "stills" } }],
         navigateFallback: "index.html",
-        navigateFallbackDenylist: [/^\/privacy/],
+        navigateFallbackDenylist: [/^\/(about|privacy)/],
       },
     }),
   ],

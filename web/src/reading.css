@@ -1,4 +1,4 @@
-/* The page that says what is kept, and where. A page to read, so it scrolls and has none of the app's screens. */
+/* The pages to read: what SceneIt is, and what it keeps. They scroll, and have none of the app's screens. */
 @import "./styles/tokens.css";
 
 * {
@@ -84,6 +84,20 @@ a:focus-visible {
   border-radius: 4px;
 }
 
+.go {
+  margin-top: 26px;
+}
+
+.button {
+  display: inline-block;
+  padding: 13px 30px 14px;
+  border-radius: 999px;
+  background: var(--pine);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
 .when,
 footer {
   color: var(--muted);
@@ -103,4 +117,10 @@ footer {
 
 footer p {
   margin: 0;
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
 }

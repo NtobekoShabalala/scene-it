@@ -10,6 +10,8 @@
 # The pages stay as they were built: without this, Cloudflare adds a script that counts visits and scrambles the email address.
 /
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/about
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 /privacy
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 
