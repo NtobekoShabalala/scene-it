@@ -8,9 +8,8 @@ import { VitePWA } from "vite-plugin-pwa";
 const DEV_PORT = 5173;
 const PREVIEW_PORT = 4173;
 
-/** The pages may only talk to the app itself and to where accounts and clips are kept, and that address is a setting. */
+/** The pages may only talk to the app itself, to where accounts and clips are kept, and to the matcher. Those two addresses are settings. */
 function onlyOurs(mode: string): Plugin {
-  const place = " %VITE_SUPABASE_URL%";
   let file = "";
   return {
     name: "only-ours",
@@ -19,8 +18,9 @@ function onlyOurs(mode: string): Plugin {
       file = resolve(root, build.outDir, "_headers");
     },
     closeBundle() {
-      const { VITE_SUPABASE_URL: service } = loadEnv(mode, process.cwd());
-      writeFileSync(file, readFileSync(file, "utf8").replaceAll(place, service ? ` ${new URL(service).origin}` : ""));
+      const settings = loadEnv(mode, process.cwd());
+      const rules = readFileSync(file, "utf8").replace(/ %(\w+)%/g, (_, name: string) => (settings[name] ? ` ${new URL(settings[name]).origin}` : ""));
+      writeFileSync(file, rules);
     },
   };
 }

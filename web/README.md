@@ -31,7 +31,7 @@ npm test        # unit tests, with Node's own runner
 npm run typecheck
 ```
 
-Expected: `# pass 91`, `# fail 0`, and no type errors.
+Expected: `# pass 100`, `# fail 0`, and no type errors.
 
 ## What works where
 
@@ -39,12 +39,14 @@ Expected: `# pass 91`, `# fail 0`, and no type errors.
 |---|---|---|
 | "Tap to scan" | a demo: the recording pop-up over a sample clip | the same |
 | sample clips | the matcher's own answers, saved and played back | the same |
-| your own clips | uploaded to the matcher on your Mac | not offered |
+| your own clips | uploaded to the matcher on your Mac | uploaded to the matcher online |
 
 - A web page can't record other apps, so "Tap to scan" shows how that will look in a phone app.
-- The matcher runs on your Mac and a public website can't reach it. To let a website use a matcher,
-  build it with the matcher's address: `VITE_MATCHER_URL=https://… npm run build`. The matcher must
-  then allow that website (`--cors-origin`). Both local ports above are already allowed.
+- The website sends clips to the matcher online (`sceneit/online.py`, [`docs/api.md`](../docs/api.md), "Online"). Its
+  address is a build variable: `VITE_MATCHER_URL=https://… npm run build`. A build without it offers no uploads.
+- The matcher online takes at most 4.5 MB. `src/lib/shrink.ts` makes larger clips smaller in the browser first: five
+  small pictures a second and mono sound, which is all the matcher looks at. It reads MP4 and MOV files itself
+  (`src/lib/mp4.ts`) and writes a small AVI (`src/lib/avi.ts`). Other files go the slow way, picture by picture.
 - The sample clips' answers are in `src/catalogue/samples.ts`. The matcher gave them on 2026-12-25: a single scene
   of One Week, an edit of three scenes of Tears of Steel, and Gertie the Dinosaur, which isn't in the catalogue.
   The app keeps each working phrase on the screen for about a second, so a scan looks slower than the matcher is.
@@ -120,7 +122,7 @@ Only needed once, or for a second project.
    To have it say "SceneIt" and show the logo, Google wants to see that the site is yours: Branding, "Verify
    branding". Home page `https://sceneit.ntobekoshabalala.com/about`, privacy policy
    `https://sceneit.ntobekoshabalala.com/privacy`.
-7. The settings above, as **build** variables of the Worker in Cloudflare. Then build again.
+7. The settings above, and `VITE_MATCHER_URL`, as **build** variables of the Worker in Cloudflare. Then build again.
 
 What is kept about people, and where, is on the site's own page (`privacy.html`). Change that page
 whenever that changes. `about.html` says what SceneIt is, for people and for Google.

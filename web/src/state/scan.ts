@@ -1,6 +1,6 @@
 // One clip being read, from the moment it is chosen to its answer. The Home screen draws it.
-import { MATCHER_URL, MAX_UPLOAD_BYTES, queryClip } from "../api/client.ts";
-import type { MatcherError, StageName } from "../api/types.ts";
+import { MATCHER_URL, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, queryClip, type StageListener } from "../api/client.ts";
+import type { ClipAnswer, MatcherError, StageName } from "../api/types.ts";
 import type { Sample } from "../catalogue/samples.ts";
 import { outcomeOf, type Outcome } from "../lib/answer.ts";
 import { isVideoFile, readClipPreview } from "../lib/clip.ts";
@@ -17,9 +17,12 @@ export interface Clip {
   video?: string | null;
 }
 
+/** What is being done: one of the matcher's stages, or the work this app does before it can send a clip. */
+export type Step = StageName | "preparing";
+
 export type Scan =
   | { k: "rest" }
-  | { k: "reading"; clip: Clip; stage: StageName | null; stages: number }
+  | { k: "reading"; clip: Clip; step: Step; stages: number }
   | { k: "done"; clip: Clip; outcome: Outcome }
   | { k: "trouble"; copy: ErrorCopy; again: (() => void) | null };
 
@@ -45,15 +48,15 @@ function refuse(error: MatcherError, facts: ClipFacts = {}, again: (() => void) 
   scan.set({ k: "trouble", copy, again: copy.action === "retry" ? again : null });
 }
 
-async function start(clip: Clip, read: Reader, facts: ClipFacts, again: () => void): Promise<void> {
+async function start(clip: Clip, read: Reader, facts: ClipFacts, again: () => void, step: Step = "reading"): Promise<void> {
   running?.abort();
   const mine = new AbortController();
   running = mine;
   clearStack();
-  scan.set({ k: "reading", clip, stage: null, stages: 0 });
+  scan.set({ k: "reading", clip, step, stages: 0 });
   try {
     const answer = await follow(read, (stage) => {
-      scan.set((was) => (was.k === "reading" ? { ...was, stage, stages: was.stages + 1 } : was));
+      scan.set((was) => (was.k === "reading" ? { ...was, step: stage, stages: was.stages + 1 } : was));
     }, mine.signal);
     if (!mine.signal.aborted) scan.set({ k: "done", clip, outcome: outcomeOf(answer) });
   } catch (thrown) {
@@ -65,12 +68,23 @@ export function scanSample(sample: Sample): void {
   void start({ thumb: sample.thumb, seconds: sample.seconds, video: sample.video }, replay(sample), {}, () => scanSample(sample));
 }
 
+/** A clip that is too large to send is made smaller first. Few people need that, so its code is only fetched then. */
+async function sendClip(file: File, onStage: StageListener, signal: AbortSignal): Promise<ClipAnswer> {
+  if (file.size <= MAX_UPLOAD_BYTES) return queryClip(file, onStage, signal);
+  const { CannotShrink, shrinkClip } = await import("../lib/shrink.ts");
+  const small = await shrinkClip(file, MAX_UPLOAD_BYTES, signal).catch((error: unknown) => {
+    throw error instanceof CannotShrink ? ({ code: "cannot_shrink", message: error.message } satisfies MatcherError) : error;
+  });
+  return queryClip(small, onStage, signal);
+}
+
 export async function scanFile(file: File): Promise<void> {
   if (!isVideoFile(file)) return refuse({ code: "not_a_video", message: "" });
-  if (file.size > MAX_UPLOAD_BYTES) return refuse({ code: "too_large", message: "" }, { sizeBytes: file.size });
+  if (file.size > MAX_FILE_BYTES) return refuse({ code: "too_large", message: "" }, { sizeBytes: file.size });
   const { durationS, thumb } = await readClipPreview(file);
   const facts = { durationS, sizeBytes: file.size };
   if (durationS !== null && durationS < MIN_CLIP_S) return refuse({ code: "too_short", message: "" }, facts);
   if (durationS !== null && durationS > MAX_CLIP_S) return refuse({ code: "too_long", message: "" }, facts);
-  await start({ thumb, seconds: durationS }, (onStage, signal) => queryClip(file, onStage, signal), facts, () => void scanFile(file));
+  await start({ thumb, seconds: durationS }, (onStage, signal) => sendClip(file, onStage, signal), facts, () => void scanFile(file),
+    file.size > MAX_UPLOAD_BYTES ? "preparing" : "reading");
 }

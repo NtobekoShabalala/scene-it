@@ -85,7 +85,7 @@ export function Home() {
       </div>
       <input ref={file} type="file" accept="video/*" hidden onChange={chosen} />
       <SampleSheet open={choosing} onClose={() => setChoosing(false)} />
-      <TroubleSheet onChoose={upload} />
+      <TroubleSheet onChoose={upload} onSample={() => setChoosing(true)} />
     </div>
   );
 }

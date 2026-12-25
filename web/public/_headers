@@ -5,7 +5,7 @@
   Strict-Transport-Security: max-age=31536000
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: %VITE_SUPABASE_URL%; font-src 'self'; connect-src 'self' %VITE_SUPABASE_URL%; worker-src 'self'; manifest-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: %VITE_SUPABASE_URL%; font-src 'self'; connect-src 'self' %VITE_SUPABASE_URL% %VITE_MATCHER_URL%; worker-src 'self'; manifest-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
 
 # The pages stay as they were built: without this, Cloudflare adds a script that counts visits and scrambles the email address.
 /

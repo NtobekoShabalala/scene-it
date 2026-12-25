@@ -19,7 +19,7 @@ type Busy = Extract<Scan, { clip: unknown }>;
 /** The words under the fingerprint. */
 export function ScanWords({ now }: { now: Busy }) {
   const done = now.k === "done";
-  const text = done ? (now.outcome.kind === "match" ? "Found it" : "No match") : phraseFor(now.stage);
+  const text = done ? (now.outcome.kind === "match" ? "Found it" : "No match") : phraseFor(now.step);
   return (
     <>
       <Phrase text={text} done={done} className="t20 w6" />

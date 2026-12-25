@@ -33,7 +33,7 @@ export interface ClipAnswer {
   titles: Record<string, string>;
 }
 
-/** Error codes from the HTTP and stream error tables, plus two the client adds. */
+/** Error codes from the HTTP and stream error tables, plus four the client adds. */
 export type ErrorCode =
   | "bad_upload"
   | "bad_request"
@@ -48,7 +48,13 @@ export type ErrorCode =
   | "too_short"
   | "too_long"
   | "internal"
+  | "not_allowed"
+  | "daily_limit"
+  | "visitor_limit"
+  | "unavailable"
   | "offline"
+  | "unreachable"
+  | "cannot_shrink"
   | "not_a_video";
 
 export interface MatcherError {

@@ -5,8 +5,8 @@ import { bytesText, secondsText } from "./format.ts";
 export interface ErrorCopy {
   title: string;
   text: string;
-  /** "choose": pick another clip. "retry": try the same clip again. */
-  action: "choose" | "retry";
+  /** "choose": pick another clip. "retry": try the same clip again. "sample": try one of ours. */
+  action: "choose" | "retry" | "sample";
   /** A command to show, when the fix is to run one. */
   command?: string;
 }
@@ -17,6 +17,11 @@ export interface ClipFacts {
 }
 
 const START_COMMAND = ".venv/bin/sceneit serve";
+const UNREACHABLE: ErrorCopy = {
+  title: "SceneIt can’t be reached",
+  text: "Check your connection and try again. If you are online, wait a few minutes first.",
+  action: "retry",
+};
 const TRY_AGAIN = "Try again. If it keeps happening, export the clip once more.";
 
 export function errorCopy(error: MatcherError, clip: ClipFacts = {}): ErrorCopy {
@@ -46,6 +51,21 @@ export function errorCopy(error: MatcherError, clip: ClipFacts = {}): ErrorCopy 
       text: `${clip.sizeBytes ? `It is ${bytesText(clip.sizeBytes)}. ` : ""}SceneIt takes files up to 200 MB. Export the clip again at a lower size.`,
       action: "choose",
     },
+    cannot_shrink: {
+      title: "That file is too large",
+      text: `${clip.sizeBytes ? `It is ${bytesText(clip.sizeBytes)}, and t` : "T"}his browser couldn’t make it small enough to send. Export the clip below 4 MB, for example in 480p, and choose that one.`,
+      action: "choose",
+    },
+    daily_limit: {
+      title: "That’s all for today",
+      text: "SceneIt can read about 100 clips a day, and today’s are used up. Come back tomorrow with yours, or try a sample clip now.",
+      action: "sample",
+    },
+    visitor_limit: {
+      title: "That’s a lot of clips at once",
+      text: "SceneIt reads about 100 clips a day for everyone together. Wait ten minutes, then try this one again.",
+      action: "retry",
+    },
     busy: { title: "Another clip is being read", text: "SceneIt reads one clip at a time. Try again in a moment.", action: "retry" },
     offline: {
       title: "SceneIt can’t reach the matcher",
@@ -53,6 +73,9 @@ export function errorCopy(error: MatcherError, clip: ClipFacts = {}): ErrorCopy 
       action: "retry",
       command: START_COMMAND,
     },
+    unreachable: UNREACHABLE,
+    unavailable: UNREACHABLE,
+    not_allowed: UNREACHABLE,
     bad_upload: { title: "The clip didn’t arrive whole", text: TRY_AGAIN, action: "retry" },
     length_required: { title: "The clip didn’t arrive whole", text: TRY_AGAIN, action: "retry" },
     not_found: { title: "The clip went missing on the way", text: TRY_AGAIN, action: "retry" },
@@ -61,7 +84,7 @@ export function errorCopy(error: MatcherError, clip: ClipFacts = {}): ErrorCopy 
     unknown_film: { title: "The matcher doesn’t know that film", text: `It said: ${error.message}`, action: "retry" },
     internal: {
       title: "The matcher failed on this clip",
-      text: `It said: ${error.message}. Try again. If it fails again, the matcher’s own window has the details.`,
+      text: `It said: ${error.message}. ${TRY_AGAIN}`,
       action: "retry",
     },
   };

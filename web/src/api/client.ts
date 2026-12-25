@@ -1,4 +1,4 @@
-// Calls to the local matcher service (`sceneit serve`). The contract is docs/api.md.
+// Calls to the matcher: `sceneit serve` on the Mac, or the one online (sceneit/online.py). The contract is docs/api.md.
 import { SseParser } from "./sse.ts";
 import type { ClipAnswer, MatcherError, StageName } from "./types.ts";
 
@@ -6,14 +6,19 @@ const LOCAL_URL = "http://127.0.0.1:8765";
 
 const ownMac = ["127.0.0.1", "localhost"].includes(globalThis.location?.hostname);
 
-/** Where the matcher answers. Null on a website, unless it was built with an address: a public page can't reach the Mac. */
-export const MATCHER_URL: string | null = import.meta.env?.VITE_MATCHER_URL || (ownMac ? LOCAL_URL : null);
+const ONLINE_URL: string | null = import.meta.env?.VITE_MATCHER_URL || null;
 
-/** docs/api.md: uploads above 200 MB are refused with 413. */
-export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+/** Where the matcher answers. Null on a website that was built without an address: a public page can't reach the Mac. */
+export const MATCHER_URL: string | null = ONLINE_URL ?? (ownMac ? LOCAL_URL : null);
+
+/** The largest clip people can choose. */
+export const MAX_FILE_BYTES = 200 * 1024 * 1024;
+
+/** The largest that can be sent (docs/api.md): online that is 4.5 MB with the form around it, so larger clips are made smaller first. */
+export const MAX_UPLOAD_BYTES = ONLINE_URL ? 4_400_000 : MAX_FILE_BYTES;
 
 function offline(): MatcherError {
-  return { code: "offline", message: `The matcher did not answer at ${MATCHER_URL}` };
+  return { code: ONLINE_URL ? "unreachable" : "offline", message: `The matcher did not answer at ${MATCHER_URL}` };
 }
 
 async function errorFromResponse(response: Response): Promise<MatcherError> {
