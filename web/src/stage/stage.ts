@@ -161,10 +161,20 @@ export function openPlaylist(id: string, from: HTMLElement | null): void {
   openPage({ k: "playlist", key: pageKey(), id }, from);
 }
 
+/** The page that is open shows something else, as a new step in the history. It stays in place, so there is no move to run. */
+function turn(page: Page): void {
+  const { nav } = view.get();
+  const next = { ...nav, stack: [...nav.stack.slice(0, -1), page] };
+  record(next, "push");
+  show(next, null);
+}
+
 /** Opens the search on Home. From a page about a clip that wasn't found, that page is done with. */
 export function openSearch(q = ""): void {
-  const nav = view.get().nav;
-  openPage({ k: "search", key: pageKey(), q }, null, topPage(nav)?.k === "nomatch" ? HOME : nav);
+  const { nav } = view.get();
+  const page = topPage(nav);
+  if (page?.k === "search") turn({ k: "search", key: page.key, q });
+  else openPage({ k: "search", key: pageKey(), q }, null, page?.k === "nomatch" ? HOME : nav);
 }
 
 /** What was typed goes into the address, without a new step in the history for every letter. */
@@ -177,14 +187,10 @@ export function keepQuery(q: string): void {
   record(next, "replace");
 }
 
-/** Opens a picture on the globe. The page stays the same one, so there is no move to run. */
+/** Opens a picture on the globe. */
 export function openStill(still: number): void {
-  const { nav } = view.get();
-  const page = topPage(nav);
-  if (page?.k !== "search") return;
-  const next = { ...nav, stack: [...nav.stack.slice(0, -1), { ...page, still }] };
-  record(next, "push");
-  show(next, null);
+  const page = topPage(view.get().nav);
+  if (page?.k === "search") turn({ ...page, still });
 }
 
 /** Goes to a place the browser's history names. Which way it moves follows from where people are now. */
