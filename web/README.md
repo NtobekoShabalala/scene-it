@@ -31,7 +31,7 @@ npm test        # unit tests, with Node's own runner
 npm run typecheck
 ```
 
-Expected: `# pass 51`, `# fail 0`, and no type errors.
+Expected: `# pass 75`, `# fail 0`, and no type errors.
 
 ## What works where
 
@@ -48,14 +48,61 @@ Expected: `# pass 51`, `# fail 0`, and no type errors.
 - The sample clips' answers are in `src/catalogue/samples.ts`. While `measured` is `false` they were
   filled in by hand, and the app says "Example answer for now".
 
-## Accounts are a preview
+## Accounts
 
-`src/account/accounts.ts` lists what the app needs from an account service. For now
-`src/account/preview.ts` plays that part inside this browser: it sends no email, throws the password
-away, and takes any six digits as the code except `000000`. The sign-in page says so. A real service
-gets its own file with the same functions, and only `src/state/session.ts` has to change.
+Scanning and searching need no account. The Watchlist, the playlists and the History do.
 
-The library and the finds are kept in this browser too (localStorage).
+`src/account/accounts.ts` lists what the app needs from an account service. Two files can play that
+part, and the build decides which:
+
+| | built with the two settings below | built without them |
+|---|---|---|
+| who keeps the accounts | Supabase (`src/account/supabase.ts`) | this browser (`src/account/preview.ts`) |
+| emails | sent through Resend | none: any six digits work except `000000` |
+| where the library is | in the account, with a copy on the device while signed in | on the device |
+
+```
+VITE_SUPABASE_URL=https://….supabase.co
+VITE_SUPABASE_KEY=sb_publishable_…
+```
+
+Both are public: they end up in the app that everyone downloads. What keeps people apart is in the
+database (`supabase/migrations/`), where each person can only read and change their own row. The
+**secret** key is never used here, and must never be put in this repository or in a build.
+
+To try real accounts on your Mac, put the two lines in `web/.env.local` (git ignores it) and run
+`npm run dev`.
+
+How a library stays right on two devices: every save says which version it started from. If another
+device saved first, the app takes that newer version, puts this device's changes on top and saves
+again (`src/lib/kept.ts`, `src/state/keeping.ts`). Without a connection the changes wait on the device,
+and signing out waits until they are safe.
+
+### Setting up Supabase and Resend
+
+Only needed once, or for a second project.
+
+1. Run the files in `supabase/migrations/` in order, in Supabase's SQL editor.
+2. **Authentication, URL Configuration.** Site URL `https://sceneit.ntobekoshabalala.com`. Redirect URLs
+   `https://sceneit.ntobekoshabalala.com/**` and `http://127.0.0.1:5173/**`.
+3. **Authentication, Sign In / Providers, Email.** "Confirm email" on, codes valid for 3600 seconds, and 6
+   digits long (the app takes 6 to 10).
+4. **Resend.** `sceneit.ntobekoshabalala.com` as its own domain, with open and click tracking off,
+   because tracking replaces the links. Connect it to the project from Resend's Integrations page, with
+   `hello@sceneit.ntobekoshabalala.com` as the sender.
+5. **Authentication, Emails.** Paste in the two templates:
+
+   | Supabase's name | file | subject |
+   |---|---|---|
+   | Confirm sign up | `supabase/templates/confirm.html` | `{{ .Token }} is your SceneIt code` |
+   | Reset password | `supabase/templates/reset.html` | `{{ .Token }} is your code for a new SceneIt password` |
+
+6. **Google**, if wanted: a client of the type "Web application" in Google Cloud, pasted in under
+   Authentication, Sign In / Providers, Google. The button stays hidden until Google is switched on.
+7. The two settings above, as **build** variables of the Worker in Cloudflare. Then build again.
+
+What is kept about people, and where, is on the site's own page (`privacy.html`). Change that page
+whenever that changes.
 
 ## Online
 
@@ -76,10 +123,12 @@ first. Work on another branch until it is ready.
 | `src/screens/library/` | the Watchlist with its playlists and filters, and the History |
 | `src/screens/you/` | signing in, your own page and your account |
 | `src/ui/` | shared pieces: buttons, sheets, rows, the tab bar, the glass |
-| `src/state/` | what the app remembers: the scan, finds, library, who is signed in |
+| `src/state/` | what the app remembers: the scan, finds, library, who is signed in, and saving it to the account |
+| `src/account/` | the account service: Supabase, or the preview on this device |
 | `src/lib/` | plain functions without screens, most of them with tests |
 | `src/catalogue/` | the films, their stills and the sample clips |
 | `src/api/` | calls to the matcher (`../docs/api.md`) |
+| `supabase/` | the database's tables and rules, and the two emails |
 | `src/styles/` | colours, type and glass for the whole app; each part has its own `.module.css` |
 
 ## Behaviour worth knowing

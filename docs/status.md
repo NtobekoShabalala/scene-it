@@ -592,6 +592,19 @@
     "Example answer for now". Accounts are a preview that stays in the visitor's browser.
   - **Pictures in git (user's decision, 2026-12-25):** small, credited film stills for the web app.
 
+- Task W-2 (2026-12-25): real accounts for the web app, on the branch `accounts`. **Not live yet.**
+  - **App:** sign-up with a first name, a code or a link by email, sign-in, a forgotten password,
+    Google (hidden until it is switched on), change name, sign out, delete account. The Watchlist,
+    playlists and History follow the account. A privacy page says what is kept. 75 web tests.
+  - **Service:** its own Supabase project, `sceneit` (London), free plan. One row per person in
+    `libraries`. Checked on the real database with two made-up people, all undone afterwards:
+    neither can read or change the other's row, and signed-out visitors can read nothing.
+  - **Checked against a stand-in service only:** the emails, links, Google and account deletion.
+  - **Waiting for the user:** the settings in Supabase, Resend and Google that need their own
+    sign-in. The list is in `web/README.md`, "Setting up Supabase and Resend".
+  - **Not run on the database yet:** `20261225120100_address_known.sql` (says at once that an address
+    has an account). The app works without it.
+
 ## Next
 1. **The test on real phone screen recordings (after SR-1),** with the finder still frozen: the
    rule "crop only after 'no match'", with and without the 1.25 margin. Known weak points of the
@@ -599,7 +612,7 @@
 
 Other open points:
 - **Web app:** run the real matcher on the three sample clips and save its answers and stage times
-  in `web/src/catalogue/samples.ts`; then real accounts.
+  in `web/src/catalogue/samples.ts`. Then real accounts go live (Task W-2).
 - Found in P-1 (proposals, nothing built; none matters while the raw films have no flag):
   - `distort._probe_video_size` is a second copy of `video_size` and ignores the flag;
   - `media.frame_rate` still parses csv, which ffprobe 6.1.1 breaks on a flagged file;
