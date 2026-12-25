@@ -64,6 +64,8 @@ export interface Accounts {
   // Each of these says no with a Refused.
   /** Goes to Google, which sends people back signed in. */
   google: () => Promise<void>;
+  /** Signs in with the pass Google sent them back with. */
+  fromGoogle: (pass: string, state: string) => Promise<void>;
   enter: (email: string, password: string) => Promise<void>;
   /** Makes an account. True when the address has to be confirmed first, with the code that was emailed there. */
   join: (name: string, email: string, password: string) => Promise<boolean>;

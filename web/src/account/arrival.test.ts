@@ -20,6 +20,14 @@ test("back from Google, let in or not", () => {
   assert.match(arrivalFrom("", "#error=server_error")?.failed ?? "", /Try it once more/);
 });
 
+test("back from Google with a pass", () => {
+  const came = arrivalFrom("", "#state=s1&id_token=aa.bb.cc&authuser=0&prompt=none&version_info=x");
+  assert.deepEqual(came, { link: null, token: null, returning: false, google: { pass: "aa.bb.cc", state: "s1" }, failed: null });
+  assert.match(arrivalFrom("", "#error=access_denied&state=s1")?.failed ?? "", /Google was told not to/);
+  assert.match(linkTrouble(null, "stale"), /Try it once more/);
+  assert.match(linkTrouble(null, "offline"), /connection/);
+});
+
 test("an old link says what to do next", () => {
   assert.match(arrivalFrom("?account=reset&error=access_denied", "#error=access_denied&error_code=otp_expired")?.failed ?? "", /ask for a new one here/);
   assert.match(arrivalFrom("?account=confirm&error=access_denied", "")?.failed ?? "", /you can sign in here/);

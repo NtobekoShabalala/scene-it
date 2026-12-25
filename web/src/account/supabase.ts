@@ -3,8 +3,9 @@
 import { createClient, type AuthError, type Session as Held, type VerifyOtpParams } from "@supabase/supabase-js";
 import { readDevice, writeDevice } from "../lib/device.ts";
 import { Overtaken, Refused, type Accounts, type Made, type Mail, type Person, type Session, type Why } from "./accounts.ts";
+import { wayToGoogle, wordFor } from "./google.ts";
 import { isStartedBefore, personOf, type Account } from "./person.ts";
-import { AUTH_KEY } from "./settings.ts";
+import { AUTH_KEY, GOOGLE_CLIENT } from "./settings.ts";
 
 const WHY: Record<string, Why> = {
   invalid_credentials: "wrong", email_not_confirmed: "unconfirmed", user_already_exists: "taken", email_exists: "taken",
@@ -125,9 +126,16 @@ export function supabaseAccounts(url: string, key: string): Accounts {
       return data === true;
     },
     google: async () => {
-      orThrow(await db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${window.location.origin}/`, queryParams: { prompt: "select_account" } } }));
+      const home = `${window.location.origin}/`;
+      if (GOOGLE_CLIENT) window.location.assign(await wayToGoogle(GOOGLE_CLIENT, home));
+      else orThrow(await db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: home, queryParams: { prompt: "select_account" } } }));
       // The page is on its way out. The button keeps saying so until it is gone.
       await new Promise(() => {});
+    },
+    fromGoogle: async (pass, state) => {
+      const nonce = wordFor(state);
+      if (!nonce) throw new Refused("stale");
+      orThrow(await db.auth.signInWithIdToken({ provider: "google", token: pass, nonce }));
     },
     enter: async (email, password) => orThrow(await db.auth.signInWithPassword({ email: email.trim(), password })),
     join: async (name, email, password) => {

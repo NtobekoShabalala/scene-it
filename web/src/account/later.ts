@@ -1,7 +1,7 @@
 // Accounts from a part of the app that is fetched after the first screen, so opening the app doesn't wait for it.
 import { Refused, type Accounts, type Session } from "./accounts.ts";
 
-type Asked = "hasGoogle" | "known" | "google" | "enter" | "join" | "send" | "check" | "follow" | "choose" | "rename" | "signOut" | "erase";
+type Asked = "hasGoogle" | "known" | "google" | "fromGoogle" | "enter" | "join" | "send" | "check" | "follow" | "choose" | "rename" | "signOut" | "erase";
 type Listener = (session: Session) => void;
 
 export function accountsLater(load: () => Promise<Accounts>): Accounts {
@@ -46,7 +46,7 @@ export function accountsLater(load: () => Promise<Accounts>): Accounts {
       };
     },
     keepPassword: () => void service().then((accounts) => accounts.keepPassword(), () => {}),
-    hasGoogle: ask("hasGoogle"), known: ask("known"), google: ask("google"), enter: ask("enter"), join: ask("join"), send: ask("send"),
+    hasGoogle: ask("hasGoogle"), known: ask("known"), google: ask("google"), fromGoogle: ask("fromGoogle"), enter: ask("enter"), join: ask("join"), send: ask("send"),
     check: ask("check"), follow: ask("follow"), choose: ask("choose"), rename: ask("rename"), signOut: ask("signOut"), erase: ask("erase"),
   };
 }

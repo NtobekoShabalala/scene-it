@@ -31,7 +31,7 @@ npm test        # unit tests, with Node's own runner
 npm run typecheck
 ```
 
-Expected: `# pass 85`, `# fail 0`, and no type errors.
+Expected: `# pass 88`, `# fail 0`, and no type errors.
 
 ## What works where
 
@@ -46,7 +46,7 @@ Expected: `# pass 85`, `# fail 0`, and no type errors.
   build it with the matcher's address: `VITE_MATCHER_URL=https://… npm run build`. The matcher must
   then allow that website (`--cors-origin`). Both local ports above are already allowed.
 - The sample clips' answers are in `src/catalogue/samples.ts`. While `measured` is `false` they were
-  filled in by hand, and the app says "Example answer for now".
+  filled in by hand, and the app says "Demo answer".
 
 ## Accounts
 
@@ -64,13 +64,14 @@ part, and the build decides which:
 ```
 VITE_SUPABASE_URL=https://….supabase.co
 VITE_SUPABASE_KEY=sb_publishable_…
+VITE_GOOGLE_CLIENT=….apps.googleusercontent.com   # only for Google, see step 6
 ```
 
-Both are public: they end up in the app that everyone downloads. What keeps people apart is in the
+They are public: they end up in the app that everyone downloads. What keeps people apart is in the
 database (`supabase/migrations/`), where each person can only read and change their own row. The
 **secret** key is never used here, and must never be put in this repository or in a build.
 
-To try real accounts on your Mac, put the two lines in `web/.env.local` (git ignores it) and run
+To try real accounts on your Mac, put the lines in `web/.env.local` (git ignores it) and run
 `npm run dev`.
 
 How a library stays right on two devices: every save says which version it started from. If another
@@ -103,10 +104,19 @@ Only needed once, or for a second project.
 
 6. **Google**, if wanted: a client of the type "Web application" in Google Cloud, pasted in under
    Authentication, Sign In / Providers, Google. The button stays hidden until Google is switched on.
-7. The two settings above, as **build** variables of the Worker in Cloudflare. Then build again.
+
+   Google's screen names the address it sends people back to. For it to be this site and not Supabase, the
+   app asks Google itself (`src/account/google.ts`). That needs `https://sceneit.ntobekoshabalala.com/`,
+   with the slash at the end, under "Authorized redirect URIs" of that client, and then the client's ID as
+   `VITE_GOOGLE_CLIENT`. In that order: without the address, Google turns everyone away.
+
+   To have it say "SceneIt" and show the logo, Google wants to see that the site is yours: Branding, "Verify
+   branding". Home page `https://sceneit.ntobekoshabalala.com/about`, privacy policy
+   `https://sceneit.ntobekoshabalala.com/privacy`.
+7. The settings above, as **build** variables of the Worker in Cloudflare. Then build again.
 
 What is kept about people, and where, is on the site's own page (`privacy.html`). Change that page
-whenever that changes.
+whenever that changes. `about.html` says what SceneIt is, for people and for Google.
 
 ## Online
 

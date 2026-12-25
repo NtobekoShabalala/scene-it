@@ -54,6 +54,7 @@ export function previewAccounts(): Accounts {
       await pause();
       throw new Refused("no_google");
     },
+    fromGoogle: async () => {},
     enter: async (email) => {
       await pause();
       const person = find(email);

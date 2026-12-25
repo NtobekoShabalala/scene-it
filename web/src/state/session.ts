@@ -56,14 +56,14 @@ function whatIsInTheAddress(): Arrival | null {
   if (accounts.preview) return null;
   const { search, hash, pathname } = window.location;
   const came = arrivalFrom(search, hash);
-  // Whoever has the address could get in with it, so it isn't left where it can be copied or found again. The code from
-  // Google stays until the service has read it, which takes it out.
+  // Whoever has the address could get in with it, so it isn't left where it can be copied or found again. A code that the
+  // service asked Google for stays until the service has read it, which takes it out.
   if (came && !came.returning) window.history.replaceState(window.history.state, "", pathname);
   return came;
 }
 
 export const came = whatIsInTheAddress();
-if (came?.token || came?.returning) arrival.set({ arriving: true, after: null });
+if (came?.token || came?.google || came?.returning) arrival.set({ arriving: true, after: null });
 if (came?.failed) {
   badly(came.failed);
   arrival.set({ arriving: false, after: came.link });
@@ -87,11 +87,24 @@ async function follow(link: Mail, token: string, inside: boolean): Promise<void>
   }
 }
 
+async function enterFromGoogle(pass: string, state: string): Promise<void> {
+  try {
+    await accounts.fromGoogle(pass, state);
+  } catch (thrown) {
+    badly(linkTrouble(null, whyOf(thrown)));
+  }
+  arrival.set({ arriving: false, after: null });
+}
+
 /** Goes on with what was in the address, once it is known who is signed in. */
 function goOn({ person }: Session): void {
   if (!came) return;
   if (came.link && came.token) {
     void follow(came.link, came.token, person !== null);
+    return;
+  }
+  if (came.google) {
+    void enterFromGoogle(came.google.pass, came.google.state);
     return;
   }
   if (came.failed) {
@@ -129,7 +142,7 @@ accounts.watch((next) => {
 });
 if (arrival.get().arriving) {
   accounts.ready().catch(() => {
-    badly(linkTrouble(came?.link ?? "confirm", "offline"));
+    badly(linkTrouble(came?.link ?? null, "offline"));
     arrival.set({ arriving: false, after: came?.link ?? null });
   });
 }
