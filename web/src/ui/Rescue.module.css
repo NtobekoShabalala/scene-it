@@ -1,0 +1,11 @@
+.rescue {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: var(--top) var(--gap) var(--bottom);
+}
+
+.rescue button {
+  margin-top: 12px;
+}

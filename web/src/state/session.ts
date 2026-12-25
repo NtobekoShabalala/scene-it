@@ -111,12 +111,17 @@ function goOn({ person }: Session): void {
 // Somebody may have tried the preview here before there were real accounts. Nothing of that is needed any more.
 if (!accounts.preview) endPreview().forEach(forget);
 
+const BEEN_KEY = "sceneit.been.v1";
+/** Whether anyone ever signed in on this device. */
+export const beenHere = () => readDevice(BEEN_KEY) === true;
+
 let heard = false;
 openFor(session.get().person?.id ?? null, accounts.drawer);
 keepWatching();
 accounts.watch((next) => {
   openFor(next.person?.id ?? null, accounts.drawer);
   session.set(next);
+  if (next.person) writeDevice(BEEN_KEY, true);
   if (heard) return;
   heard = true;
   goOn(next);

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { SEND_AGAIN_S, inWords, trouble, whyOf, type Mail, type Why } from "../../account/accounts.ts";
 import { readTab, writeTab } from "../../lib/device.ts";
 import { useStore } from "../../lib/store.ts";
-import { accounts, arrival, google, note, session } from "../../state/session.ts";
+import { accounts, arrival, beenHere, gate, google, note, session } from "../../state/session.ts";
 import { useKnown } from "./useKnown.ts";
 import type { Mode } from "./words.ts";
 
@@ -94,6 +94,13 @@ export function useDoor() {
     window.addEventListener("pageshow", back);
     return () => window.removeEventListener("pageshow", back);
   }, []);
+  // Whoever wants to save something, on a device where nobody ever signed in, most likely has no account yet.
+  const sentHere = useStore(gate) !== null;
+  const isChosen = useRef(left !== null);
+  useEffect(() => {
+    if (isChosen.current || Object.values(now.current).some(Boolean)) return;
+    setMode(sentHere && !beenHere() ? "up" : "in");
+  }, [sentHere]);
   useEffect(() => {
     if (after) setMode(after === "reset" ? "forgot" : "in");
   }, [after]);
@@ -116,6 +123,7 @@ export function useDoor() {
   const go = (next: Mode) => {
     if (working.current) return;
     clear();
+    isChosen.current = true;
     setMode(next);
     writeTab(DESK_KEY, next === "code" ? sent : null);
     if (next !== "code") return;
