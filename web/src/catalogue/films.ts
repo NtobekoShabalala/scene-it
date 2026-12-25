@@ -291,11 +291,14 @@ export function factsOf(film: Film): [label: string, value: string][] {
   return facts.filter((fact): fact is [string, string] => fact[1] !== undefined);
 }
 
-/** Films whose title, year, people, genres or keywords contain what was typed. Everything when nothing was. */
+/** Everything about a film that someone might type. */
+function wordsAbout({ title, year, country, directors, genres, keywords, cast = [], credits = [], pictures = "" }: Film): string {
+  const madeBy = pictures.split(",")[0];
+  return [title, year, country, ...directors, ...genres, ...keywords, ...cast, ...credits.map(([, name]) => name), madeBy].join(" ").toLowerCase();
+}
+
+/** Films that every typed word fits. Everything when nothing was typed. */
 export function searchFilms(query: string): Film[] {
-  const said = query.trim().toLowerCase();
-  if (!said) return FILMS;
-  return FILMS.filter((film) =>
-    [film.title, film.year, ...film.directors, ...film.genres, ...film.keywords].join(" ").toLowerCase().includes(said),
-  );
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return FILMS.filter((film) => words.every((word) => wordsAbout(film).includes(word)));
 }

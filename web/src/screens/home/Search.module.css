@@ -26,6 +26,11 @@
 
 .top h2 {
   margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+
+.all {
+  margin: 16px 0 20px;
 }
 
 .hits {
