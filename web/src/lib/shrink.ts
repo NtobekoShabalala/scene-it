@@ -69,8 +69,8 @@ class Album {
   }
 }
 
-/** Waits for an event of a part of the browser that also has an "error" one, but not for ever. */
-function until(from: EventTarget, event: string, signal: AbortSignal, begin?: () => void): Promise<void> {
+/** Does something to the video and waits for what comes of it, but not for ever. */
+function until(video: HTMLVideoElement, event: string, signal: AbortSignal, begin: () => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const over = new AbortController();
     const end = (then: () => void) => () => {
@@ -80,10 +80,10 @@ function until(from: EventTarget, event: string, signal: AbortSignal, begin?: ()
     };
     const failed = end(() => reject(new CannotShrink(`no "${event}"`)));
     const timer = window.setTimeout(failed, PATIENCE_MS);
-    from.addEventListener(event, end(resolve), { signal: over.signal });
-    from.addEventListener("error", failed, { signal: over.signal });
+    video.addEventListener(event, end(resolve), { signal: over.signal });
+    video.addEventListener("error", failed, { signal: over.signal });
     signal.addEventListener("abort", end(() => reject(signal.reason)), { signal: over.signal });
-    begin?.();
+    begin();
   });
 }
 
@@ -123,7 +123,10 @@ async function readThrough(file: Uint8Array, { codec, settings, turns, pieces }:
       if (trouble) throw trouble;
       if (enough()) break;
       decoder.decode(new EncodedVideoChunk({ type: whole ? "key" : "delta", timestamp: Math.round(time * 1e6), data: file.subarray(at, at + size) }));
-      while (decoder.decodeQueueSize > MOST_WAITING) await until(decoder, "dequeue", signal);
+      while (decoder.decodeQueueSize > MOST_WAITING && !trouble) {
+        signal.throwIfAborted();
+        await new Promise((resolve) => window.setTimeout(resolve, 2));
+      }
     }
     if (!enough()) await decoder.flush();
     if (trouble) throw trouble;
