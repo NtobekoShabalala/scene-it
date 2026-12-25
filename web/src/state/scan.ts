@@ -33,6 +33,8 @@ const REST: Scan = { k: "rest" };
 /** The matcher's own limits, with the 0.1 s it allows (docs/api.md, stream errors). */
 const MIN_CLIP_S = 2.9;
 const MAX_CLIP_S = 30.1;
+/** Opening a clip is mostly quicker than this. When it isn't, the screen says that it is being read. */
+const OPENS_MS = 300;
 
 export const scan = createStore<Scan>(REST);
 let running: AbortController | null = null;
@@ -81,7 +83,15 @@ async function sendClip(file: File, onStage: StageListener, signal: AbortSignal)
 export async function scanFile(file: File): Promise<void> {
   if (!isVideoFile(file)) return refuse({ code: "not_a_video", message: "" });
   if (file.size > MAX_FILE_BYTES) return refuse({ code: "too_large", message: "" }, { sizeBytes: file.size });
+  running?.abort();
+  const mine = new AbortController();
+  running = mine;
+  const slow = window.setTimeout(() => {
+    if (!mine.signal.aborted) scan.set({ k: "reading", clip: { thumb: null, seconds: null }, step: "reading", stages: 0 });
+  }, OPENS_MS);
   const { durationS, thumb } = await readClipPreview(file);
+  window.clearTimeout(slow);
+  if (mine.signal.aborted) return;
   const facts = { durationS, sizeBytes: file.size };
   if (durationS !== null && durationS < MIN_CLIP_S) return refuse({ code: "too_short", message: "" }, facts);
   if (durationS !== null && durationS > MAX_CLIP_S) return refuse({ code: "too_long", message: "" }, facts);

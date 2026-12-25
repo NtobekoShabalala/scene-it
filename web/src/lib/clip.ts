@@ -21,38 +21,40 @@ export function isVideoFile(file: File): boolean {
   return /\.(mp4|m4v|mov|webm|mkv|avi|mpg|mpeg|3gp|ts)$/i.test(file.name);
 }
 
+/** Resolves with what could be learned in time. It never fails. */
 export function readClipPreview(file: File): Promise<ClipPreview> {
-  const empty: ClipPreview = { durationS: null, width: null, height: null, thumb: null };
+  const found: ClipPreview = { durationS: null, width: null, height: null, thumb: null };
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement("video");
     let settled = false;
-    const done = (preview: ClipPreview) => {
+    const done = () => {
       if (settled) return;
       settled = true;
+      window.clearTimeout(timer);
       URL.revokeObjectURL(url);
       video.removeAttribute("src");
       video.load();
-      resolve(preview);
+      resolve(found);
     };
-    const timer = window.setTimeout(() => done(empty), PREVIEW_TIMEOUT_MS);
+    const timer = window.setTimeout(done, PREVIEW_TIMEOUT_MS);
     video.muted = true;
     video.preload = "auto";
     video.playsInline = true;
-    video.onerror = () => {
-      window.clearTimeout(timer);
-      done(empty);
-    };
+    video.onerror = done;
     video.onloadedmetadata = () => {
-      video.currentTime = Math.min(THUMB_TIME_S, Number.isFinite(video.duration) ? video.duration / 2 : 0);
+      const { duration, videoWidth, videoHeight } = video;
+      const hasEnd = Number.isFinite(duration);
+      Object.assign(found, { durationS: hasEnd ? duration : null, width: videoWidth || null, height: videoHeight || null });
+      video.currentTime = Math.min(THUMB_TIME_S, hasEnd ? duration / 2 : 0);
     };
     video.onseeked = () => {
-      window.clearTimeout(timer);
-      const durationS = Number.isFinite(video.duration) ? video.duration : null;
-      const base = { durationS, width: video.videoWidth || null, height: video.videoHeight || null };
-      done({ ...base, thumb: drawThumb(video) });
+      found.thumb = drawThumb(video);
+      done();
     };
     video.src = url;
+    // An iPhone loads no picture before a video has been asked to play.
+    video.play().then(() => video.pause(), () => undefined);
   });
 }
 
